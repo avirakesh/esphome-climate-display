@@ -173,6 +173,14 @@ The consuming device needs:
 > (A=GPIO42, B=GPIO4) makes clockwise rotation *decrease* the `rotary_encoder` counter,
 > inverting the widget's temperature control. The `rotary_encoder` config must read them
 > swapped (`pin_a: GPIO4`, `pin_b: GPIO42`) so that clockwise increases the target.
+>
+> **Encoder resolution (verified on hardware):** the knob is an EC28A C15H15P3 —
+> **30 detents** per turn but only **15 electrical quadrature cycles** (two felt
+> detents per cycle, per the [vendor datasheet](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/Datasheet)).
+> With the default `resolution: 1` (one count per cycle) the target moved one step per
+> *two* detents — symmetric in both directions and independent of turn speed, which is
+> why it looked like a software bug. Set `resolution: 2` on the `rotary_encoder` to get
+> exactly one count per felt detent.
 
 Example usage in the consumer's YAML — board plumbing per the vendor examples:
 
@@ -197,7 +205,8 @@ sensor:
     filters:
       - debounce: 20ms
       - lambda: return round(x);
-    resolution: 1
+    # The knob has 2 detents per electrical cycle; 2 pulses per cycle = 1 count per detent.
+    resolution: 2
     internal: true
 
 binary_sensor:
