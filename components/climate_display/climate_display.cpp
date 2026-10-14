@@ -69,6 +69,7 @@ void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {
     if (delta != 0) {
       this->pending_ticks_ += delta;
       this->last_tick_time_ = millis();
+      this->update_target_preview_();
     }
   });
   this->debounce_timer_ = lv_timer_create(&ClimateDisplay::on_debounce_timer_,
@@ -276,6 +277,19 @@ void ClimateDisplay::on_debounce_timer_(lv_timer_t *timer) {
   if (self->pending_ticks_ != 0 && millis() - self->last_tick_time_ >= ENCODER_DEBOUNCE_MS) {
     self->commit_encoder_();
   }
+}
+
+void ClimateDisplay::update_target_preview_() {
+  if (this->pending_ticks_ == 0)
+    return;
+  // Only preview a change the commit will actually send.
+  if (!this->mock_ && (!this->is_connected() || !this->target_temperature_valid_))
+    return;
+  const float value = clamp(this->target_temperature_ + static_cast<float>(this->pending_ticks_) * this->temp_step_,
+                            this->min_temperature_, this->max_temperature_);
+  char buf[TEXT_BUFFER_SIZE];
+  snprintf(buf, sizeof(buf), "target %.1f", value);
+  lv_label_set_text(this->target_temp_label_, buf);
 }
 
 // --- "HA offline" indicator -------------------------------------------------------------

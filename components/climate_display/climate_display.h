@@ -93,6 +93,9 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
 
   void commit_encoder_();
   static void on_debounce_timer_(lv_timer_t *timer);
+  /// Show the pending (uncommitted) adjustment in the target label so every
+  /// tick registers visibly while the debounce is still waiting.
+  void update_target_preview_();
 
   // --- "HA offline" indicator -------------------------------------------------
 
