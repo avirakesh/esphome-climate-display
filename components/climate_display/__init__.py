@@ -1,0 +1,163 @@
+"""LVGL widget that renders a Home Assistant climate entity and acts as a basic remote for it.
+
+The widget subscribes to the climate entity's state and attributes over the
+ESPHome native API and renders the current temperature, target temperature,
+HVAC mode and HVAC action in LVGL labels it builds inside its container
+object. Controls (touch buttons, an optional rotary encoder and an optional
+press button) call the ``climate.set_hvac_mode`` and ``climate.set_temperature``
+services. Home Assistant applies the change and pushes the confirmed state
+back through the same subscriptions, so the panel only ever shows what HA has
+actually set (no optimistic UI, no polling).
+
+Usage (requires ``api:`` with ``homeassistant_states: true`` and
+``homeassistant_services: true``):
+
+.. code-block:: yaml
+
+    climate_display:  # bare section: registers the widget type
+
+    lvgl:
+      pages:
+        - id: main_page
+          widgets:
+            - climate_display:
+                entity_id: climate.living_room_ac
+                encoder: knob             # optional: a rotary_encoder sensor
+                press_button: knob_press  # optional: a binary_sensor
+
+The bare top-level ``climate_display:`` section is required: ESPHome only
+imports an external component's Python module when the config references its
+domain, and importing the module is what registers the widget type with LVGL.
+
+Note: this component builds on ESPHome's LVGL Python internals, which are not
+a stable public API. Pin the ESPHome version you develop against.
+"""
+
+from esphome import codegen as cg
+import esphome.config_validation as cv
+from esphome.components.binary_sensor import BinarySensor
+from esphome.components.font import Font
+from esphome.components.lvgl.defines import CONF_MAIN
+from esphome.components.lvgl.lvcode import lv_add, lv_obj
+from esphome.components.lvgl.types import LvCompound, LvType
+from esphome.components.lvgl.widgets import Widget, WidgetType
+from esphome.components.rotary_encoder.sensor import RotaryEncoderSensor
+from esphome.const import CONF_ENTITY_ID
+
+# A bare top-level section is required in the user's YAML. It exists only to
+# make the loader import this module, which registers the widget type below
+# (the widget itself is configured inside the ``lvgl:`` pages).
+CONFIG_SCHEMA = cv.Schema({})
+
+api_ns = cg.esphome_ns.namespace("api")
+climate_display_ns = cg.esphome_ns.namespace("climate_display")
+
+# C++ class: ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound
+ClimateDisplay = LvType(
+    "ClimateDisplay",
+    parents=(api_ns.class_("CustomAPIDevice"), LvCompound),
+)
+
+CONF_ENCODER = "encoder"
+CONF_FONT = "font"
+CONF_HVAC_MODES = "hvac_modes"
+CONF_MAX_TEMPERATURE = "max_temperature"
+CONF_MIN_TEMPERATURE = "min_temperature"
+CONF_PRESS_BUTTON = "press_button"
+CONF_STEP = "step"
+
+# The standard HVAC modes of a Home Assistant climate entity.
+HVAC_MODES = ("off", "heat", "cool", "auto", "heat_cool", "fan_only", "dry")
+
+
+def _hvac_mode(value):
+    if isinstance(value, bool):
+        # YAML 1.1 parses an unquoted `off` as the boolean False.
+        value = "off" if value is False else "on"
+    return cv.Any(*HVAC_MODES)(value)
+
+
+# Plain dict (not a cv.Schema): LVGL merges this into the obj schema, which
+# requires dict-based schemas.
+SCHEMA = {
+    cv.Required(CONF_ENTITY_ID): cv.entity_id,
+    # Optional inputs; every input always does the same thing:
+    #   encoder      -> target temperature +/- step
+    #   press_button -> cycle HVAC mode
+    #   touch        -> LVGL buttons for the same actions (always present)
+    cv.Optional(CONF_ENCODER): cv.use_id(RotaryEncoderSensor),
+    cv.Optional(CONF_PRESS_BUTTON): cv.use_id(BinarySensor),
+    # Target temperature adjustment
+    cv.Optional(CONF_STEP, default=0.5): cv.float_range(min=0.05, max=5.0),
+    cv.Optional(CONF_MIN_TEMPERATURE, default=10.0): cv.float_,
+    cv.Optional(CONF_MAX_TEMPERATURE, default=30.0): cv.float_,
+    # HVAC modes cycled by the press button
+    cv.Optional(CONF_HVAC_MODES, default=["off", "heat", "cool"]): cv.ensure_list(
+        _hvac_mode
+    ),
+    # Font for the large current-temperature label (optional; the LVGL
+    # default font is used when not set)
+    cv.Optional(CONF_FONT): cv.use_id(Font),
+}
+
+
+class ClimateDisplayWidget(WidgetType):
+    """The ``climate_display`` LVGL widget."""
+
+    def __init__(self):
+        super().__init__(
+            "climate_display",
+            ClimateDisplay,
+            (CONF_MAIN,),
+            schema=SCHEMA,
+        )
+
+    @property
+    def required_component(self):
+        # Enforced at config validation time; the C++ static_asserts in
+        # custom_api_device.h additionally catch missing
+        # homeassistant_states/homeassistant_services flags.
+        return "api"
+
+    def validate(self, value):
+        # Cross-field check that can't live in the (dict-only) schema.
+        # Defaults mirror SCHEMA; validate() runs before they are applied.
+        if value.get(CONF_MIN_TEMPERATURE, 10.0) >= value.get(CONF_MAX_TEMPERATURE, 30.0):
+            raise cv.Invalid("min_temperature must be lower than max_temperature")
+        return value
+
+    def get_uses(self) -> tuple:
+        # LVGL features the C++ widget uses directly (not through YAML widget
+        # schemas); these enable the matching LV_USE_* in the generated
+        # lv_conf.h:
+        #   label  -> lv_label_create / lv_label_set_text
+        #   button -> lv_button_create
+        #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align
+        #   font   -> USE_LVGL_FONT: enables font::Font::get_lv_font()
+        return ("label", "button", "flex", "font")
+
+    async def obj_creator(self, parent, config):
+        # A plain container object; the C++ widget builds its own labels and
+        # buttons inside it.
+        return lv_obj.create(parent)
+
+    async def to_code(self, w: Widget, config):
+        var = w.var
+        # Prepend: the widget variable's pstorage declaration (which names
+        # ClimateDisplay unqualified) is added before this to_code runs, so
+        # the using-directive must precede it in the generated main.cpp.
+        cg.add_global(climate_display_ns.using, prepend=True)
+        lv_add(var.set_entity_id(config[CONF_ENTITY_ID]))
+        lv_add(var.set_temp_step(config[CONF_STEP]))
+        lv_add(var.set_min_temperature(config[CONF_MIN_TEMPERATURE]))
+        lv_add(var.set_max_temperature(config[CONF_MAX_TEMPERATURE]))
+        lv_add(var.set_hvac_modes(config[CONF_HVAC_MODES]))
+        if (font := config.get(CONF_FONT)) is not None:
+            lv_add(var.set_font(await cg.get_variable(font)))
+        if (encoder := config.get(CONF_ENCODER)) is not None:
+            lv_add(var.set_encoder(await cg.get_variable(encoder)))
+        if (button := config.get(CONF_PRESS_BUTTON)) is not None:
+            lv_add(var.set_press_button(await cg.get_variable(button)))
+
+
+ClimateDisplayWidget()

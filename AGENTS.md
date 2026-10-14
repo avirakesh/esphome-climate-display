@@ -3,8 +3,10 @@
 An [ESPHome external component](https://esphome.io/components/external_components/) that renders the state of a
 Home Assistant climate entity on an ESP32/ESP8266 display.
 
-> **Status:** early / design phase. This file is the working document for the project (agent-facing); a
-> user-facing README will be written once the project shape is settled.
+> **Status:** implementation in progress — the component scaffold and the CrowPanel test config are built and
+> compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.9.1**); on-hardware testing is
+> pending. This file is the working document for the project (agent-facing); a user-facing README will be
+> written once the project shape is settled.
 
 ## What it is
 
@@ -78,8 +80,9 @@ call HA climate actions, after which HA pushes the confirmed state back to the s
   - The component stays panel-agnostic (LVGL runs on any `display:` platform); the board details below drive
     only the example config and the local test target.
 
-**Still open:** none — all design items decided. Next step is implementation (component scaffold + test
-config for the CrowPanel).
+**Still open:** none — all design items decided, and the scaffold is implemented (see section 4 for the
+version-specific findings that shaped it). Remaining work: flash the CrowPanel and verify rendering/controls
+against a real HA climate entity, then write the user-facing README.
 
 ### 2. Component structure
 
@@ -96,11 +99,29 @@ components/
 
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the `encoder` (a `rotary_encoder` sensor id) and `press_button`
-  (a `binary_sensor` id); validate that the `api` component is present (error out with a hint to set
-  `homeassistant_states: true`); `to_code`/`obj_creator` generate the C++ widget construction.
+  (a `binary_sensor` id), plus rendering knobs (temp step, min/max, `hvac_modes`, optional `font`);
+  validate that the `api` component is present (error out with a hint to set `homeassistant_states: true`).
+  Implementation shape (ESPHome 2026.9.1 — see section 4):
+  - A **bare `climate_display:` top-level section** is required in the user's YAML: the external-components
+    loader only imports the module when its domain is a top-level config key, and the import is what
+    registers the widget in `WIDGET_TYPES`. The component's `CONFIG_SCHEMA` is an empty schema.
+  - The widget `schema` is a **plain dict** (not `cv.Schema`/`cv.All`) because LVGL's
+    `container_schema_value` does `base_schema.extend(widget_type.schema)`. Cross-field validation lives in
+    the `validate(value)` override (called before defaults are applied — mirror defaults via `.get()`).
+  - LVGL symbols the C++ side needs are compiled out unless enabled: `get_uses()` →
+    `("label", "button", "flex", "font")`, which LVGL maps to `LV_USE_*` in the generated `lv_conf.h` plus
+    `USE_LVGL_*` build defines.
+  - Codegen ordering: `to_code` runs **after** the widget variable's pstorage declaration is emitted, so the
+    using-directive for the namespace needs `cg.add_global(ns.using, prepend=True)`. Setters
+    (`set_entity_id`, `set_font`, …) are generated after `set_obj`, so font application and input wiring
+    happen in the setters, not the constructor.
 - **C++ side:** a widget class deriving from both `api::CustomAPIDevice` (HA state/service channel) and
   `lvgl::LvCompound` (the LVGL object wrapper — `set_obj(lv_obj_t*)` + `obj`, the same base the built-in
-  `LvPageType` uses).
+  `LvPageType` uses). It builds its own child LVGL objects (labels + three buttons in a flex column) inside
+  the container object it receives via `set_obj`, so the Python side stays thin.
+  - No `loop()` / ESPHome `Component` registration: the offline indicator (1 s connection poll) and the
+    encoder debounce (100 ms poll with a 500 ms quiet period) run on **LVGL timers**
+    (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Read:** in `setup()` it calls `subscribe_homeassistant_state()` for each field — the bare state
     (HVAC mode) plus attributes `current_temperature`, `target_temperature`, `hvac_action`. Each callback
     receives the value as a `StringRef` (parse floats where needed) and updates the corresponding LVGL label.
@@ -111,12 +132,15 @@ components/
     (cycle to the next supported HVAC mode and call `climate.set_hvac_mode`).
   - The resulting HA state change comes back through the read subscriptions above, keeping the panel
     authoritative without optimistic UI or polling.
-  - An `api` client-connection trigger can drive the "HA offline" indicator.
+  - The "HA offline" indicator polls `is_connected()` on a 1 s LVGL timer (no automation trigger needed).
 
 ### 3. Requirements on the user's config
 
 The consuming device needs:
 
+- A **bare `climate_display:` section** (empty) — importing the component module is what registers the LVGL
+  widget type, and the external-components loader only imports it when the domain is a top-level config key
+  (see section 4)
 - `wifi:` (or `ethernet:`)
 - `api:` with `homeassistant_states: true` (read) and `homeassistant_services: true` (write) — and the
   device integrated into HA (one-click, no MQTT)
@@ -145,12 +169,15 @@ The consuming device needs:
 | ST7701S DE / HSYNC / VSYNC / PCLK | GPIO40 / GPIO15 / GPIO7 / GPIO41 |
 | PCF8574 @ 0x21 | P0 touch reset · P2 touch INT release · P3 LCD power · P4 LCD reset (inverted) · P5 knob press (input, external pull-up) |
 
-Example usage in the consumer's YAML (end state, exact schema TBD) — board plumbing per the vendor examples:
+Example usage in the consumer's YAML — board plumbing per the vendor examples:
 
 ```yaml
 external_components:
   - source: github://<user>/esphome-climate-display@main
     components: [climate_display]
+
+# Required: importing this module is what registers the LVGL widget type.
+climate_display:
 
 api:
   homeassistant_states: true
@@ -190,6 +217,46 @@ lvgl:
           encoder: knob
           press_button: knob_press
 ```
+
+### 4. Implementation findings (ESPHome 2026.9.1)
+
+Version-specific gotchas hit while building the scaffold — re-check each when upgrading ESPHome:
+
+- **External-components loading is purely lazy.** A component module is only imported when its domain is a
+  top-level config key, and the import is what registers the widget in `WIDGET_TYPES`. The loader installs a
+  lazy finder and **silently swallows import errors** — a missing bare `climate_display:` section surfaces
+  later as `Unknown widget type: climate_display`, not at import time.
+- **Widget `schema` must be a plain dict.** LVGL's `container_schema_value` does
+  `base_schema.extend(widget_type.schema)`, which only works on plain dicts (`cv.Schema`/`cv.All` break).
+  Cross-field validation goes in the `WidgetType.validate(value)` hook, which runs **before** defaults are
+  applied (mirror them via `.get()`).
+- **`cv.range` does not exist** — use `cv.positive_float` / `cv.float_range`.
+- **LVGL feature flags are opt-in per build.** LVGL symbols (label/button/flex) are compiled out unless
+  `LV_USE_*` is set in the generated `lv_conf.h`. The supported mechanism for a widget is
+  `WidgetType.get_uses()` → `add_lv_use(name)` per name → `df.add_define("LV_USE_<NAME>")` +
+  `cg.add_define("USE_LVGL_<NAME>")` (done in LVGL's own to_code, after all widgets are created — calling
+  `add_lv_use` from a widget's own `to_code` is still in time).
+- **`USE_LVGL_FONT` is only defined via `add_lv_use("font")`** — nothing defines it automatically. It guards
+  `font::Font::get_lv_font()` and the `lv_font_` member in `font.h`, so the widget registers the "font" use
+  unconditionally and the C++ calls `get_lv_font()` directly.
+- **The `font::Font*` convenience overloads in `lvgl_esphome.h` live in `namespace esphome::lvgl`** — they
+  are invisible from `esphome::climate_display` (sibling namespace: neither ordinary name lookup nor ADL
+  reaches it). ESPHome's own generated code only works because `main.cpp` contains
+  `using namespace esphome::lvgl;`.
+- **There is no `USE_ROTARY_ENCODER` define** (2026.9.1). Don't guard encoder code with it. Guard-less
+  includes are safe: `rotary_encoder.h`, `binary_sensor.h` and `font.h` are self-contained, and every method
+  the widget calls (`register_listener`, `add_on_state_callback`, `get_lv_font`) is inline/template — no
+  link-time dependency on those components' `.cpp`.
+- **Codegen ordering:** the widget variable's pstorage declaration (`alignas(ClimateDisplay) static ...`)
+  is emitted **before** the widget's `to_code` runs, so the using-directive needs
+  `cg.add_global(ns.using, prepend=True)`. Note it renders unqualified
+  (`using namespace climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
+- **`subscribe_homeassistant_state(entity_id, callback)` (2-arg) is correct for the bare state:** the 3-arg
+  overload defaults to `attribute = ""`, and an empty (non-null) attribute matches raw-state messages only
+  (`api_connection.cpp` state-push matching). Attribute subscriptions use the 3-arg form.
+- **`api::StringRef` does not exist** — the callback value type is `esphome::StringRef` (core).
+- **LVGL 9.5 `lv_timer_create` signature is `(cb, period, user_data)`** — the callback is the first
+  argument (not the last, as in LVGL 8).
 
 ## Build environment
 
