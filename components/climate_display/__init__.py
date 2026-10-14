@@ -24,6 +24,7 @@ Usage (requires ``api:`` with ``homeassistant_states: true`` and
                 entity_id: climate.living_room_ac
                 encoder: knob             # optional: a rotary_encoder sensor
                 press_button: knob_press  # optional: a binary_sensor
+                mock: true                # optional: simulate HA locally (panel testing)
 
 The bare top-level ``climate_display:`` section is required: ESPHome only
 imports an external component's Python module when the config references its
@@ -63,6 +64,7 @@ CONF_FONT = "font"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
+CONF_MOCK = "mock"
 CONF_PRESS_BUTTON = "press_button"
 CONF_STEP = "step"
 
@@ -98,6 +100,10 @@ SCHEMA = {
     # Font for the large current-temperature label (optional; the LVGL
     # default font is used when not set)
     cv.Optional(CONF_FONT): cv.use_id(Font),
+    # Simulate Home Assistant locally (development / panel testing): the
+    # widget seeds a fake climate state and applies its own control actions
+    # to it, so the full UI can be exercised without an HA server.
+    cv.Optional(CONF_MOCK): cv.boolean,
 }
 
 
@@ -158,6 +164,10 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_encoder(await cg.get_variable(encoder)))
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:
             lv_add(var.set_press_button(await cg.get_variable(button)))
+        # Last: set_mock() starts the simulation and needs the UI (built by
+        # set_obj) and the other configuration setters to have run.
+        if config.get(CONF_MOCK):
+            lv_add(var.set_mock())
 
 
 ClimateDisplayWidget()

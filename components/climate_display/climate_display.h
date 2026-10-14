@@ -53,6 +53,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
   void set_press_button(binary_sensor::BinarySensor *button);
 
+  /// Enable local mock mode (simulate HA for panel testing without a server).
+  /// Must be called after set_obj(); starts the simulation immediately.
+  void set_mock();
+
   void set_obj(lv_obj_t *obj) override;
 
  protected:
@@ -95,6 +99,11 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void poll_connection_();
   static void on_connection_timer_(lv_timer_t *timer);
 
+  // --- mock mode (local HA simulation) ------------------------------------------
+
+  void start_mock_();
+  static void on_mock_timer_(lv_timer_t *timer);
+
   // --- state ------------------------------------------------------------------
 
   // Configuration
@@ -113,6 +122,11 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   lv_obj_t *mode_label_{};
   lv_obj_t *action_label_{};
   lv_obj_t *offline_label_{};
+
+  // Mock mode
+  bool mock_{false};
+  float mock_current_{0.0f};
+  lv_timer_t *mock_timer_{nullptr};
 
   // Climate state (authoritative: only ever set from HA state pushes)
   bool target_temperature_valid_{};

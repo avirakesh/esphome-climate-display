@@ -20,6 +20,17 @@ constexpr uint32_t CONNECTION_POLL_PERIOD_MS = 1000;
 /// Size of the scratch buffers used to format label text.
 constexpr size_t TEXT_BUFFER_SIZE = 24;
 
+// Mock mode (local HA simulation):
+/// How often the simulated current temperature changes.
+constexpr uint32_t MOCK_PERIOD_MS = 1000;
+/// How much the simulated current temperature moves per tick.
+constexpr float MOCK_STEP = 0.1f;
+/// Initial simulated current temperature and the "room" baseline it drifts
+/// back to when the HVAC mode is off.
+constexpr float MOCK_INITIAL_CURRENT_TEMPERATURE = 21.5f;
+/// Initial simulated target temperature.
+constexpr float MOCK_INITIAL_TARGET_TEMPERATURE = 24.0f;
+
 }  // namespace
 
 void ClimateDisplay::set_obj(lv_obj_t *obj) {
@@ -177,12 +188,20 @@ void ClimateDisplay::on_hvac_action_(StringRef state) {
 // --- controls -----------------------------------------------------------------
 
 void ClimateDisplay::set_target_temperature_(float value) {
+  value = clamp_at_least(value, this->min_temperature_);
+  value = clamp_at_most(value, this->max_temperature_);
+  if (this->mock_) {
+    // Simulate the HA round trip: apply the change locally and refresh the
+    // label through the same handler a confirmed state push would use.
+    char buf[TEXT_BUFFER_SIZE];
+    snprintf(buf, sizeof(buf), "%.1f", value);
+    this->on_target_temperature_(StringRef(buf));
+    return;
+  }
   // Silently no-op while HA is unreachable: the confirmed state (which would
   // refresh the panel) can't come back, so don't show optimistic changes.
   if (!this->is_connected() || !this->target_temperature_valid_)
     return;
-  value = clamp_at_least(value, this->min_temperature_);
-  value = clamp_at_most(value, this->max_temperature_);
   char buf[TEXT_BUFFER_SIZE];
   snprintf(buf, sizeof(buf), "%.1f", value);
   const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
@@ -191,7 +210,14 @@ void ClimateDisplay::set_target_temperature_(float value) {
 }
 
 void ClimateDisplay::set_hvac_mode_(const std::string &mode) {
-  if (!this->is_connected() || mode.empty())
+  if (mode.empty())
+    return;
+  if (this->mock_) {
+    // Simulate the HA round trip (see set_target_temperature_).
+    this->on_hvac_mode_(StringRef(mode.c_str()));
+    return;
+  }
+  if (!this->is_connected())
     return;
   const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
                                                        {"hvac_mode", mode}};
@@ -255,6 +281,8 @@ void ClimateDisplay::on_debounce_timer_(lv_timer_t *timer) {
 // --- "HA offline" indicator -------------------------------------------------------------
 
 void ClimateDisplay::poll_connection_() {
+  if (this->mock_)
+    return;  // mock mode: the offline indicator stays hidden
   if (this->is_connected()) {
     lv_obj_add_flag(this->offline_label_, LV_OBJ_FLAG_HIDDEN);
   } else {
@@ -264,6 +292,63 @@ void ClimateDisplay::poll_connection_() {
 
 void ClimateDisplay::on_connection_timer_(lv_timer_t *timer) {
   static_cast<ClimateDisplay *>(lv_timer_get_user_data(timer))->poll_connection_();
+}
+
+// --- mock mode (local HA simulation) -------------------------------------------------
+
+void ClimateDisplay::set_mock() {
+  this->mock_ = true;
+  this->start_mock_();
+}
+
+void ClimateDisplay::start_mock_() {
+  // Seed a state through the same handlers that real HA state pushes use, so
+  // the simulation exercises exactly the same rendering path.
+  this->mock_current_ = MOCK_INITIAL_CURRENT_TEMPERATURE;
+  char buf[TEXT_BUFFER_SIZE];
+  snprintf(buf, sizeof(buf), "%.1f", this->mock_current_);
+  this->on_current_temperature_(StringRef(buf));
+  this->on_hvac_mode_(StringRef("heat"));
+  snprintf(buf, sizeof(buf), "%.1f", MOCK_INITIAL_TARGET_TEMPERATURE);
+  this->on_target_temperature_(StringRef(buf));
+  this->on_hvac_action_(StringRef("heating"));
+  // The simulated data counts as "connected"; keep the offline label hidden.
+  lv_obj_add_flag(this->offline_label_, LV_OBJ_FLAG_HIDDEN);
+  this->mock_timer_ = lv_timer_create(&ClimateDisplay::on_mock_timer_, MOCK_PERIOD_MS, this);
+}
+
+void ClimateDisplay::on_mock_timer_(lv_timer_t *timer) {
+  auto *self = static_cast<ClimateDisplay *>(lv_timer_get_user_data(timer));
+  const float target = self->target_temperature_valid_ ? self->target_temperature_
+                                                       : MOCK_INITIAL_TARGET_TEMPERATURE;
+  // Move the simulated current temperature the way a real unit would: toward
+  // the target while heating/cooling, back to the room baseline when off.
+  if (self->hvac_mode_ == "off") {
+    const float diff = MOCK_INITIAL_CURRENT_TEMPERATURE - self->mock_current_;
+    self->mock_current_ += (diff > 0.0f) ? MOCK_STEP : -MOCK_STEP;
+    if ((diff > 0.0f && self->mock_current_ > MOCK_INITIAL_CURRENT_TEMPERATURE) ||
+        (diff < 0.0f && self->mock_current_ < MOCK_INITIAL_CURRENT_TEMPERATURE)) {
+      self->mock_current_ = MOCK_INITIAL_CURRENT_TEMPERATURE;
+    }
+  } else {
+    // Heat only warms, cool only chills; other modes (auto, ...) move in
+    // whichever direction closes the gap.
+    const bool heating = self->hvac_mode_ == "heat";
+    const bool cooling = self->hvac_mode_ == "cool";
+    if ((heating || !cooling) && self->mock_current_ < target - 0.05f)
+      self->mock_current_ += MOCK_STEP;
+    else if ((cooling || !heating) && self->mock_current_ > target + 0.05f)
+      self->mock_current_ -= MOCK_STEP;
+  }
+  const char *action = "idle";
+  if (self->hvac_mode_ == "heat" && self->mock_current_ < target - 0.05f)
+    action = "heating";
+  else if (self->hvac_mode_ == "cool" && self->mock_current_ > target + 0.05f)
+    action = "cooling";
+  char buf[TEXT_BUFFER_SIZE];
+  snprintf(buf, sizeof(buf), "%.1f", self->mock_current_);
+  lv_label_set_text(self->current_temp_label_, buf);
+  lv_label_set_text(self->action_label_, action);
 }
 
 }  // namespace esphome::climate_display
