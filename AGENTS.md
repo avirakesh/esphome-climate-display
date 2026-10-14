@@ -169,6 +169,11 @@ The consuming device needs:
 | ST7701S DE / HSYNC / VSYNC / PCLK | GPIO40 / GPIO15 / GPIO7 / GPIO41 |
 | PCF8574 @ 0x21 | P0 touch reset · P2 touch INT release · P3 LCD power · P4 LCD reset (inverted) · P5 knob press (input, external pull-up) |
 
+> **Encoder direction (verified on hardware):** reading the encoder pins as wired
+> (A=GPIO42, B=GPIO4) makes clockwise rotation *decrease* the `rotary_encoder` counter,
+> inverting the widget's temperature control. The `rotary_encoder` config must read them
+> swapped (`pin_a: GPIO4`, `pin_b: GPIO42`) so that clockwise increases the target.
+
 Example usage in the consumer's YAML — board plumbing per the vendor examples:
 
 ```yaml
@@ -186,8 +191,9 @@ api:
 sensor:
   - platform: rotary_encoder
     id: knob
-    pin_a: {number: 42, mode: {input: true, pullup: true}}
-    pin_b: {number: 4,  mode: {input: true, pullup: true}}
+    # A/B read swapped: on this board only that way does clockwise increase the count.
+    pin_a: {number: 4,  mode: {input: true, pullup: true}}
+    pin_b: {number: 42, mode: {input: true, pullup: true}}
     filters:
       - debounce: 20ms
       - lambda: return round(x);
