@@ -1,13 +1,23 @@
-"""LVGL widget that renders a Home Assistant climate entity and acts as a basic remote for it.
+"""LVGL widget that renders a Home Assistant climate entity in a Material-3-style radial
+thermostat and acts as a remote for it.
 
 The widget subscribes to the climate entity's state and attributes over the
-ESPHome native API and renders the current temperature, target temperature,
-HVAC mode and HVAC action in LVGL labels it builds inside its container
-object. Controls (touch buttons, an optional rotary encoder and an optional
-press button) call the ``climate.set_hvac_mode`` and ``climate.set_temperature``
-services. Home Assistant applies the change and pushes the confirmed state
-back through the same subscriptions, so the panel only ever shows what HA has
-actually set (no optimistic UI, no polling).
+ESPHome native API and renders a 270-degree temperature dial with setpoint
+handles (two of them in ``heat_cool`` mode), the current temperature, the
+target temperature (or low/high bounds), the HVAC mode and the HVAC action.
+Controls (touch, an optional rotary encoder and an optional press button)
+call the ``climate.set_hvac_mode`` and ``climate.set_temperature`` services.
+Home Assistant applies the change and pushes the confirmed state back through
+the same subscriptions, so the panel only ever shows what HA has actually set
+(no optimistic UI, no polling).
+
+Interaction model: the display starts idle (nothing highlighted). Rotating
+the encoder highlights controls in sequence (the mode chip, then the target
+or the low/high handles in heat_cool); pressing selects the highlighted
+control. Once selected, rotating nudges its value and pressing returns to
+highlight mode. Touching a control selects it immediately; dragging a setpoint
+handle adjusts it (committed on release). After 30 s without input the display
+returns to idle.
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -83,17 +93,20 @@ def _hvac_mode(value):
 # requires dict-based schemas.
 SCHEMA = {
     cv.Required(CONF_ENTITY_ID): cv.entity_id,
-    # Optional inputs; every input always does the same thing:
-    #   encoder      -> target temperature +/- step
-    #   press_button -> cycle HVAC mode
-    #   touch        -> LVGL buttons for the same actions (always present)
+    # Optional inputs driving the selection state machine (see the module
+    # docstring):
+    #   encoder      -> highlight/select a control, then adjust it
+    #   press_button -> select / deselect the highlighted control
+    #   touch        -> tap a control to select it, drag a handle to adjust
     cv.Optional(CONF_ENCODER): cv.use_id(RotaryEncoderSensor),
     cv.Optional(CONF_PRESS_BUTTON): cv.use_id(BinarySensor),
     # Target temperature adjustment
     cv.Optional(CONF_STEP, default=0.5): cv.float_range(min=0.05, max=5.0),
     cv.Optional(CONF_MIN_TEMPERATURE, default=10.0): cv.float_,
     cv.Optional(CONF_MAX_TEMPERATURE, default=30.0): cv.float_,
-    # HVAC modes cycled by the press button
+    # HVAC modes the mode control can select (rotate with the mode control
+    # selected, or cycle via the mock). Include "heat_cool" for dual-setpoint
+    # (low/high) support.
     cv.Optional(CONF_HVAC_MODES, default=["off", "heat", "cool"]): cv.ensure_list(
         _hvac_mode
     ),
@@ -136,11 +149,11 @@ class ClimateDisplayWidget(WidgetType):
         # LVGL features the C++ widget uses directly (not through YAML widget
         # schemas); these enable the matching LV_USE_* in the generated
         # lv_conf.h:
+        #   arc    -> lv_arc_create / lv_arc_set_angles (the temperature dial)
         #   label  -> lv_label_create / lv_label_set_text
-        #   button -> lv_button_create
-        #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align
+        #   button -> lv_button_create (the mode chip)
         #   font   -> USE_LVGL_FONT: enables font::Font::get_lv_font()
-        return ("label", "button", "flex", "font")
+        return ("arc", "label", "button", "font")
 
     async def obj_creator(self, parent, config):
         # A plain container object; the C++ widget builds its own labels and

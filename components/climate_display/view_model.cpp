@@ -1,0 +1,389 @@
+#include "view_model.h"
+
+namespace esphome::climate_display {
+
+namespace {
+
+/// Pause after the last encoder tick before the accumulated change is sent.
+constexpr uint32_t ENCODER_DEBOUNCE_MS = 500;
+/// Time without any input before the display returns to IDLE.
+constexpr uint32_t IDLE_TIMEOUT_MS = 30000;
+
+// Mock mode (local HA simulation):
+/// How much the simulated current temperature moves per tick.
+constexpr float MOCK_STEP = 0.1f;
+/// Initial simulated current temperature and the "room" baseline it drifts
+/// back to when the HVAC mode is off.
+constexpr float MOCK_INITIAL_CURRENT_TEMPERATURE = 21.5f;
+/// Initial simulated setpoints (the heat_cool bounds are seeded too, so the
+/// mode can be cycled to heat_cool during testing).
+constexpr float MOCK_INITIAL_TARGET_TEMPERATURE = 24.0f;
+constexpr float MOCK_INITIAL_TARGET_LOW = 18.0f;
+constexpr float MOCK_INITIAL_TARGET_HIGH = 26.0f;
+
+float clampf(float value, float lowest, float highest) {
+  return value < lowest ? lowest : (value > highest ? highest : value);
+}
+
+}  // namespace
+
+// --- climate state -----------------------------------------------------------
+
+void ClimateViewModel::set_mode(const std::string &mode) {
+  if (mode.empty())
+    return;
+  this->mode_ = mode;
+  // The set of selectable controls changed with the mode; remap the focus if
+  // it is no longer active (TARGET <-> the heat_cool bounds).
+  if (!this->control_active(this->focus_))
+    this->focus_ = this->heat_cool() ? Control::HIGH : Control::TARGET;
+  this->touch_();
+}
+
+void ClimateViewModel::set_current_temperature(float value) {
+  this->current_temperature_ = value;
+  this->current_valid_ = true;
+  this->touch_();
+}
+
+void ClimateViewModel::set_temperature(float value) {
+  this->temperature_ = value;
+  this->temperature_valid_ = true;
+  this->touch_();
+}
+
+void ClimateViewModel::set_target_low(float value) {
+  this->target_low_ = value;
+  this->target_low_valid_ = true;
+  this->touch_();
+}
+
+void ClimateViewModel::set_target_high(float value) {
+  this->target_high_ = value;
+  this->target_high_valid_ = true;
+  this->touch_();
+}
+
+void ClimateViewModel::set_hvac_action(const std::string &action) {
+  if (action.empty())
+    return;
+  this->action_ = action;
+  this->touch_();
+}
+
+void ClimateViewModel::set_min_temperature(float value) {
+  this->min_temperature_ = value;
+  this->touch_();
+}
+
+void ClimateViewModel::set_max_temperature(float value) {
+  this->max_temperature_ = value;
+  this->touch_();
+}
+
+bool ClimateViewModel::heat_cool() const { return this->mode_ == "heat_cool"; }
+
+// --- interaction input ---------------------------------------------------------
+
+void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
+  this->last_input_time_ = now;
+  const int dir = delta > 0 ? 1 : -1;
+  if (this->ui_state_ == UiState::IDLE) {
+    // First rotation starts highlighting; each further detent cycles it.
+    auto order = this->control_order();
+    this->set_state_(UiState::HIGHLIGHT, dir > 0 ? order.front() : order.back(), now);
+    return;
+  }
+  if (this->ui_state_ == UiState::HIGHLIGHT) {
+    this->move_focus_(dir, now);
+    return;
+  }
+  // SELECTED: accumulate ticks; tick() commits them after a pause, so fast
+  // turns don't spam HA with service calls.
+  this->pending_ticks_ += delta;
+  this->last_tick_time_ = now;
+  // Only preview a change the commit will actually take effect.
+  this->encoder_preview_active_ = (this->mock_ || this->connected_) && this->focused_value_valid();
+  this->touch_();
+}
+
+void ClimateViewModel::press(uint32_t now) {
+  this->last_input_time_ = now;
+  if (this->ui_state_ == UiState::HIGHLIGHT)
+    this->set_state_(UiState::SELECTED, this->focus_, now);
+  else if (this->ui_state_ == UiState::SELECTED)
+    this->set_state_(UiState::HIGHLIGHT, this->focus_, now);
+  // IDLE: press does nothing; rotation starts highlighting.
+}
+
+void ClimateViewModel::select(Control control, uint32_t now) {
+  if (!this->control_active(control))
+    return;
+  this->set_state_(UiState::SELECTED, control, now);
+}
+
+void ClimateViewModel::drag(Control control, float value, uint32_t now) {
+  if (!this->control_active(control))
+    return;
+  this->dragging_ = true;
+  this->drag_control_ = control;
+  this->drag_value_ = this->clamp_setpoint(control, value);
+  this->last_input_time_ = now;
+  this->touch_();
+}
+
+ClimateViewModel::Intent ClimateViewModel::drag_end(uint32_t now) {
+  Intent intent;
+  if (!this->dragging_)
+    return intent;
+  this->dragging_ = false;
+  this->last_input_time_ = now;
+  this->touch_();  // drop the drag preview either way
+  const float value = this->drag_value_;
+  const float base = this->control_value_(this->drag_control_);
+  // Skip the change if the drag did not move the value (a plain tap also
+  // fires PRESSING, which sets the drag value to the handle's own angle).
+  if (value == base)
+    return intent;
+  switch (this->drag_control_) {
+    case Control::TARGET:
+      intent.type = Intent::Type::SET_TEMPERATURE;
+      break;
+    case Control::LOW:
+      intent.type = Intent::Type::SET_TARGET_LOW;
+      break;
+    case Control::HIGH:
+      intent.type = Intent::Type::SET_TARGET_HIGH;
+      break;
+    default:
+      break;
+  }
+  intent.value = value;
+  return intent;
+}
+
+ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
+  Intent intent;
+  if (this->pending_ticks_ != 0 && now - this->last_tick_time_ >= ENCODER_DEBOUNCE_MS)
+    intent = this->commit_encoder_();
+  if (this->ui_state_ != UiState::IDLE && now - this->last_input_time_ >= IDLE_TIMEOUT_MS)
+    this->set_state_(UiState::IDLE, this->focus_, now);
+  return intent;
+}
+
+// --- interaction state -----------------------------------------------------------
+
+std::vector<Control> ClimateViewModel::control_order() const {
+  if (this->heat_cool())
+    return {Control::MODE, Control::LOW, Control::HIGH};
+  return {Control::MODE, Control::TARGET};
+}
+
+bool ClimateViewModel::control_active(Control control) const {
+  if (control == Control::MODE)
+    return true;
+  // TARGET is the single-setpoint control; LOW/HIGH only exist in heat_cool.
+  return (control == Control::TARGET) != this->heat_cool();
+}
+
+void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
+  this->ui_state_ = state;
+  this->focus_ = focus;
+  this->last_input_time_ = now;
+  this->touch_();
+}
+
+void ClimateViewModel::move_focus_(int dir, uint32_t now) {
+  auto order = this->control_order();
+  int index = 0;
+  for (size_t i = 0; i < order.size(); i++) {
+    if (order[i] == this->focus_) {
+      index = static_cast<int>(i);
+      break;
+    }
+  }
+  int next = (index + dir) % static_cast<int>(order.size());
+  if (next < 0)
+    next += static_cast<int>(order.size());
+  this->focus_ = order[static_cast<size_t>(next)];
+  this->last_input_time_ = now;
+  this->touch_();
+}
+
+bool ClimateViewModel::focused_value_valid() const {
+  switch (this->focus_) {
+    case Control::TARGET:
+      return this->temperature_valid_;
+    case Control::LOW:
+      return this->target_low_valid_;
+    case Control::HIGH:
+      return this->target_high_valid_;
+    default:  // MODE
+      return true;
+  }
+}
+
+ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
+  const int32_t ticks = this->pending_ticks_;
+  this->pending_ticks_ = 0;
+  this->encoder_preview_active_ = false;
+  this->touch_();  // drop the preview either way
+  Intent intent;
+  if (this->ui_state_ != UiState::SELECTED)
+    return intent;  // the selection was cancelled before the commit
+  if (this->focus_ == Control::MODE) {
+    // Advance the mode by the accumulated ticks (negative allowed).
+    if (this->config_.hvac_modes.empty())
+      return intent;
+    const int n = static_cast<int>(this->config_.hvac_modes.size());
+    int index = 0;
+    for (int i = 0; i < n; i++) {
+      if (this->config_.hvac_modes[static_cast<size_t>(i)] == this->mode_) {
+        index = i;
+        break;
+      }
+    }
+    int next = (index + static_cast<int>(ticks)) % n;
+    if (next < 0)
+      next += n;
+    intent.type = Intent::Type::SET_HVAC_MODE;
+    intent.mode = this->config_.hvac_modes[static_cast<size_t>(next)];
+    return intent;
+  }
+  const float delta = static_cast<float>(ticks) * this->config_.temp_step;
+  switch (this->focus_) {
+    case Control::TARGET:
+      intent.type = Intent::Type::SET_TEMPERATURE;
+      break;
+    case Control::LOW:
+      intent.type = Intent::Type::SET_TARGET_LOW;
+      break;
+    case Control::HIGH:
+      intent.type = Intent::Type::SET_TARGET_HIGH;
+      break;
+    default:
+      return intent;
+  }
+  intent.value = this->clamp_setpoint(this->focus_, this->control_value_(this->focus_) + delta);
+  return intent;
+}
+
+// --- render queries ----------------------------------------------------------------
+
+float ClimateViewModel::displayed_setpoint(Control control) const {
+  float base = this->control_value_(control);
+  if (this->dragging_ && control == this->drag_control_)
+    base = this->drag_value_;
+  else if (this->ui_state_ == UiState::SELECTED && control == this->focus_ && this->pending_ticks_ != 0 &&
+           this->encoder_preview_active_)
+    base += static_cast<float>(this->pending_ticks_) * this->config_.temp_step;
+  return this->clamp_setpoint(control, base);
+}
+
+std::string ClimateViewModel::displayed_mode() const {
+  if (this->ui_state_ == UiState::SELECTED && this->focus_ == Control::MODE && this->pending_ticks_ != 0 &&
+      this->encoder_preview_active_ && !this->config_.hvac_modes.empty()) {
+    // Preview the mode the commit will send: advance by the pending ticks.
+    size_t index = 0;
+    for (size_t i = 0; i < this->config_.hvac_modes.size(); i++) {
+      if (this->config_.hvac_modes[i] == this->mode_) {
+        index = i;
+        break;
+      }
+    }
+    const long n = static_cast<long>(this->config_.hvac_modes.size());
+    long next = (static_cast<long>(index) + this->pending_ticks_) % n;
+    if (next < 0)
+      next += n;
+    return this->config_.hvac_modes[static_cast<size_t>(next)];
+  }
+  return this->mode_;
+}
+
+// --- clamp -----------------------------------------------------------------------------
+
+float ClimateViewModel::clamp_setpoint(Control control, float value) const {
+  value = clampf(value, this->min_temperature_, this->max_temperature_);
+  if (this->heat_cool()) {
+    // Keep the heat_cool bounds at least one step apart.
+    if (control == Control::LOW && this->target_high_valid_)
+      value = clampf(value, this->min_temperature_, this->target_high_ - this->config_.temp_step);
+    if (control == Control::HIGH && this->target_low_valid_)
+      value = clampf(value, this->target_low_ + this->config_.temp_step, this->max_temperature_);
+  }
+  return value;
+}
+
+float ClimateViewModel::control_value_(Control control) const {
+  switch (control) {
+    case Control::TARGET:
+      return this->temperature_;
+    case Control::LOW:
+      return this->target_low_;
+    case Control::HIGH:
+      return this->target_high_;
+    default:  // MODE: not a setpoint; the view never asks for it meaningfully
+      return this->min_temperature_;
+  }
+}
+
+// --- mock mode (local HA simulation) -----------------------------------------------------
+
+void ClimateViewModel::start_mock() {
+  this->mock_ = true;
+  // Seed a state through the same setters real HA state pushes use, so the
+  // simulation exercises exactly the same path.
+  this->mock_current_ = MOCK_INITIAL_CURRENT_TEMPERATURE;
+  this->set_current_temperature(this->mock_current_);
+  this->set_mode("heat");
+  this->set_temperature(MOCK_INITIAL_TARGET_TEMPERATURE);
+  this->set_target_low(MOCK_INITIAL_TARGET_LOW);
+  this->set_target_high(MOCK_INITIAL_TARGET_HIGH);
+  this->set_hvac_action("heating");
+}
+
+void ClimateViewModel::mock_tick() {
+  const float target = this->temperature_valid() ? this->temperature_ : MOCK_INITIAL_TARGET_TEMPERATURE;
+  const float low = this->target_low_valid() ? this->target_low_ : this->min_temperature_;
+  const float high = this->target_high_valid() ? this->target_high_ : this->max_temperature_;
+  const bool heat_cool = this->heat_cool();
+  // Move the simulated current temperature the way a real unit would.
+  if (this->mode_ == "off") {
+    const float diff = MOCK_INITIAL_CURRENT_TEMPERATURE - this->mock_current_;
+    this->mock_current_ += (diff > 0.0f) ? MOCK_STEP : -MOCK_STEP;
+    if ((diff > 0.0f && this->mock_current_ > MOCK_INITIAL_CURRENT_TEMPERATURE) ||
+        (diff < 0.0f && this->mock_current_ < MOCK_INITIAL_CURRENT_TEMPERATURE)) {
+      this->mock_current_ = MOCK_INITIAL_CURRENT_TEMPERATURE;
+    }
+  } else if (heat_cool) {
+    // Heat below the low bound, cool above the high bound, idle inside.
+    if (this->mock_current_ < low - 0.05f)
+      this->mock_current_ += MOCK_STEP;
+    else if (this->mock_current_ > high + 0.05f)
+      this->mock_current_ -= MOCK_STEP;
+  } else {
+    // Heat only warms, cool only chills; other modes (auto, ...) move in
+    // whichever direction closes the gap to the target.
+    const bool heating = this->mode_ == "heat";
+    const bool cooling = this->mode_ == "cool";
+    if ((heating || !cooling) && this->mock_current_ < target - 0.05f)
+      this->mock_current_ += MOCK_STEP;
+    else if ((cooling || !heating) && this->mock_current_ > target + 0.05f)
+      this->mock_current_ -= MOCK_STEP;
+  }
+  std::string action = "idle";
+  if (heat_cool) {
+    if (this->mock_current_ < low - 0.05f)
+      action = "heating";
+    else if (this->mock_current_ > high + 0.05f)
+      action = "cooling";
+  } else if (this->mode_ == "heat" && this->mock_current_ < target - 0.05f) {
+    action = "heating";
+  } else if (this->mode_ == "cool" && this->mock_current_ > target + 0.05f) {
+    action = "cooling";
+  }
+  this->set_current_temperature(this->mock_current_);
+  this->set_hvac_action(action);
+}
+
+}  // namespace esphome::climate_display

@@ -1,0 +1,184 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace esphome::climate_display {
+
+/// One of the selectable controls on the thermostat dial.
+enum class Control : uint8_t { MODE, TARGET, LOW, HIGH };
+
+/// The interaction state machine:
+///   IDLE      - nothing highlighted; rotation starts highlighting.
+///   HIGHLIGHT - one control is highlighted; rotation cycles the highlight,
+///               press selects the highlighted control.
+///   SELECTED  - one control is selected; rotation nudges its value
+///               (debounced commit + live preview), press returns to HIGHLIGHT.
+enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
+
+/// Pure view model for the climate display. Holds the climate entity state
+/// and the interaction state, computes what the view should show (including
+/// live previews of uncommitted adjustments) and produces intents for the
+/// write path once debounced input settles.
+///
+/// It has no LVGL or ESPHome dependencies and takes the current time as a
+/// parameter, so the whole interaction logic can be exercised (and unit
+/// tested) with a host compiler.
+class ClimateViewModel {
+ public:
+  struct Config {
+    float temp_step{0.5f};
+    float min_temperature{10.0f};
+    float max_temperature{30.0f};
+    std::vector<std::string> hvac_modes{"off", "heat", "cool"};
+  };
+
+  /// A change to apply to the climate entity (the write path).
+  struct Intent {
+    enum class Type : uint8_t {
+      NONE,
+      SET_TEMPERATURE,
+      SET_TARGET_LOW,
+      SET_TARGET_HIGH,
+      SET_HVAC_MODE,
+    };
+    Type type{Type::NONE};
+    float value{0.0f};
+    std::string mode;
+    bool empty() const { return type == Type::NONE; }
+  };
+
+  /// Apply the widget configuration. Resets the allowed range to the
+  /// configured values (Home Assistant pushes override it later).
+  void set_config(const Config &config) {
+    this->config_ = config;
+    this->min_temperature_ = config.min_temperature;
+    this->max_temperature_ = config.max_temperature;
+  }
+
+  // --- climate state (set from HA state pushes / the mock) -----------------
+
+  void set_mode(const std::string &mode);
+  void set_current_temperature(float value);
+  void set_temperature(float value);
+  void set_target_low(float value);
+  void set_target_high(float value);
+  void set_hvac_action(const std::string &action);
+  void set_min_temperature(float value);
+  void set_max_temperature(float value);
+
+  bool heat_cool() const;
+  std::string mode() const { return this->mode_; }
+  std::string hvac_action() const { return this->action_; }
+  bool current_valid() const { return this->current_valid_; }
+  float current_temperature() const { return this->current_temperature_; }
+  bool temperature_valid() const { return this->temperature_valid_; }
+  float temperature() const { return this->temperature_; }
+  bool target_low_valid() const { return this->target_low_valid_; }
+  float target_low() const { return this->target_low_; }
+  bool target_high_valid() const { return this->target_high_valid_; }
+  float target_high() const { return this->target_high_; }
+  /// Allowed range; Home Assistant ``min_temp``/``max_temp`` pushes override
+  /// the configured values.
+  float min_temperature() const { return this->min_temperature_; }
+  float max_temperature() const { return this->max_temperature_; }
+
+  // --- interaction input ----------------------------------------------------
+
+  void encoder_tick(int32_t delta, uint32_t now);
+  void press(uint32_t now);
+  /// Touch: select a control directly.
+  void select(Control control, uint32_t now);
+  /// Touch: update the dragged handle.
+  void drag(Control control, float value, uint32_t now);
+  /// Touch: release; returns the intent if the drag changed the value.
+  Intent drag_end(uint32_t now);
+  /// Housekeeping: commits debounced encoder ticks (returns the intent) and
+  /// applies the inactivity timeout.
+  Intent tick(uint32_t now);
+
+  /// The widget reports the HA connection state; a commit can only take
+  /// effect when connected (or in mock mode), which gates the encoder
+  /// preview.
+  void set_connected(bool connected) { this->connected_ = connected; }
+
+  // --- interaction state (queried by the view) --------------------------------
+
+  UiState ui_state() const { return this->ui_state_; }
+  Control focus() const { return this->focus_; }
+  /// The selectable controls for the current HVAC mode, in cycle order.
+  std::vector<Control> control_order() const;
+  /// True if ``control`` is selectable in the current HVAC mode.
+  bool control_active(Control control) const;
+
+  // --- render queries (previews included) ----------------------------------------
+
+  /// The value a setpoint control currently shows, including any pending
+  /// (uncommitted) encoder ticks or the in-progress touch drag.
+  float displayed_setpoint(Control control) const;
+  /// The mode the chip currently shows, including any pending encoder ticks.
+  std::string displayed_mode() const;
+
+  // --- mock mode (local HA simulation) ----------------------------------------------
+
+  void start_mock();
+  /// Advance the simulated current temperature one step.
+  void mock_tick();
+  bool mock() const { return this->mock_; }
+
+  /// Bumped by every state change; the widget re-renders only when it moves.
+  uint32_t version() const { return this->version_; }
+
+  /// Clamp a setpoint to the allowed range and (in heat_cool) keep the
+  /// low/high pair at least one step apart.
+  float clamp_setpoint(Control control, float value) const;
+
+ private:
+  void set_state_(UiState state, Control focus, uint32_t now);
+  void move_focus_(int dir, uint32_t now);
+  /// Whether a commit of the focused control would take effect (a valid
+  /// current value exists to build on).
+  bool focused_value_valid() const;
+  Intent commit_encoder_();
+  float control_value_(Control control) const;
+  void touch_() { ++this->version_; }
+
+  Config config_{};
+
+  // Climate state (authoritative: only ever set from HA state pushes)
+  std::string mode_{};
+  std::string action_{};
+  bool current_valid_{false};
+  float current_temperature_{0.0f};
+  bool temperature_valid_{false};
+  float temperature_{0.0f};
+  bool target_low_valid_{false};
+  float target_low_{0.0f};
+  bool target_high_valid_{false};
+  float target_high_{0.0f};
+  float min_temperature_{0.0f};
+  float max_temperature_{0.0f};
+
+  // Interaction state
+  UiState ui_state_{UiState::IDLE};
+  Control focus_{Control::TARGET};
+  uint32_t last_input_time_{0};
+  bool dragging_{false};
+  Control drag_control_{Control::TARGET};
+  float drag_value_{0.0f};
+  int32_t pending_ticks_{0};
+  uint32_t last_tick_time_{0};
+  /// Whether the pending encoder ticks are shown as a live preview (a commit
+  /// would actually take effect).
+  bool encoder_preview_active_{false};
+
+  // Environment
+  bool connected_{false};
+  bool mock_{false};
+  float mock_current_{0.0f};
+
+  uint32_t version_{0};
+};
+
+}  // namespace esphome::climate_display
