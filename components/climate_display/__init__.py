@@ -101,9 +101,11 @@ SCHEMA = {
     cv.Optional(CONF_STEP, default=0.5): cv.float_range(min=0.05, max=5.0),
     cv.Optional(CONF_MIN_TEMPERATURE, default=10.0): cv.float_,
     cv.Optional(CONF_MAX_TEMPERATURE, default=30.0): cv.float_,
-    # HVAC modes the mode control can select (rotate with the mode control
-    # selected, or cycle via the mock). Include "heat_cool" for dual-setpoint
-    # (low/high) support.
+    # HVAC modes the mode control can select. This is only the startup
+    # fallback: once the entity's own "hvac_modes" attribute is pushed from
+    # Home Assistant it takes over (in mock mode no push arrives, so this
+    # list is what the simulation cycles). Include "heat_cool" for
+    # dual-setpoint (low/high) support.
     cv.Optional(CONF_HVAC_MODES, default=["off", "heat", "cool"]): cv.ensure_list(
         _hvac_mode
     ),

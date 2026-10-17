@@ -32,7 +32,6 @@ class ClimateViewModel {
     float temp_step{0.5f};
     float min_temperature{10.0f};
     float max_temperature{30.0f};
-    std::vector<std::string> hvac_modes{"off", "heat", "cool"};
   };
 
   /// A change to apply to the climate entity (the write path).
@@ -61,6 +60,10 @@ class ClimateViewModel {
   // --- climate state (set from HA state pushes / the mock) -----------------
 
   void set_mode(const std::string &mode);
+  /// The selectable HVAC modes. Seeded from the widget configuration, then
+  /// replaced by the entity's ``hvac_modes`` attribute once Home Assistant
+  /// pushes it (an empty list is ignored).
+  void set_hvac_modes(const std::vector<std::string> &modes);
   void set_current_temperature(float value);
   void set_temperature(float value);
   void set_target_low(float value);
@@ -146,6 +149,9 @@ class ClimateViewModel {
 
   // Climate state (authoritative: only ever set from HA state pushes)
   std::string mode_{};
+  /// The selectable modes; starts at the configured fallback and is replaced
+  /// by the entity's ``hvac_modes`` attribute push (see set_hvac_modes).
+  std::vector<std::string> hvac_modes_{"off", "heat", "cool"};
   std::string action_{};
   bool current_valid_{false};
   float current_temperature_{0.0f};

@@ -18,6 +18,31 @@ constexpr uint32_t CONNECTION_POLL_PERIOD_MS = 1000;
 /// How often the simulated current temperature changes in mock mode.
 constexpr uint32_t MOCK_PERIOD_MS = 1000;
 
+/// Parse a list of strings as pushed by Home Assistant: the integration
+/// serializes non-scalar attributes with Python's str(), so a list arrives as
+/// a Python repr, e.g. ``['off', 'heat', 'cool']``. Collects the quoted items
+/// (single or double quotes); returns an empty vector when nothing parses.
+std::vector<std::string> parse_quoted_list(const std::string &text) {
+  std::vector<std::string> items;
+  std::string item;
+  char quote = 0;
+  for (const char c : text) {
+    if (quote != 0) {
+      if (c == quote) {
+        if (!item.empty())
+          items.push_back(item);
+        item.clear();
+        quote = 0;
+      } else {
+        item.push_back(c);
+      }
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+    }
+  }
+  return items;
+}
+
 }  // namespace
 
 void ClimateDisplay::set_obj(lv_obj_t *obj) {
@@ -79,11 +104,13 @@ void ClimateDisplay::subscribe_() {
   // Bare state is the HVAC mode; the rest are attributes. Note the attribute
   // names are Home Assistant's climate attribute names: `temperature` (single
   // setpoint), `target_temp_low` / `target_temp_high` (heat_cool bounds),
-  // `min_temp` / `max_temp` (allowed range). global_api_server is already
-  // constructed at this point (all component objects are allocated before
-  // setup runs), so subscriptions registered here are sent when HA connects,
-  // even though the API server's own setup() runs later.
+  // `hvac_modes` (selectable modes), `min_temp` / `max_temp` (allowed range).
+  // global_api_server is already constructed at this point (all component
+  // objects are allocated before setup runs), so subscriptions registered
+  // here are sent when HA connects, even though the API server's own setup()
+  // runs later.
   this->subscribe_homeassistant_state(&ClimateDisplay::on_hvac_mode_, this->entity_id_);
+  this->subscribe_homeassistant_state(&ClimateDisplay::on_hvac_modes_, this->entity_id_, "hvac_modes");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_current_temperature_, this->entity_id_,
                                       "current_temperature");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_temperature_, this->entity_id_, "temperature");
@@ -173,6 +200,18 @@ void ClimateDisplay::on_hvac_action_(StringRef state) {
   if (state.empty())
     return;
   this->vm_.set_hvac_action(state.c_str());
+  this->maybe_render_();
+}
+
+void ClimateDisplay::on_hvac_modes_(StringRef state) {
+  if (state.empty())
+    return;
+  // The entity's mode list replaces the configured fallback; ignore an empty
+  // parse so an unexpected payload can't wipe the list.
+  const auto modes = parse_quoted_list(state.c_str());
+  if (modes.empty())
+    return;
+  this->vm_.set_hvac_modes(modes);
   this->maybe_render_();
 }
 

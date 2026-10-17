@@ -42,8 +42,9 @@ back to the same subscriptions.
     alternative transport (e.g. when the broker is independent of HA).
 - **Display: LVGL panel.** Rendering goes through ESPHome's `lvgl:` component (labels/widgets), not raw
   `display:` drawing.
-- **Basic control (two-way).** The device is also a basic remote: mode selection (the configured `hvac_modes`
-  list) and setpoint adjustment — a single target setpoint in normal modes, or the low/high pair in
+- **Basic control (two-way).** The device is also a basic remote: mode selection (the entity's `hvac_modes`
+  attribute; the configured `hvac_modes` list is only the startup fallback) and setpoint adjustment — a
+  single target setpoint in normal modes, or the low/high pair in
   `heat_cool`. These call HA climate actions via `CustomAPIDevice::call_homeassistant_service()`
   (`climate.set_hvac_mode`, or `climate.set_temperature` with `temperature` / `temperature_low` /
   `temperature_high`), gated by `homeassistant_services: true` in `api:`. The round trip closes itself: HA
@@ -154,8 +155,9 @@ components/
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Read:** `subscribe_()` (called from `set_entity_id()`) subscribes to the bare state (HVAC mode) and the
     attributes `current_temperature`, `temperature`, `target_temp_low`, `target_temp_high`, `hvac_action`,
-    `min_temp` and `max_temp`. Each callback receives the value as a `StringRef` (parse floats where needed)
-    and pushes it into the view model.
+    `hvac_modes` and `min_temp` / `max_temp`. Each callback receives the value as a `StringRef` (parse
+    floats where needed; `hvac_modes` arrives as a Python repr of a list — see section 4) and pushes it
+    into the view model.
   - **Write (any input):** the view model emits an `Intent`; `apply_intent_()` calls the matching HA service —
     `climate.set_hvac_mode`, or `climate.set_temperature` with `temperature` / `temperature_low` /
     `temperature_high` — via `call_homeassistant_service()`. In mock mode the intent is applied to the local
@@ -261,7 +263,8 @@ lvgl:
             entity_id: climate.living_room_ac
             encoder: knob             # optional: a rotary_encoder sensor
             press_button: knob_press  # optional: a binary_sensor
-            # hvac_modes: [off, heat, cool, heat_cool]  # optional (default: [off, heat, cool])
+            # hvac_modes: [off, heat, cool, heat_cool]  # optional fallback (default: [off, heat, cool]);
+            #                                            # the entity's own list takes over once HA pushes it
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
@@ -298,6 +301,12 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. Note it renders unqualified
   (`using namespace climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
+- **Attribute values arrive as Python `str()` of the value.** The HA-side integration
+  (`homeassistant/components/esphome/manager.py`, `_send_home_assistant_state`) serializes every
+  attribute with `str(...)`, so non-scalar attributes are pushed as a **Python repr, not JSON**: a
+  climate entity's `hvac_modes` (a list) arrives as `['off', 'heat', 'cool']` (single quotes).
+  The widget parses it by collecting the quoted items (`parse_quoted_list` in
+  `climate_display.cpp`) and ignores empty parses.
 - **`subscribe_homeassistant_state(entity_id, callback)` (2-arg) is correct for the bare state:** the 3-arg
   overload defaults to `attribute = ""`, and an empty (non-null) attribute matches raw-state messages only
   (`api_connection.cpp` state-push matching). Attribute subscriptions use the 3-arg form.

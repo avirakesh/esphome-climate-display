@@ -76,10 +76,9 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
     this->config_.max_temperature = value;
     this->vm_.set_config(this->config_);
   }
-  void set_hvac_modes(std::vector<std::string> modes) {
-    this->config_.hvac_modes = std::move(modes);
-    this->vm_.set_config(this->config_);
-  }
+  /// The configured mode list is only the startup fallback: the entity's
+  /// ``hvac_modes`` attribute replaces it once Home Assistant pushes it.
+  void set_hvac_modes(std::vector<std::string> modes) { this->vm_.set_hvac_modes(std::move(modes)); }
 
   void set_font(const font::Font *font);
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
@@ -113,6 +112,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_target_low_(StringRef state);
   void on_target_high_(StringRef state);
   void on_hvac_action_(StringRef state);
+  void on_hvac_modes_(StringRef state);
   void on_min_temp_(StringRef state);
   void on_max_temp_(StringRef state);
 

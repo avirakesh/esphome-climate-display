@@ -40,6 +40,13 @@ void ClimateViewModel::set_mode(const std::string &mode) {
   this->touch_();
 }
 
+void ClimateViewModel::set_hvac_modes(const std::vector<std::string> &modes) {
+  if (modes.empty())
+    return;
+  this->hvac_modes_ = modes;
+  this->touch_();
+}
+
 void ClimateViewModel::set_current_temperature(float value) {
   this->current_temperature_ = value;
   this->current_valid_ = true;
@@ -196,12 +203,12 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
     return intent;  // the selection was cancelled before the commit
   if (this->focus_ == Control::MODE) {
     // Advance the mode by the accumulated ticks (negative allowed).
-    if (this->config_.hvac_modes.empty())
+    if (this->hvac_modes_.empty())
       return intent;
-    const int n = static_cast<int>(this->config_.hvac_modes.size());
+    const int n = static_cast<int>(this->hvac_modes_.size());
     int index = 0;
     for (int i = 0; i < n; i++) {
-      if (this->config_.hvac_modes[static_cast<size_t>(i)] == this->mode_) {
+      if (this->hvac_modes_[static_cast<size_t>(i)] == this->mode_) {
         index = i;
         break;
       }
@@ -210,7 +217,7 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
     if (next < 0)
       next += n;
     intent.type = Intent::Type::SET_HVAC_MODE;
-    intent.mode = this->config_.hvac_modes[static_cast<size_t>(next)];
+    intent.mode = this->hvac_modes_[static_cast<size_t>(next)];
     return intent;
   }
   const float delta = static_cast<float>(ticks) * this->config_.temp_step;
@@ -243,20 +250,20 @@ float ClimateViewModel::displayed_setpoint(Control control) const {
 
 std::string ClimateViewModel::displayed_mode() const {
   if (this->ui_state_ == UiState::SELECTED && this->focus_ == Control::MODE && this->pending_ticks_ != 0 &&
-      this->encoder_preview_active_ && !this->config_.hvac_modes.empty()) {
+      this->encoder_preview_active_ && !this->hvac_modes_.empty()) {
     // Preview the mode the commit will send: advance by the pending ticks.
     size_t index = 0;
-    for (size_t i = 0; i < this->config_.hvac_modes.size(); i++) {
-      if (this->config_.hvac_modes[i] == this->mode_) {
+    for (size_t i = 0; i < this->hvac_modes_.size(); i++) {
+      if (this->hvac_modes_[i] == this->mode_) {
         index = i;
         break;
       }
     }
-    const long n = static_cast<long>(this->config_.hvac_modes.size());
+    const long n = static_cast<long>(this->hvac_modes_.size());
     long next = (static_cast<long>(index) + this->pending_ticks_) % n;
     if (next < 0)
       next += n;
-    return this->config_.hvac_modes[static_cast<size_t>(next)];
+    return this->hvac_modes_[static_cast<size_t>(next)];
   }
   return this->mode_;
 }
