@@ -5,9 +5,10 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 
 > **Status:** implementation in progress — the component (a Material-3-style radial thermostat with a local
 > `mock` mode for panel testing) and the CrowPanel test config are built and compile clean (`esphome compile`,
-> ESP-IDF/esp32s3, against ESPHome **2026.9.1**); on-hardware testing against a real HA climate entity is
-> pending. This file is the working document for the project (agent-facing); a user-facing README will be
-> written once the project shape is settled.
+> ESP-IDF/esp32s3, against ESPHome **2026.9.1**), and the firmware has been flashed to the reference CrowPanel
+> (currently running the `mock: true` config); on-hardware testing against a real HA climate entity is pending.
+> This file is the working document for the project (agent-facing); a user-facing README will be written once
+> the project shape is settled.
 
 ## What it is
 
@@ -100,8 +101,8 @@ back to the same subscriptions.
 
 **Still open:** none — all design items decided, and the component is implemented (see section 4 for the
 version-specific findings that shaped it). The UI can be exercised without a real HA server via the widget's
-`mock: true` option (a local HA simulation). Remaining work: flash the CrowPanel and verify rendering/controls
-against a real HA climate entity, then write the user-facing README.
+`mock: true` option (a local HA simulation), which is what the reference CrowPanel currently runs. Remaining
+work: verify rendering/controls against a real HA climate entity, then write the user-facing README.
 
 ### 2. Component structure
 
@@ -330,9 +331,15 @@ Pin a tag (e.g. `2026.9`) instead of `latest`/`stable` for reproducible builds.
 **macOS caveat:** Docker on macOS cannot pass USB devices through, so USB flashing must be done from a local
 install (or flash over OTA / via the web installer).
 
-### Option B: Local Python (needed for USB flashing on macOS)
+### Option B: Local Python (needed for USB flashing)
 
-Requires Python **3.11+**. Install the CLI in an isolated environment:
+Requires Python **3.11+**. The CLI lives in an isolated Python environment.
+
+**Look for an existing environment first — don't create a new one if one already works.** Check the
+project and parent directories for a virtual environment (`.venv/`, `venv/`, or `env/`, identified by
+a `pyvenv.cfg` inside) that has `esphome` installed, and reuse it; build and flash with its `esphome`
+(e.g. `.venv/bin/esphome ...`). For this project the environment is the `.venv/` at the repo root
+(created locally, gitignored). Only create one if none exists:
 
 ```sh
 # with uv (recommended)
@@ -360,15 +367,19 @@ Builder now. CLI remains the interface for component development.
          path: /absolute/path/to/esphome-climate-display/components   # or a relative path next to the YAML
    ```
 
-2. Validate and build:
+2. Validate and build (using the local `.venv` from the project or a parent directory — see Build
+   environment above):
 
    ```sh
-   esphome config   config/test.yaml   # schema validation
-   esphome compile  config/test.yaml   # build firmware
-   esphome run      config/test.yaml --device /dev/cu.usbmodemXXXX   # compile + flash + logs
+   .venv/bin/esphome config   config/test.yaml   # schema validation
+   .venv/bin/esphome compile  config/test.yaml   # build firmware
+   .venv/bin/esphome run      config/test.yaml --device /dev/ttyACM0   # compile + flash + logs
    ```
 
-   `compile --only-generate` is handy for checking the generated C++ without a full build.
+   The ESP32-S3's USB serial port appears as `/dev/ttyACM0` on Linux (macOS: `/dev/cu.usbmodemXXXX`).
+   `esphome upload config/test.yaml --device ...` flashes the pre-built binary without recompiling (there is
+   no `esphome flash` command in 2026.9.1). `compile --only-generate` is handy for checking the generated C++
+   without a full build.
 
 3. Build artifacts land in `.esphome/` (next to the config) — already gitignored.
 
@@ -388,6 +399,7 @@ Builder now. CLI remains the interface for component development.
 │       ├── dial_view.h
 │       └── dial_view.cpp
 ├── config/                  # local test configs (gitignored)
+├── .venv/                   # local Python build env (gitignored)
 └── .esphome/                # build cache (gitignored)
 ```
 
