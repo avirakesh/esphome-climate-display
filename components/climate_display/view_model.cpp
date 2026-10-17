@@ -123,52 +123,6 @@ ClimateViewModel::Intent ClimateViewModel::press(uint32_t now) {
   return intent;
 }
 
-void ClimateViewModel::select(Control control, uint32_t now) {
-  if (!this->control_active(control))
-    return;
-  this->set_state_(UiState::SELECTED, control, now);
-}
-
-void ClimateViewModel::drag(Control control, float value, uint32_t now) {
-  if (!this->control_active(control))
-    return;
-  this->dragging_ = true;
-  this->drag_control_ = control;
-  this->drag_value_ = this->clamp_setpoint(control, value);
-  this->last_input_time_ = now;
-  this->touch_();
-}
-
-ClimateViewModel::Intent ClimateViewModel::drag_end(uint32_t now) {
-  Intent intent;
-  if (!this->dragging_)
-    return intent;
-  this->dragging_ = false;
-  this->last_input_time_ = now;
-  this->touch_();  // drop the drag preview either way
-  const float value = this->drag_value_;
-  const float base = this->control_value_(this->drag_control_);
-  // Skip the change if the drag did not move the value (a plain tap also
-  // fires PRESSING, which sets the drag value to the handle's own angle).
-  if (value == base)
-    return intent;
-  switch (this->drag_control_) {
-    case Control::TARGET:
-      intent.type = Intent::Type::SET_TEMPERATURE;
-      break;
-    case Control::LOW:
-      intent.type = Intent::Type::SET_TARGET_LOW;
-      break;
-    case Control::HIGH:
-      intent.type = Intent::Type::SET_TARGET_HIGH;
-      break;
-    default:
-      break;
-  }
-  intent.value = value;
-  return intent;
-}
-
 ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
   Intent intent;
   if (this->pending_ticks_ != 0 && now - this->last_tick_time_ >= ENCODER_DEBOUNCE_MS)
@@ -281,10 +235,8 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
 
 float ClimateViewModel::displayed_setpoint(Control control) const {
   float base = this->control_value_(control);
-  if (this->dragging_ && control == this->drag_control_)
-    base = this->drag_value_;
-  else if (this->ui_state_ == UiState::SELECTED && control == this->focus_ && this->pending_ticks_ != 0 &&
-           this->encoder_preview_active_)
+  if (this->ui_state_ == UiState::SELECTED && control == this->focus_ && this->pending_ticks_ != 0 &&
+      this->encoder_preview_active_)
     base += static_cast<float>(this->pending_ticks_) * this->config_.temp_step;
   return this->clamp_setpoint(control, base);
 }

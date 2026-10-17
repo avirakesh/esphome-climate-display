@@ -5,7 +5,7 @@ The widget subscribes to the climate entity's state and attributes over the
 ESPHome native API and renders a 270-degree temperature dial with setpoint
 handles (two of them in ``heat_cool`` mode), the current temperature, the
 target temperature (or low/high bounds), the HVAC mode and the HVAC action.
-Controls (touch, an optional rotary encoder and an optional press button)
+Controls (an optional rotary encoder and an optional press button)
 call the ``climate.set_hvac_mode`` and ``climate.set_temperature`` services.
 Home Assistant applies the change and pushes the confirmed state back through
 the same subscriptions, so the panel only ever shows what HA has actually set
@@ -15,9 +15,7 @@ Interaction model: the display starts idle (nothing highlighted). Rotating
 the encoder highlights controls in sequence (the mode chip, then the target
 or the low/high handles in heat_cool); pressing selects the highlighted
 control. Once selected, rotating nudges its value and pressing returns to
-highlight mode. Touching a control selects it immediately; dragging a setpoint
-handle adjusts it (committed on release). After 30 s without input the display
-returns to idle.
+highlight mode. After 30 s without input the display returns to idle.
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -97,7 +95,6 @@ SCHEMA = {
     # docstring):
     #   encoder      -> highlight/select a control, then adjust it
     #   press_button -> select / deselect the highlighted control
-    #   touch        -> tap a control to select it, drag a handle to adjust
     cv.Optional(CONF_ENCODER): cv.use_id(RotaryEncoderSensor),
     cv.Optional(CONF_PRESS_BUTTON): cv.use_id(BinarySensor),
     # Target temperature adjustment

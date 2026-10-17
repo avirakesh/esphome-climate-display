@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <functional>
 
 #include "esphome/components/font/font.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
@@ -11,9 +10,8 @@
 namespace esphome::climate_display {
 
 /// The LVGL view of the thermostat: owns all LVGL objects (the dial arc, the
-/// setpoint handles, the labels, the mode chip and the offline pill), the
-/// dial geometry and the touch event handling. It renders the view model
-/// state and reports user input back through callbacks.
+/// setpoint handles, the labels, the mode chip and the offline pill) and the
+/// dial geometry. It renders the view model state.
 class DialView {
  public:
   /// Build all LVGL objects inside ``parent``.
@@ -25,28 +23,18 @@ class DialView {
   /// Show or hide the "HA offline" pill.
   void set_offline(bool offline);
 
-  /// View input callbacks (set before the first render).
-  void set_select_callback(std::function<void(Control)> callback) { this->select_cb_ = std::move(callback); }
-  void set_drag_callback(std::function<void(Control, float)> callback) { this->drag_cb_ = std::move(callback); }
-  void set_drag_end_callback(std::function<void(Control)> callback) { this->drag_end_cb_ = std::move(callback); }
-
  private:
   /// Create a setpoint handle on the dial ring.
   lv_obj_t *create_handle_(const lv_color_t &primary);
   /// Map a temperature to a dial angle in degrees (135..405; 0 deg is right,
   /// angles increase clockwise, so 135 is bottom-left and 405 bottom-right).
   float angle_for_(float temp) const;
-  /// Map the current touch point to a temperature for ``control``.
-  float temperature_at_(Control control) const;
   /// Position a setpoint handle at the angle of ``temp`` (or hide it).
   void place_handle_(lv_obj_t *handle, bool visible, float temp) const;
   /// Apply or clear the focus outline from the view model state.
   void render_focus_(const ClimateViewModel &vm) const;
   /// Format a temperature with one decimal into ``buf``.
   static void format_(float value, char *buf, size_t size);
-
-  static void on_handle_(lv_event_t *event);
-  static void on_chip_(lv_event_t *event);
 
   lv_obj_t *parent_{nullptr};
   lv_obj_t *arc_{nullptr};
@@ -60,16 +48,9 @@ class DialView {
   lv_obj_t *action_label_{nullptr};
   lv_obj_t *offline_pill_{nullptr};
 
-  /// The view model the touch handlers read the dial range from; set on every
-  /// render, which happens before the LVGL loop processes any touch.
+  /// The view model the geometry helpers read the dial range from; set on
+  /// every render.
   const ClimateViewModel *vm_{nullptr};
-  /// Mirror of the pressed handle, to pair PRESSING with RELEASED.
-  bool pressing_{false};
-  Control pressing_control_{Control::TARGET};
-
-  std::function<void(Control)> select_cb_{};
-  std::function<void(Control, float)> drag_cb_{};
-  std::function<void(Control)> drag_end_cb_{};
 };
 
 }  // namespace esphome::climate_display

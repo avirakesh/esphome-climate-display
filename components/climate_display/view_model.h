@@ -92,12 +92,6 @@ class ClimateViewModel {
   /// unselects); returns the intent if unselecting committed pending
   /// encoder ticks.
   Intent press(uint32_t now);
-  /// Touch: select a control directly.
-  void select(Control control, uint32_t now);
-  /// Touch: update the dragged handle.
-  void drag(Control control, float value, uint32_t now);
-  /// Touch: release; returns the intent if the drag changed the value.
-  Intent drag_end(uint32_t now);
   /// Housekeeping: commits debounced encoder ticks (returns the intent) and
   /// applies the inactivity timeout.
   Intent tick(uint32_t now);
@@ -119,7 +113,7 @@ class ClimateViewModel {
   // --- render queries (previews included) ----------------------------------------
 
   /// The value a setpoint control currently shows, including any pending
-  /// (uncommitted) encoder ticks or the in-progress touch drag.
+  /// (uncommitted) encoder ticks.
   float displayed_setpoint(Control control) const;
   /// The mode the chip currently shows, including any pending encoder ticks.
   std::string displayed_mode() const;
@@ -168,9 +162,6 @@ class ClimateViewModel {
   UiState ui_state_{UiState::IDLE};
   Control focus_{Control::TARGET};
   uint32_t last_input_time_{0};
-  bool dragging_{false};
-  Control drag_control_{Control::TARGET};
-  float drag_value_{0.0f};
   int32_t pending_ticks_{0};
   uint32_t last_tick_time_{0};
   /// Whether the pending encoder ticks are shown as a live preview (a commit

@@ -80,7 +80,6 @@ void DialView::attach(lv_obj_t *parent) {
   lv_label_set_text(this->mode_chip_label_, "--");
   lv_obj_set_style_text_color(this->mode_chip_label_,
                               lv_obj_get_style_text_color(parent, LV_PART_MAIN), 0);
-  lvgl::LvglComponent::add_event_cb(this->mode_chip_, &DialView::on_chip_, LV_EVENT_CLICKED, this);
 
   // --- action + offline pill -------------------------------------------------------
   this->action_label_ = lv_label_create(parent);
@@ -231,9 +230,6 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &primary) {
   lv_obj_set_style_border_color(handle, lv_color_white(), 0);
   lv_obj_set_style_outline_color(handle, primary, 0);
   lv_obj_clear_flag(handle, LV_OBJ_FLAG_SCROLLABLE);
-  lvgl::LvglComponent::add_event_cb(handle, &DialView::on_handle_, LV_EVENT_CLICKED, this);
-  lvgl::LvglComponent::add_event_cb(handle, &DialView::on_handle_, LV_EVENT_PRESSING, this);
-  lvgl::LvglComponent::add_event_cb(handle, &DialView::on_handle_, LV_EVENT_RELEASED, this);
   lv_obj_add_flag(handle, LV_OBJ_FLAG_HIDDEN);
   return handle;
 }
@@ -247,38 +243,6 @@ float DialView::angle_for_(float temp) const {
   else if (t > 1.0f)
     t = 1.0f;
   return DIAL_START_ANGLE + t * DIAL_SWEEP;
-}
-
-float DialView::temperature_at_(Control control) const {
-  lv_indev_t *indev = lv_indev_active();
-  lv_point_t p;
-  if (indev == nullptr || this->vm_ == nullptr)
-    return 0.0f;
-  lv_indev_get_point(indev, &p);
-  lv_area_t coords;
-  lv_obj_get_coords(this->arc_, &coords);
-  const float cx = (coords.x1 + coords.x2) / 2.0f;
-  const float cy = (coords.y1 + coords.y2) / 2.0f;
-  const float dx = static_cast<float>(p.x) - cx;
-  const float dy = static_cast<float>(p.y) - cy;
-  if (dx == 0.0f && dy == 0.0f)
-    return 0.0f;
-  // Screen angles: 0 deg at 3 o'clock, increasing clockwise (y points down).
-  float theta = atan2f(dy, dx) * 180.0f / PI;
-  while (theta < 0.0f)
-    theta += 360.0f;
-  while (theta >= 360.0f)
-    theta -= 360.0f;
-  // The dial spans 135..405 with the bottom gap at 45..135; map a point in
-  // the gap to the nearest dial end.
-  if (theta < 45.0f)
-    theta += 360.0f;
-  else if (theta < 135.0f)
-    theta = (theta < 90.0f) ? DIAL_START_ANGLE + DIAL_SWEEP : DIAL_START_ANGLE;
-  const float t = (theta - DIAL_START_ANGLE) / DIAL_SWEEP;
-  float temp = this->vm_->min_temperature() + t * (this->vm_->max_temperature() - this->vm_->min_temperature());
-  temp = roundf(temp * 10.0f) / 10.0f;  // 0.1 resolution
-  return this->vm_->clamp_setpoint(control, temp);
 }
 
 void DialView::place_handle_(lv_obj_t *handle, bool visible, float temp) const {
@@ -295,42 +259,6 @@ void DialView::place_handle_(lv_obj_t *handle, bool visible, float temp) const {
 
 void DialView::format_(float value, char *buf, size_t size) {
   snprintf(buf, size, "%.1f", value);
-}
-
-// --- touch handlers ------------------------------------------------------------------------
-
-void DialView::on_handle_(lv_event_t *event) {
-  auto *self = static_cast<DialView *>(lv_event_get_user_data(event));
-  lv_obj_t *handle = static_cast<lv_obj_t *>(lv_event_get_target(event));
-  Control control;
-  if (handle == self->handle_target_)
-    control = Control::TARGET;
-  else if (handle == self->handle_low_)
-    control = Control::LOW;
-  else
-    control = Control::HIGH;
-  const auto code = lv_event_get_code(event);
-  if (code == LV_EVENT_CLICKED) {
-    // A tap (or the end of a drag) selects the control.
-    if (self->select_cb_)
-      self->select_cb_(control);
-  } else if (code == LV_EVENT_PRESSING) {
-    self->pressing_ = true;
-    self->pressing_control_ = control;
-    if (self->drag_cb_)
-      self->drag_cb_(control, self->temperature_at_(control));
-  } else if (code == LV_EVENT_RELEASED) {
-    const bool was_pressed = self->pressing_ && self->pressing_control_ == control;
-    self->pressing_ = false;
-    if (was_pressed && self->drag_end_cb_)
-      self->drag_end_cb_(control);
-  }
-}
-
-void DialView::on_chip_(lv_event_t *event) {
-  auto *self = static_cast<DialView *>(lv_event_get_user_data(event));
-  if (lv_event_get_code(event) == LV_EVENT_CLICKED && self->select_cb_)
-    self->select_cb_(Control::MODE);
 }
 
 }  // namespace esphome::climate_display

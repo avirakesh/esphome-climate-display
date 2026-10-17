@@ -18,7 +18,7 @@ basic remote for it**. The climate entity lives in HA (natively, or on another E
 **ESPHome native API** (HA pushes updates whenever they change) and renders it as a Material-3-style radial
 thermostat: the current temperature, the target temperature (or the low/high range in `heat_cool` mode), the
 HVAC mode and the HVAC action — so the room's climate state can be read at a glance without opening HA.
-Control is included from the start: mode selection and setpoint adjustment, driven by touch, an optional
+Control is included from the start: mode selection and setpoint adjustment, driven by an optional
 rotary encoder and an optional press button, which call HA climate actions; HA then pushes the confirmed state
 back to the same subscriptions.
 
@@ -65,19 +65,18 @@ back to the same subscriptions.
     Install docs should pin an ESPHome version (external components always should).
   - Fallback if the widget registry proves awkward: plain component that builds LVGL objects in C++ and
     attaches them to the active screen via `LvglComponent::get_screen_active()`.
-- **UI: a Material-3-style radial thermostat.** A 270° temperature dial with draggable setpoint handles
+- **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
   (one handle in normal modes, low and high handles in `heat_cool`), the current temperature in the center,
   the target (or the low–high range) below it, the HVAC mode in a tonal chip in the dial's bottom gap, the
   HVAC action underneath, and a red "HA offline" pill when the API is disconnected. The dial's temperature
   range follows the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
   `min_temperature` / `max_temperature`. Preset mode and fan speed are out of scope (follow-up, mainly useful
   on bigger panels).
-- **Input: all three — rotary, press, touch — drive one selection state machine.** The reference board has a
-  rotary encoder, a knob-press switch, and a capacitive touchscreen. The three inputs are interchangeable
+- **Input: two — rotary and press — drive one selection state machine.** The reference board has a
+  rotary encoder and a knob-press switch. The two inputs are interchangeable
   front ends for a single `IDLE` → `HIGHLIGHT` → `SELECTED` state machine (implemented in the pure
   `ClimateViewModel`):
-  - `IDLE` — nothing is highlighted. Rotation starts highlighting the first control; a touch selects a
-    control directly.
+  - `IDLE` — nothing is highlighted. Rotation starts highlighting the first control.
   - `HIGHLIGHT` — one control is highlighted (outlined). Rotation cycles the highlight to the next control;
     press selects the highlighted control.
   - `SELECTED` — one control is selected (solid outline). Rotation nudges its value: encoder ticks are
@@ -85,8 +84,7 @@ back to the same subscriptions.
     shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
     uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
   - The selectable controls depend on the HVAC mode: the mode chip plus the single target handle, or the mode
-    chip plus the low/high handles in `heat_cool`. Touching a setpoint handle selects it; dragging it adjusts
-    the value continuously (committed on release). After 30 s without any input the display returns to `IDLE`.
+    chip plus the low/high handles in `heat_cool`. After 30 s without any input the display returns to `IDLE`.
 
   The C++ widget consumes the `rotary_encoder` sensor and the press `binary_sensor` directly (the pattern
   Elecrow's own ESPHome examples use). LVGL's native focus-based `encoders:` indev is a possible alternative
@@ -115,7 +113,7 @@ components/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction state + intents
-    └── dial_view.h/.cpp        # the LVGL view: dial arc, setpoint handles, labels, touch handling
+    └── dial_view.h/.cpp        # the LVGL view: dial arc, setpoint handles, labels
 ```
 
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
@@ -150,8 +148,7 @@ components/
     emits `Intent`s for the write path. Because it is framework-free, the whole interaction logic can be
     unit-tested with a host compiler.
   - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, setpoint handles, labels,
-    mode chip and offline pill; renders the view-model state; and reports touch input (select / drag /
-    drag-end) back through callbacks.
+    mode chip and offline pill, and renders the view-model state.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the debounced encoder commit, the idle timeout and the connection poll (1 s), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
@@ -181,14 +178,12 @@ The consuming device needs:
   integration's config page (required for the control side)
 - `display:` component for the panel — `auto_clear_enabled: false` and `update_interval: never` per the LVGL
   docs (CrowPanel: `st7701s`, 480×480 RGB-parallel + SPI command channel, vendor init sequence)
-- `touchscreen:` component (CrowPanel: `cst816` on the I²C bus, reset via PCF8574 P0) — LVGL auto-wires any
-  loaded touchscreen, so no explicit `lvgl: touchscreens:` section is needed
 - (Optional) the two input components the widget can consume: a `rotary_encoder` sensor (CrowPanel:
-  A=GPIO42, B=GPIO4) and a press `binary_sensor` (CrowPanel: PCF8574 P5, inverted, debounced) — the touch
-  UI works without either of them
+  A=GPIO42, B=GPIO4) and a press `binary_sensor` (CrowPanel: PCF8574 P5, inverted, debounced) — together
+  they provide the remote control; the display still renders state if neither is set
 - `lvgl:` component with at least one page (plus the panel's fonts)
 - For the CrowPanel specifically: `psram: mode: octal`, the ESP-IDF sdkconfig options and the board
-  boot-sequence `on_boot:` (touch INT release → LCD power → LCD reset pulse → backlight) from the
+  boot-sequence `on_boot:` (LCD power → LCD reset pulse → backlight) from the
   [vendor's ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)
 
 **CrowPanel 2.1" pinout** (from the [product repo](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen)):
@@ -201,7 +196,7 @@ The consuming device needs:
 | ST7701S SPI CLK / MOSI / CS | GPIO2 / GPIO1 / GPIO16 |
 | ST7701S RGB data | R: 46, 3, 8, 18, 17 · G: 14, 13, 12, 11, 10, 9 · B: 5, 45, 48, 47, 21 |
 | ST7701S DE / HSYNC / VSYNC / PCLK | GPIO40 / GPIO15 / GPIO7 / GPIO41 |
-| PCF8574 @ 0x21 | P0 touch reset · P2 touch INT release · P3 LCD power · P4 LCD reset (inverted) · P5 knob press (input, external pull-up) |
+| PCF8574 @ 0x21 | P3 LCD power · P4 LCD reset (inverted) · P5 knob press (input, external pull-up) |
 
 > **Encoder direction (verified on hardware):** reading the encoder pins as wired
 > (A=GPIO42, B=GPIO4) makes clockwise rotation *decrease* the `rotary_encoder` counter,
@@ -409,7 +404,7 @@ Builder now. CLI remains the interface for component development.
 - [Component Architecture (dev docs)](https://developers.esphome.io/architecture/components/)
 - [Development environment (dev docs)](https://developers.esphome.io/contributing/development-environment/)
 - [Installing ESPHome](https://esphome.io/install/) · [Docker](https://esphome.io/install/docker/) · [CLI](https://esphome.io/guides/cli/)
-- [Climate component](https://esphome.io/components/climate/) · [LVGL component](https://esphome.io/components/lvgl/) · [Touchscreen component](https://esphome.io/components/touchscreen/)
+- [Climate component](https://esphome.io/components/climate/) · [LVGL component](https://esphome.io/components/lvgl/)
 - [Native API component](https://esphome.io/components/api/) — see the `homeassistant_states` / `homeassistant_services` options and the `CustomAPIDevice` API in [`custom_api_device.h`](https://github.com/esphome/esphome/blob/dev/esphome/components/api/custom_api_device.h)
 - [LVGL widget registry](https://github.com/esphome/esphome/blob/dev/esphome/components/lvgl/schemas.py) (`WIDGET_TYPES`) and the [`WidgetType` base class](https://github.com/esphome/esphome/blob/dev/esphome/components/lvgl/widgets/__init__.py)
 - [Elecrow CrowPanel 2.1inch HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen) — reference hardware; see its [`example/esphome`](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome) for board-specific config

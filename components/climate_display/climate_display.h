@@ -45,9 +45,7 @@ namespace esphome::climate_display {
 ///   SELECTED  - one control is selected; rotation nudges its value
 ///               (debounced commit + live preview), press returns to HIGHLIGHT
 ///               (committing any pending encoder ticks).
-/// Touching a control selects it immediately; dragging a setpoint handle
-/// adjusts it continuously (committed on release). After 30 s without input
-/// the display returns to IDLE.
+/// After 30 s without input the display returns to IDLE.
 ///
 /// Controls call the ``climate.set_hvac_mode`` and ``climate.set_temperature``
 /// services. Home Assistant applies the change and pushes the confirmed state
@@ -117,12 +115,6 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_hvac_action_(StringRef state);
   void on_min_temp_(StringRef state);
   void on_max_temp_(StringRef state);
-
-  // --- view input (touch) reported by the dial view ----------------------------
-
-  void on_select_(Control control);
-  void on_drag_(Control control, float value);
-  void on_drag_end_(Control control);
 
   // --- timers -------------------------------------------------------------------
 

@@ -23,9 +23,6 @@ constexpr uint32_t MOCK_PERIOD_MS = 1000;
 void ClimateDisplay::set_obj(lv_obj_t *obj) {
   this->LvCompound::set_obj(obj);
   this->dial_.attach(obj);
-  this->dial_.set_select_callback([this](Control control) { this->on_select_(control); });
-  this->dial_.set_drag_callback([this](Control control, float value) { this->on_drag_(control, value); });
-  this->dial_.set_drag_end_callback([this](Control control) { this->on_drag_end_(control); });
   if (this->font_ != nullptr)
     this->dial_.apply_font(this->font_);
   this->view_attached_ = true;
@@ -104,23 +101,6 @@ void ClimateDisplay::maybe_render_() {
     this->rendered_version_ = this->vm_.version();
     this->dial_.render(this->vm_);
   }
-}
-
-void ClimateDisplay::on_select_(Control control) {
-  this->vm_.select(control, millis());
-  this->maybe_render_();
-}
-
-void ClimateDisplay::on_drag_(Control control, float value) {
-  this->vm_.drag(control, value, millis());
-  this->maybe_render_();
-}
-
-void ClimateDisplay::on_drag_end_(Control control) {
-  const auto intent = this->vm_.drag_end(millis());
-  if (!intent.empty())
-    this->apply_intent_(intent);
-  this->maybe_render_();
 }
 
 void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
