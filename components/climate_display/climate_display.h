@@ -43,7 +43,8 @@ namespace esphome::climate_display {
 ///   HIGHLIGHT - one control is highlighted; rotation cycles the highlight,
 ///               press selects the highlighted control.
 ///   SELECTED  - one control is selected; rotation nudges its value
-///               (debounced commit + live preview), press returns to HIGHLIGHT.
+///               (debounced commit + live preview), press returns to HIGHLIGHT
+///               (committing any pending encoder ticks).
 /// Touching a control selects it immediately; dragging a setpoint handle
 /// adjusts it continuously (committed on release). After 30 s without input
 /// the display returns to IDLE.

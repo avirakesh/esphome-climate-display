@@ -107,13 +107,20 @@ void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
   this->touch_();
 }
 
-void ClimateViewModel::press(uint32_t now) {
+ClimateViewModel::Intent ClimateViewModel::press(uint32_t now) {
   this->last_input_time_ = now;
+  Intent intent;
   if (this->ui_state_ == UiState::HIGHLIGHT)
     this->set_state_(UiState::SELECTED, this->focus_, now);
-  else if (this->ui_state_ == UiState::SELECTED)
+  else if (this->ui_state_ == UiState::SELECTED) {
+    // Commit any uncommitted encoder ticks before unselecting, so the value
+    // the user dialed in is not reverted (the debounced commit in tick()
+    // would drop it once the state is no longer SELECTED).
+    intent = this->commit_encoder_();
     this->set_state_(UiState::HIGHLIGHT, this->focus_, now);
+  }
   // IDLE: press does nothing; rotation starts highlighting.
+  return intent;
 }
 
 void ClimateViewModel::select(Control control, uint32_t now) {
@@ -229,6 +236,8 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
   this->encoder_preview_active_ = false;
   this->touch_();  // drop the preview either way
   Intent intent;
+  if (ticks == 0)
+    return intent;  // nothing was dialed in
   if (this->ui_state_ != UiState::SELECTED)
     return intent;  // the selection was cancelled before the commit
   if (this->focus_ == Control::MODE) {

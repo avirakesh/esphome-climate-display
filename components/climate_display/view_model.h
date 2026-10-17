@@ -14,7 +14,8 @@ enum class Control : uint8_t { MODE, TARGET, LOW, HIGH };
 ///   HIGHLIGHT - one control is highlighted; rotation cycles the highlight,
 ///               press selects the highlighted control.
 ///   SELECTED  - one control is selected; rotation nudges its value
-///               (debounced commit + live preview), press returns to HIGHLIGHT.
+///               (debounced commit + live preview), press returns to HIGHLIGHT
+///               (committing any uncommitted encoder ticks).
 enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
 
 /// Pure view model for the climate display. Holds the climate entity state
@@ -87,7 +88,10 @@ class ClimateViewModel {
   // --- interaction input ----------------------------------------------------
 
   void encoder_tick(int32_t delta, uint32_t now);
-  void press(uint32_t now);
+  /// Press: advances the interaction state (HIGHLIGHT selects, SELECTED
+  /// unselects); returns the intent if unselecting committed pending
+  /// encoder ticks.
+  Intent press(uint32_t now);
   /// Touch: select a control directly.
   void select(Control control, uint32_t now);
   /// Touch: update the dragged handle.

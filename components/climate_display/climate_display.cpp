@@ -70,7 +70,9 @@ void ClimateDisplay::set_press_button(binary_sensor::BinarySensor *button) {
     return;
   button->add_on_state_callback([this](bool state) {
     if (state) {
-      this->vm_.press(millis());
+      const auto intent = this->vm_.press(millis());
+      if (!intent.empty())
+        this->apply_intent_(intent);
       this->maybe_render_();
     }
   });

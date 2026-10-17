@@ -81,7 +81,8 @@ back to the same subscriptions.
     press selects the highlighted control.
   - `SELECTED` — one control is selected (solid outline). Rotation nudges its value: encoder ticks are
     accumulated and committed after a 500 ms pause so fast turns don't spam HA, and the uncommitted change is
-    shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`.
+    shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
+    uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
   - The selectable controls depend on the HVAC mode: the mode chip plus the single target handle, or the mode
     chip plus the low/high handles in `heat_cool`. Touching a setpoint handle selects it; dragging it adjusts
     the value continuously (committed on release). After 30 s without any input the display returns to `IDLE`.
