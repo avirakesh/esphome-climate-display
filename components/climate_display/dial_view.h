@@ -24,8 +24,10 @@ class DialView {
   void set_offline(bool offline);
 
  private:
-  /// Create a setpoint handle on the dial ring.
-  lv_obj_t *create_handle_(const lv_color_t &primary);
+  /// Create a colored zone arc (no track, no knob) for the heat/cool spans.
+  lv_obj_t *create_zone_arc_(const lv_color_t &color);
+  /// Create a setpoint handle on the dial ring (white fill, colored ring).
+  lv_obj_t *create_handle_(const lv_color_t &ring);
   /// Create a tonal chip (a button with a centered label) in ``parent``; the
   /// label is reported through ``label``. The label's text color is taken
   /// from ``color_parent``.
@@ -41,7 +43,12 @@ class DialView {
   static void format_(float value, char *buf, size_t size);
 
   lv_obj_t *parent_{nullptr};
-  lv_obj_t *arc_{nullptr};
+  /// Dark background arc spanning the full dial.
+  lv_obj_t *track_{nullptr};
+  /// Heat-zone arc: from the dial start to the low setpoint (red).
+  lv_obj_t *heat_arc_{nullptr};
+  /// Cool-zone arc: from the high setpoint to the dial end (blue).
+  lv_obj_t *cool_arc_{nullptr};
   lv_obj_t *handle_target_{nullptr};
   lv_obj_t *handle_low_{nullptr};
   lv_obj_t *handle_high_{nullptr};
