@@ -104,7 +104,8 @@ void ClimateDisplay::subscribe_() {
   // Bare state is the HVAC mode; the rest are attributes. Note the attribute
   // names are Home Assistant's climate attribute names: `temperature` (single
   // setpoint), `target_temp_low` / `target_temp_high` (heat_cool bounds),
-  // `hvac_modes` (selectable modes), `min_temp` / `max_temp` (allowed range).
+  // `hvac_modes` (selectable modes), `fan_mode` / `fan_modes` (fan control),
+  // `min_temp` / `max_temp` (allowed range).
   // global_api_server is already constructed at this point (all component
   // objects are allocated before setup runs), so subscriptions registered
   // here are sent when HA connects, even though the API server's own setup()
@@ -117,6 +118,8 @@ void ClimateDisplay::subscribe_() {
   this->subscribe_homeassistant_state(&ClimateDisplay::on_target_low_, this->entity_id_, "target_temp_low");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_target_high_, this->entity_id_, "target_temp_high");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_hvac_action_, this->entity_id_, "hvac_action");
+  this->subscribe_homeassistant_state(&ClimateDisplay::on_fan_mode_, this->entity_id_, "fan_mode");
+  this->subscribe_homeassistant_state(&ClimateDisplay::on_fan_modes_, this->entity_id_, "fan_modes");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_min_temp_, this->entity_id_, "min_temp");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_max_temp_, this->entity_id_, "max_temp");
 }
@@ -215,6 +218,25 @@ void ClimateDisplay::on_hvac_modes_(StringRef state) {
   this->maybe_render_();
 }
 
+void ClimateDisplay::on_fan_mode_(StringRef state) {
+  if (state.empty())
+    return;
+  this->vm_.set_fan_mode(state.c_str());
+  this->maybe_render_();
+}
+
+void ClimateDisplay::on_fan_modes_(StringRef state) {
+  if (state.empty())
+    return;
+  // The entity's fan mode list replaces the configured fallback; ignore an
+  // empty parse so an unexpected payload can't wipe the list.
+  const auto modes = parse_quoted_list(state.c_str());
+  if (modes.empty())
+    return;
+  this->vm_.set_fan_modes(modes);
+  this->maybe_render_();
+}
+
 void ClimateDisplay::on_min_temp_(StringRef state) {
   if (state.empty())
     return;
@@ -258,6 +280,9 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
       case ClimateViewModel::Intent::Type::SET_HVAC_MODE:
         this->vm_.set_mode(intent.mode);
         break;
+      case ClimateViewModel::Intent::Type::SET_FAN_MODE:
+        this->vm_.set_fan_mode(intent.mode);
+        break;
       default:
         break;
     }
@@ -285,6 +310,13 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
         const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
                                                              {"hvac_mode", intent.mode}};
         this->call_homeassistant_service("climate.set_hvac_mode", data);
+      }
+      break;
+    case ClimateViewModel::Intent::Type::SET_FAN_MODE:
+      if (this->is_connected() && !intent.mode.empty()) {
+        const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
+                                                             {"fan_mode", intent.mode}};
+        this->call_homeassistant_service("climate.set_fan_mode", data);
       }
       break;
     default:

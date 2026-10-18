@@ -4,9 +4,11 @@ thermostat and acts as a remote for it.
 The widget subscribes to the climate entity's state and attributes over the
 ESPHome native API and renders a 270-degree temperature dial with setpoint
 handles (two of them in ``heat_cool`` mode), the current temperature, the
-target temperature (or low/high bounds), the HVAC mode and the HVAC action.
+target temperature (or low/high bounds), the HVAC mode, the fan mode (when
+the entity exposes fan modes) and the HVAC action.
 Controls (an optional rotary encoder and an optional press button)
-call the ``climate.set_hvac_mode`` and ``climate.set_temperature`` services.
+call the ``climate.set_hvac_mode``, ``climate.set_fan_mode`` and
+``climate.set_temperature`` services.
 Home Assistant applies the change and pushes the confirmed state back through
 the same subscriptions, so the panel only ever shows what HA has actually set
 (no optimistic UI, no polling).
@@ -68,6 +70,7 @@ ClimateDisplay = LvType(
 )
 
 CONF_ENCODER = "encoder"
+CONF_FAN_MODES = "fan_modes"
 CONF_FONT = "font"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
@@ -85,6 +88,16 @@ def _hvac_mode(value):
         # YAML 1.1 parses an unquoted `off` as the boolean False.
         value = "off" if value is False else "on"
     return cv.Any(*HVAC_MODES)(value)
+
+
+def _fan_mode(value):
+    if isinstance(value, bool):
+        # YAML 1.1 parses an unquoted `off` as the boolean False.
+        value = "off" if value is False else "on"
+    elif isinstance(value, int):
+        # Numeric fan speeds (1..4 on variable-speed units) arrive unquoted.
+        value = str(value)
+    return cv.string_strict(value)
 
 
 # Plain dict (not a cv.Schema): LVGL merges this into the obj schema, which
@@ -109,6 +122,13 @@ SCHEMA = {
     cv.Optional(CONF_HVAC_MODES, default=["off", "heat", "cool"]): cv.ensure_list(
         _hvac_mode
     ),
+    # Fan modes the fan control can select. This is only the startup
+    # fallback: once the entity's own "fan_modes" attribute is pushed from
+    # Home Assistant it takes over. Empty (the default) keeps the fan
+    # control hidden until the entity pushes its list; set a list (e.g.
+    # [off, low, medium, high]) to test fan control in mock mode, where no
+    # push arrives.
+    cv.Optional(CONF_FAN_MODES, default=[]): cv.ensure_list(_fan_mode),
     # Font for the large current-temperature label (optional; the LVGL
     # default font is used when not set)
     cv.Optional(CONF_FONT): cv.use_id(Font),
@@ -150,9 +170,11 @@ class ClimateDisplayWidget(WidgetType):
         # lv_conf.h:
         #   arc    -> lv_arc_create / lv_arc_set_angles (the temperature dial)
         #   label  -> lv_label_create / lv_label_set_text
-        #   button -> lv_button_create (the mode chip)
+        #   button -> lv_button_create (the mode/fan chips)
+        #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align (the chip
+        #             row in the dial's bottom gap)
         #   font   -> USE_LVGL_FONT: enables font::Font::get_lv_font()
-        return ("arc", "label", "button", "font")
+        return ("arc", "label", "button", "flex", "font")
 
     async def obj_creator(self, parent, config):
         # A plain container object; the C++ widget builds its own labels and
@@ -170,6 +192,7 @@ class ClimateDisplayWidget(WidgetType):
         lv_add(var.set_min_temperature(config[CONF_MIN_TEMPERATURE]))
         lv_add(var.set_max_temperature(config[CONF_MAX_TEMPERATURE]))
         lv_add(var.set_hvac_modes(config[CONF_HVAC_MODES]))
+        lv_add(var.set_fan_modes(config[CONF_FAN_MODES]))
         if (font := config.get(CONF_FONT)) is not None:
             lv_add(var.set_font(await cg.get_variable(font)))
         if (encoder := config.get(CONF_ENCODER)) is not None:

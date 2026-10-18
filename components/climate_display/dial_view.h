@@ -10,8 +10,8 @@
 namespace esphome::climate_display {
 
 /// The LVGL view of the thermostat: owns all LVGL objects (the dial arc, the
-/// setpoint handles, the labels, the mode chip and the offline pill) and the
-/// dial geometry. It renders the view model state.
+/// setpoint handles, the labels, the mode/fan chips and the offline pill) and
+/// the dial geometry. It renders the view model state.
 class DialView {
  public:
   /// Build all LVGL objects inside ``parent``.
@@ -26,6 +26,10 @@ class DialView {
  private:
   /// Create a setpoint handle on the dial ring.
   lv_obj_t *create_handle_(const lv_color_t &primary);
+  /// Create a tonal chip (a button with a centered label) in ``parent``; the
+  /// label is reported through ``label``. The label's text color is taken
+  /// from ``color_parent``.
+  lv_obj_t *create_chip_(lv_obj_t *parent, const lv_color_t &primary, lv_obj_t **label, lv_obj_t *color_parent);
   /// Map a temperature to a dial angle in degrees (135..405; 0 deg is right,
   /// angles increase clockwise, so 135 is bottom-left and 405 bottom-right).
   float angle_for_(float temp) const;
@@ -43,8 +47,13 @@ class DialView {
   lv_obj_t *handle_high_{nullptr};
   lv_obj_t *current_temp_label_{nullptr};
   lv_obj_t *target_label_{nullptr};
+  /// Horizontal row holding the mode and fan chips in the dial's bottom gap.
+  lv_obj_t *chip_row_{nullptr};
   lv_obj_t *mode_chip_{nullptr};
   lv_obj_t *mode_chip_label_{nullptr};
+  /// Hidden while the entity exposes no fan modes.
+  lv_obj_t *fan_chip_{nullptr};
+  lv_obj_t *fan_chip_label_{nullptr};
   lv_obj_t *action_label_{nullptr};
   lv_obj_t *offline_pill_{nullptr};
 

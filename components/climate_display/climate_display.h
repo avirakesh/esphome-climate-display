@@ -36,7 +36,8 @@ namespace esphome::climate_display {
 /// state and attributes over the native API (CustomAPIDevice) and renders a
 /// 270-degree temperature dial with setpoint handles, the current
 /// temperature, the target temperature (two handles and a low/high range in
-/// ``heat_cool`` mode), the HVAC mode and the HVAC action.
+/// ``heat_cool`` mode), the HVAC mode, the fan mode (when the entity exposes
+/// fan modes) and the HVAC action.
 ///
 /// Interaction model (three states):
 ///   IDLE      - nothing highlighted; rotation starts highlighting.
@@ -47,11 +48,11 @@ namespace esphome::climate_display {
 ///               (committing any pending encoder ticks).
 /// After 30 s without input the display returns to IDLE.
 ///
-/// Controls call the ``climate.set_hvac_mode`` and ``climate.set_temperature``
-/// services. Home Assistant applies the change and pushes the confirmed state
-/// back through the same subscriptions, so the panel only ever shows what HA
-/// has actually set. While HA is unreachable, controls silently no-op and an
-/// "HA offline" indicator is shown.
+/// Controls call the ``climate.set_hvac_mode``, ``climate.set_fan_mode`` and
+/// ``climate.set_temperature`` services. Home Assistant applies the change and
+/// pushes the confirmed state back through the same subscriptions, so the
+/// panel only ever shows what HA has actually set. While HA is unreachable,
+/// controls silently no-op and an "HA offline" indicator is shown.
 ///
 /// The class is a thin wiring layer: the state and interaction logic live in
 /// the pure :class:`ClimateViewModel`, the LVGL objects and geometry in the
@@ -79,6 +80,11 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// The configured mode list is only the startup fallback: the entity's
   /// ``hvac_modes`` attribute replaces it once Home Assistant pushes it.
   void set_hvac_modes(std::vector<std::string> modes) { this->vm_.set_hvac_modes(std::move(modes)); }
+  /// The configured fan mode list is only the startup fallback: the entity's
+  /// ``fan_modes`` attribute replaces it once Home Assistant pushes it. While
+  /// empty, the fan control is hidden (most climate entities don't expose fan
+  /// modes).
+  void set_fan_modes(std::vector<std::string> modes) { this->vm_.set_fan_modes(std::move(modes)); }
 
   void set_font(const font::Font *font);
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
@@ -113,6 +119,8 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_target_high_(StringRef state);
   void on_hvac_action_(StringRef state);
   void on_hvac_modes_(StringRef state);
+  void on_fan_mode_(StringRef state);
+  void on_fan_modes_(StringRef state);
   void on_min_temp_(StringRef state);
   void on_max_temp_(StringRef state);
 

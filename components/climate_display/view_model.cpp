@@ -47,6 +47,20 @@ void ClimateViewModel::set_hvac_modes(const std::vector<std::string> &modes) {
   this->touch_();
 }
 
+void ClimateViewModel::set_fan_mode(const std::string &mode) {
+  if (mode.empty())
+    return;
+  this->fan_mode_ = mode;
+  this->touch_();
+}
+
+void ClimateViewModel::set_fan_modes(const std::vector<std::string> &modes) {
+  if (modes.empty())
+    return;
+  this->fan_modes_ = modes;
+  this->touch_();
+}
+
 void ClimateViewModel::set_current_temperature(float value) {
   this->current_temperature_ = value;
   this->current_valid_ = true;
@@ -142,16 +156,32 @@ ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
 // --- interaction state -----------------------------------------------------------
 
 std::vector<Control> ClimateViewModel::control_order() const {
-  if (this->heat_cool())
-    return {Control::MODE, Control::LOW, Control::HIGH};
-  return {Control::MODE, Control::TARGET};
+  std::vector<Control> order{Control::MODE};
+  if (this->fan_mode_enabled())
+    order.push_back(Control::FAN);
+  if (this->heat_cool()) {
+    order.push_back(Control::LOW);
+    order.push_back(Control::HIGH);
+  } else {
+    order.push_back(Control::TARGET);
+  }
+  return order;
 }
 
 bool ClimateViewModel::control_active(Control control) const {
-  if (control == Control::MODE)
-    return true;
-  // TARGET is the single-setpoint control; LOW/HIGH only exist in heat_cool.
-  return (control == Control::TARGET) != this->heat_cool();
+  switch (control) {
+    case Control::MODE:
+      return true;
+    case Control::FAN:
+      // The fan control only exists when the entity exposes fan modes.
+      return this->fan_mode_enabled();
+    case Control::TARGET:
+      // TARGET is the single-setpoint control; LOW/HIGH only exist in
+      // heat_cool.
+      return !this->heat_cool();
+    default:  // LOW / HIGH
+      return this->heat_cool();
+  }
 }
 
 void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
@@ -186,7 +216,7 @@ bool ClimateViewModel::focused_value_valid() const {
       return this->target_low_valid_;
     case Control::HIGH:
       return this->target_high_valid_;
-    default:  // MODE
+    default:  // MODE / FAN: string lists, always committable
       return true;
   }
 }
@@ -201,14 +231,18 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
     return intent;  // nothing was dialed in
   if (this->ui_state_ != UiState::SELECTED)
     return intent;  // the selection was cancelled before the commit
-  if (this->focus_ == Control::MODE) {
-    // Advance the mode by the accumulated ticks (negative allowed).
-    if (this->hvac_modes_.empty())
+  if (this->focus_ == Control::MODE || this->focus_ == Control::FAN) {
+    // Advance the mode by the accumulated ticks (negative allowed). MODE
+    // cycles hvac_modes, FAN cycles fan_modes.
+    const bool fan = this->focus_ == Control::FAN;
+    const std::vector<std::string> &modes = fan ? this->fan_modes_ : this->hvac_modes_;
+    const std::string &current = fan ? this->fan_mode_ : this->mode_;
+    if (modes.empty())
       return intent;
-    const int n = static_cast<int>(this->hvac_modes_.size());
+    const int n = static_cast<int>(modes.size());
     int index = 0;
     for (int i = 0; i < n; i++) {
-      if (this->hvac_modes_[static_cast<size_t>(i)] == this->mode_) {
+      if (modes[static_cast<size_t>(i)] == current) {
         index = i;
         break;
       }
@@ -216,8 +250,8 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
     int next = (index + static_cast<int>(ticks)) % n;
     if (next < 0)
       next += n;
-    intent.type = Intent::Type::SET_HVAC_MODE;
-    intent.mode = this->hvac_modes_[static_cast<size_t>(next)];
+    intent.type = fan ? Intent::Type::SET_FAN_MODE : Intent::Type::SET_HVAC_MODE;
+    intent.mode = modes[static_cast<size_t>(next)];
     return intent;
   }
   const float delta = static_cast<float>(ticks) * this->config_.temp_step;
@@ -268,6 +302,27 @@ std::string ClimateViewModel::displayed_mode() const {
   return this->mode_;
 }
 
+std::string ClimateViewModel::displayed_fan_mode() const {
+  if (this->ui_state_ == UiState::SELECTED && this->focus_ == Control::FAN && this->pending_ticks_ != 0 &&
+      this->encoder_preview_active_ && !this->fan_modes_.empty()) {
+    // Preview the fan mode the commit will send: advance by the pending
+    // ticks.
+    size_t index = 0;
+    for (size_t i = 0; i < this->fan_modes_.size(); i++) {
+      if (this->fan_modes_[i] == this->fan_mode_) {
+        index = i;
+        break;
+      }
+    }
+    const long n = static_cast<long>(this->fan_modes_.size());
+    long next = (static_cast<long>(index) + this->pending_ticks_) % n;
+    if (next < 0)
+      next += n;
+    return this->fan_modes_[static_cast<size_t>(next)];
+  }
+  return this->fan_mode_;
+}
+
 // --- clamp -----------------------------------------------------------------------------
 
 float ClimateViewModel::clamp_setpoint(Control control, float value) const {
@@ -308,6 +363,11 @@ void ClimateViewModel::start_mock() {
   this->set_target_low(MOCK_INITIAL_TARGET_LOW);
   this->set_target_high(MOCK_INITIAL_TARGET_HIGH);
   this->set_hvac_action("heating");
+  // Seed a fan mode when a fan_modes list is configured: no attribute push
+  // arrives in mock mode, so the configured list is what the simulation
+  // cycles.
+  if (!this->fan_modes_.empty())
+    this->set_fan_mode(this->fan_modes_.front());
 }
 
 void ClimateViewModel::mock_tick() {

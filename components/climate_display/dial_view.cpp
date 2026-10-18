@@ -67,19 +67,22 @@ void DialView::attach(lv_obj_t *parent) {
   lv_label_set_text(this->target_label_, "target --");
   lv_obj_align(this->target_label_, LV_ALIGN_CENTER, 0, TARGET_Y_OFFSET);
 
-  // --- mode chip: M3 tonal pill in the dial's bottom gap ------------------------
-  this->mode_chip_ = lv_button_create(parent);
-  lv_obj_set_size(this->mode_chip_, LV_SIZE_CONTENT, CHIP_HEIGHT);
-  lv_obj_align(this->mode_chip_, LV_ALIGN_CENTER, 0, CHIP_Y_OFFSET);
-  lv_obj_set_style_radius(this->mode_chip_, CHIP_HEIGHT / 2, 0);
-  lv_obj_set_style_bg_color(this->mode_chip_, primary, 0);
-  lv_obj_set_style_bg_opa(this->mode_chip_, 25, 0);
-  lv_obj_set_style_pad_hor(this->mode_chip_, 14, 0);
-  this->mode_chip_label_ = lv_label_create(this->mode_chip_);
-  lv_obj_center(this->mode_chip_label_);
-  lv_label_set_text(this->mode_chip_label_, "--");
-  lv_obj_set_style_text_color(this->mode_chip_label_,
-                              lv_obj_get_style_text_color(parent, LV_PART_MAIN), 0);
+  // --- mode + fan chips: M3 tonal pills in the dial's bottom gap -----------------
+  // A flex row keeps the chips centered as a pair (and the mode chip centered
+  // alone while the fan chip is hidden).
+  this->chip_row_ = lv_obj_create(parent);
+  lv_obj_set_size(this->chip_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_clear_flag(this->chip_row_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(this->chip_row_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_flex_flow(this->chip_row_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(this->chip_row_, 8, 0);
+  lv_obj_set_flex_align(this->chip_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_align(this->chip_row_, LV_ALIGN_CENTER, 0, CHIP_Y_OFFSET);
+
+  this->mode_chip_ = this->create_chip_(this->chip_row_, primary, &this->mode_chip_label_, parent);
+  this->fan_chip_ = this->create_chip_(this->chip_row_, primary, &this->fan_chip_label_, parent);
+  // Hidden until the entity exposes fan modes (render() toggles this).
+  lv_obj_add_flag(this->fan_chip_, LV_OBJ_FLAG_HIDDEN);
 
   // --- action + offline pill -------------------------------------------------------
   this->action_label_ = lv_label_create(parent);
@@ -173,6 +176,12 @@ void DialView::render(const ClimateViewModel &vm) {
   }
   lv_label_set_text(this->target_label_, buf);
   lv_label_set_text(this->mode_chip_label_, vm.displayed_mode().c_str());
+  if (vm.fan_mode_enabled()) {
+    lv_label_set_text(this->fan_chip_label_, vm.displayed_fan_mode().c_str());
+    lv_obj_clear_flag(this->fan_chip_, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(this->fan_chip_, LV_OBJ_FLAG_HIDDEN);
+  }
 
   if (vm.current_valid()) {
     this->format_(vm.current_temperature(), buf, sizeof(buf));
@@ -184,7 +193,8 @@ void DialView::render(const ClimateViewModel &vm) {
 }
 
 void DialView::render_focus_(const ClimateViewModel &vm) const {
-  lv_obj_t *objects[] = {this->mode_chip_, this->handle_target_, this->handle_low_, this->handle_high_};
+  lv_obj_t *objects[] = {
+      this->mode_chip_, this->fan_chip_, this->handle_target_, this->handle_low_, this->handle_high_};
   for (lv_obj_t *obj : objects)
     lv_obj_set_style_outline_width(obj, 0, 0);
   lv_obj_t *focus_obj = nullptr;
@@ -192,6 +202,9 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
     switch (vm.focus()) {
       case Control::MODE:
         focus_obj = this->mode_chip_;
+        break;
+      case Control::FAN:
+        focus_obj = this->fan_chip_;
         break;
       case Control::TARGET:
         focus_obj = this->handle_target_;
@@ -218,6 +231,21 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
 }
 
 // --- geometry ------------------------------------------------------------------------
+
+lv_obj_t *DialView::create_chip_(lv_obj_t *parent, const lv_color_t &primary, lv_obj_t **label,
+                                 lv_obj_t *color_parent) {
+  lv_obj_t *chip = lv_button_create(parent);
+  lv_obj_set_size(chip, LV_SIZE_CONTENT, CHIP_HEIGHT);
+  lv_obj_set_style_radius(chip, CHIP_HEIGHT / 2, 0);
+  lv_obj_set_style_bg_color(chip, primary, 0);
+  lv_obj_set_style_bg_opa(chip, 25, 0);
+  lv_obj_set_style_pad_hor(chip, 14, 0);
+  *label = lv_label_create(chip);
+  lv_obj_center(*label);
+  lv_label_set_text(*label, "--");
+  lv_obj_set_style_text_color(*label, lv_obj_get_style_text_color(color_parent, LV_PART_MAIN), 0);
+  return chip;
+}
 
 lv_obj_t *DialView::create_handle_(const lv_color_t &primary) {
   lv_obj_t *handle = lv_obj_create(this->arc_);

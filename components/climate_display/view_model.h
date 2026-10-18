@@ -7,7 +7,7 @@
 namespace esphome::climate_display {
 
 /// One of the selectable controls on the thermostat dial.
-enum class Control : uint8_t { MODE, TARGET, LOW, HIGH };
+enum class Control : uint8_t { MODE, FAN, TARGET, LOW, HIGH };
 
 /// The interaction state machine:
 ///   IDLE      - nothing highlighted; rotation starts highlighting.
@@ -42,6 +42,7 @@ class ClimateViewModel {
       SET_TARGET_LOW,
       SET_TARGET_HIGH,
       SET_HVAC_MODE,
+      SET_FAN_MODE,
     };
     Type type{Type::NONE};
     float value{0.0f};
@@ -64,6 +65,13 @@ class ClimateViewModel {
   /// replaced by the entity's ``hvac_modes`` attribute once Home Assistant
   /// pushes it (an empty list is ignored).
   void set_hvac_modes(const std::vector<std::string> &modes);
+  /// The current fan mode, set from the entity's ``fan_mode`` attribute.
+  void set_fan_mode(const std::string &mode);
+  /// The selectable fan modes. Empty until the widget configuration or the
+  /// entity's ``fan_modes`` attribute provides a list; while empty the fan
+  /// control is not part of the selection cycle (most climate entities don't
+  /// expose fan modes).
+  void set_fan_modes(const std::vector<std::string> &modes);
   void set_current_temperature(float value);
   void set_temperature(float value);
   void set_target_low(float value);
@@ -74,6 +82,10 @@ class ClimateViewModel {
 
   bool heat_cool() const;
   std::string mode() const { return this->mode_; }
+  std::string fan_mode() const { return this->fan_mode_; }
+  /// Whether the fan control exists: the entity exposes fan modes (the
+  /// configured fallback or a ``fan_modes`` attribute push).
+  bool fan_mode_enabled() const { return !this->fan_modes_.empty(); }
   std::string hvac_action() const { return this->action_; }
   bool current_valid() const { return this->current_valid_; }
   float current_temperature() const { return this->current_temperature_; }
@@ -120,6 +132,9 @@ class ClimateViewModel {
   float displayed_setpoint(Control control) const;
   /// The mode the chip currently shows, including any pending encoder ticks.
   std::string displayed_mode() const;
+  /// The fan mode the chip currently shows, including any pending encoder
+  /// ticks.
+  std::string displayed_fan_mode() const;
 
   // --- mock mode (local HA simulation) ----------------------------------------------
 
@@ -152,6 +167,12 @@ class ClimateViewModel {
   /// The selectable modes; starts at the configured fallback and is replaced
   /// by the entity's ``hvac_modes`` attribute push (see set_hvac_modes).
   std::vector<std::string> hvac_modes_{"off", "heat", "cool"};
+  /// The current fan mode ("" until Home Assistant pushes it).
+  std::string fan_mode_{};
+  /// The selectable fan modes; starts empty (fan control hidden) and is
+  /// filled from the widget configuration or the entity's ``fan_modes``
+  /// attribute push (see set_fan_modes).
+  std::vector<std::string> fan_modes_{};
   std::string action_{};
   bool current_valid_{false};
   float current_temperature_{0.0f};

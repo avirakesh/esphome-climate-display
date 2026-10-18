@@ -17,8 +17,9 @@ basic remote for it**. The climate entity lives in HA (natively, or on another E
 `ir_climate` AC controller). The device subscribes to the entity's state and attributes over the
 **ESPHome native API** (HA pushes updates whenever they change) and renders it as a Material-3-style radial
 thermostat: the current temperature, the target temperature (or the low/high range in `heat_cool` mode), the
-HVAC mode and the HVAC action — so the room's climate state can be read at a glance without opening HA.
-Control is included from the start: mode selection and setpoint adjustment, driven by an optional
+HVAC mode, the fan mode (when the entity exposes one) and the HVAC action — so the room's climate state can
+be read at a glance without opening HA.
+Control is included from the start: mode and fan mode selection and setpoint adjustment, driven by an optional
 rotary encoder and an optional press button, which call HA climate actions; HA then pushes the confirmed state
 back to the same subscriptions.
 
@@ -43,14 +44,16 @@ back to the same subscriptions.
 - **Display: LVGL panel.** Rendering goes through ESPHome's `lvgl:` component (labels/widgets), not raw
   `display:` drawing.
 - **Basic control (two-way).** The device is also a basic remote: mode selection (the entity's `hvac_modes`
-  attribute; the configured `hvac_modes` list is only the startup fallback) and setpoint adjustment — a
-  single target setpoint in normal modes, or the low/high pair in
+  attribute; the configured `hvac_modes` list is only the startup fallback), fan mode selection (the entity's
+  `fan_modes` attribute; the fan control only exists when the entity exposes fan modes — the configured
+  `fan_modes` list is the startup fallback, empty by default, and also the only source in mock mode) and
+  setpoint adjustment — a single target setpoint in normal modes, or the low/high pair in
   `heat_cool`. These call HA climate actions via `CustomAPIDevice::call_homeassistant_service()`
-  (`climate.set_hvac_mode`, or `climate.set_temperature` with `temperature` / `temperature_low` /
-  `temperature_high`), gated by `homeassistant_services: true` in `api:`. The round trip closes itself: HA
-  executes the action, the entity changes, and HA pushes the new state back to the same
+  (`climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
+  `temperature_low` / `temperature_high`), gated by `homeassistant_services: true` in `api:`. The round trip
+  closes itself: HA executes the action, the entity changes, and HA pushes the new state back to the same
   `subscribe_homeassistant_state()` callbacks — so the panel refreshes with the confirmed state, no
-  optimistic UI or polling. Full remote (preset/fan controls) is out of scope for now.
+  optimistic UI or polling. Full remote (preset controls) is out of scope for now.
   - **HA-side opt-in:** the user must check *"Allow the device to perform Home Assistant actions"* on the
     ESPHome integration's config page for this device. State subscriptions do not need this; actions do.
   - If HA is down, controls silently no-op (same failure mode as the frozen display).
@@ -68,11 +71,12 @@ back to the same subscriptions.
     attaches them to the active screen via `LvglComponent::get_screen_active()`.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
   (one handle in normal modes, low and high handles in `heat_cool`), the current temperature in the center,
-  the target (or the low–high range) below it, the HVAC mode in a tonal chip in the dial's bottom gap, the
-  HVAC action underneath, and a red "HA offline" pill when the API is disconnected. The dial's temperature
-  range follows the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
-  `min_temperature` / `max_temperature`. Preset mode and fan speed are out of scope (follow-up, mainly useful
-  on bigger panels).
+  the target (or the low–high range) below it, the HVAC mode (and the fan mode, when the entity exposes fan
+  modes) in tonal chips in the dial's bottom gap (a flex row keeps them centered as a pair), the HVAC action
+  underneath, and a red "HA offline" pill when the API is disconnected. The dial's temperature range follows
+  the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
+  `min_temperature` / `max_temperature`. Preset mode is out of scope (follow-up, mainly useful on bigger
+  panels).
 - **Input: two — rotary and press — drive one selection state machine.** The reference board has a
   rotary encoder and a knob-press switch. The two inputs are interchangeable
   front ends for a single `IDLE` → `HIGHLIGHT` → `SELECTED` state machine (implemented in the pure
@@ -85,7 +89,8 @@ back to the same subscriptions.
     shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
     uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
   - The selectable controls depend on the HVAC mode: the mode chip plus the single target handle, or the mode
-    chip plus the low/high handles in `heat_cool`. After 30 s without any input the display returns to `IDLE`.
+    chip plus the low/high handles in `heat_cool` — plus the fan chip when the entity exposes fan modes.
+    After 30 s without any input the display returns to `IDLE`.
 
   The C++ widget consumes the `rotary_encoder` sensor and the press `binary_sensor` directly (the pattern
   Elecrow's own ESPHome examples use). LVGL's native focus-based `encoders:` indev is a possible alternative
@@ -119,9 +124,9 @@ components/
 
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
-  `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, optional `font`, and
-  optional `mock` for a local HA simulation); the `required_component` hook requires the `api` component
-  (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
+  `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, optional
+  `font`, and optional `mock` for a local HA simulation); the `required_component` hook requires the `api`
+  component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
   `homeassistant_services` flags).
   Implementation shape (ESPHome 2026.9.1 — see section 4):
   - A **bare `climate_display:` top-level section** is required in the user's YAML: the external-components
@@ -149,19 +154,20 @@ components/
     emits `Intent`s for the write path. Because it is framework-free, the whole interaction logic can be
     unit-tested with a host compiler.
   - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, setpoint handles, labels,
-    mode chip and offline pill, and renders the view-model state.
+    the mode/fan chip row (a flex row in the dial's bottom gap) and the offline pill, and renders the
+    view-model state.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the debounced encoder commit, the idle timeout and the connection poll (1 s), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Read:** `subscribe_()` (called from `set_entity_id()`) subscribes to the bare state (HVAC mode) and the
     attributes `current_temperature`, `temperature`, `target_temp_low`, `target_temp_high`, `hvac_action`,
-    `hvac_modes` and `min_temp` / `max_temp`. Each callback receives the value as a `StringRef` (parse
-    floats where needed; `hvac_modes` arrives as a Python repr of a list — see section 4) and pushes it
-    into the view model.
+    `hvac_modes`, `fan_mode`, `fan_modes` and `min_temp` / `max_temp`. Each callback receives the value as a
+    `StringRef` (parse floats where needed; `hvac_modes` / `fan_modes` arrive as a Python repr of a list — see
+    section 4) and pushes it into the view model.
   - **Write (any input):** the view model emits an `Intent`; `apply_intent_()` calls the matching HA service —
-    `climate.set_hvac_mode`, or `climate.set_temperature` with `temperature` / `temperature_low` /
-    `temperature_high` — via `call_homeassistant_service()`. In mock mode the intent is applied to the local
-    simulated state instead, and the offline pill stays hidden.
+    `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
+    `temperature_low` / `temperature_high` — via `call_homeassistant_service()`. In mock mode the intent is
+    applied to the local simulated state instead, and the offline pill stays hidden.
   - The resulting HA state change comes back through the read subscriptions above, keeping the panel
     authoritative without optimistic UI or polling.
   - The "HA offline" pill is shown/hidden from the connection poll (`is_connected()`, 1 s).
@@ -257,6 +263,9 @@ lvgl:
             press_button: knob_press  # optional: a binary_sensor
             # hvac_modes: [off, heat, cool, heat_cool]  # optional fallback (default: [off, heat, cool]);
             #                                            # the entity's own list takes over once HA pushes it
+            # fan_modes: [off, low, medium, high]       # optional fallback (default: [] — fan control hidden
+            #                                            # until the entity pushes its fan_modes); the only
+            #                                            # source in mock mode
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
@@ -280,6 +289,9 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   `WidgetType.get_uses()` → `add_lv_use(name)` per name → `df.add_define("LV_USE_<NAME>")` +
   `cg.add_define("USE_LVGL_<NAME>")` (done in LVGL's own to_code, after all widgets are created — calling
   `add_lv_use` from a widget's own `to_code` is still in time).
+  - `LV_USE_FLEX` / `LV_USE_GRID` are in LVGL's standard define list but are emitted as `0` in the
+    generated `lv_conf.h` unless a widget registers them (the widget registers "flex" in `get_uses()`
+    for the chip row) — the flex API is not available by default.
 - **`USE_LVGL_FONT` is only defined via `add_lv_use("font")`** — nothing defines it automatically. It guards
   `font::Font::get_lv_font()` and the `lv_font_` member in `font.h`, so the widget registers the "font" use
   unconditionally and the C++ calls `get_lv_font()` directly.
