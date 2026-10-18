@@ -200,18 +200,10 @@ The consuming device needs:
 | ST7701S DE / HSYNC / VSYNC / PCLK | GPIO40 / GPIO15 / GPIO7 / GPIO41 |
 | PCF8574 @ 0x21 | P3 LCD power · P4 LCD reset (inverted) · P5 knob press (input, external pull-up) |
 
-> **Encoder direction (verified on hardware):** reading the encoder pins as wired
-> (A=GPIO42, B=GPIO4) makes clockwise rotation *decrease* the `rotary_encoder` counter,
-> inverting the widget's temperature control. The `rotary_encoder` config must read them
-> swapped (`pin_a: GPIO4`, `pin_b: GPIO42`) so that clockwise increases the target.
->
-> **Encoder resolution (verified on hardware):** the knob is an EC28A C15H15P3 —
-> **30 detents** per turn but only **15 electrical quadrature cycles** (two felt
-> detents per cycle, per the [vendor datasheet](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/Datasheet)).
-> With the default `resolution: 1` (one count per cycle) the target moved one step per
-> *two* detents — symmetric in both directions and independent of turn speed, which is
-> why it looked like a software bug. Set `resolution: 2` on the `rotary_encoder` to get
-> exactly one count per felt detent.
+> **Encoder wiring gotchas (verified on hardware):** read the pins swapped
+> (`pin_a: GPIO4`, `pin_b: GPIO42`) so clockwise increases the count, and set
+> `resolution: 2` (the knob has two felt detents per electrical cycle). Full
+> symptom/cause/fix: [troubleshooting/encoder-wiring.md](troubleshooting/encoder-wiring.md).
 
 Example usage in the consumer's YAML — board plumbing per the vendor examples:
 
@@ -274,8 +266,10 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
 
 - **External-components loading is purely lazy.** A component module is only imported when its domain is a
   top-level config key, and the import is what registers the widget in `WIDGET_TYPES`. The loader installs a
-  lazy finder and **silently swallows import errors** — a missing bare `climate_display:` section surfaces
-  later as `Unknown widget type: climate_display`, not at import time.
+  lazy finder and **silently swallows import errors** — a missing bare `climate_display:` section (or a bad
+  `source.path`) surfaces later as `Unknown widget type: climate_display`, not at import time.
+  [troubleshooting/external-components-local-path.md](troubleshooting/external-components-local-path.md) has
+  the field report.
 - **Widget `schema` must be a plain dict.** LVGL's `container_schema_value` does
   `base_schema.extend(widget_type.schema)`, which only works on plain dicts (`cv.Schema`/`cv.All` break).
   Cross-field validation goes in the `WidgetType.validate(value)` hook, which runs **before** defaults are
@@ -402,6 +396,7 @@ Builder now. CLI remains the interface for component development.
 │       ├── view_model.cpp
 │       ├── dial_view.h
 │       └── dial_view.cpp
+├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
 ├── config/                  # local test configs (gitignored)
 ├── .venv/                   # local Python build env (gitignored)
 └── .esphome/                # build cache (gitignored)
