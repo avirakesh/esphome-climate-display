@@ -10,6 +10,20 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 > This file is the working document for the project (agent-facing); a user-facing README will be written once
 > the project shape is settled.
 
+## Troubleshooting
+
+A [`troubleshooting/`](troubleshooting/) directory collects the gotchas hit so far — one file per issue
+(named after the failing behavior, kebab-case), each documenting **symptom → root cause → fix**, indexed in
+its [README](troubleshooting/README.md).
+
+- **Before debugging a symptom** (odd panel rendering, a build/config failure, weird input behavior), check
+  the troubleshooting index first — the symptom is likely already documented, and the field report usually
+  saves the round-trip of guessing.
+- **When you hit and resolve a new gotcha**, add it to the directory: one file per issue with the
+  symptom/root-cause/fix structure (follow an existing file as the template), and link it from the index in
+  `troubleshooting/README.md`. If the gotcha is version- or environment-specific (e.g. an ESPHome/LVGL
+  quirk), also add a bullet in section 4 so it gets re-checked on upgrades.
+
 ## What it is
 
 An ESPHome device that shows the state of a Home Assistant climate entity on an LVGL panel **and acts as a
