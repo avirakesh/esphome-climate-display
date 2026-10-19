@@ -72,6 +72,9 @@ ClimateDisplay = LvType(
 CONF_ENCODER = "encoder"
 CONF_FAN_MODES = "fan_modes"
 CONF_FONT = "font"
+CONF_FONT_DECIMAL = "font_decimal"
+CONF_FONT_UNIT = "font_unit"
+CONF_FONT_TEXT = "font_text"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
@@ -129,9 +132,16 @@ SCHEMA = {
     # [off, low, medium, high]) to test fan control in mock mode, where no
     # push arrives.
     cv.Optional(CONF_FAN_MODES, default=[]): cv.ensure_list(_fan_mode),
-    # Font for the large current-temperature label (optional; the LVGL
-    # default font is used when not set)
+    # Fonts for the center stack (optional; the LVGL default font is used
+    # when not set):
+    #   font          -> the large current-temperature digits
+    #   font_decimal  -> the smaller decimal digit
+    #   font_unit     -> the °C unit
+    #   font_text     -> the HVAC action and the target row
     cv.Optional(CONF_FONT): cv.use_id(Font),
+    cv.Optional(CONF_FONT_DECIMAL): cv.use_id(Font),
+    cv.Optional(CONF_FONT_UNIT): cv.use_id(Font),
+    cv.Optional(CONF_FONT_TEXT): cv.use_id(Font),
     # Simulate Home Assistant locally (development / panel testing): the
     # widget seeds a fake climate state and applies its own control actions
     # to it, so the full UI can be exercised without an HA server.
@@ -195,6 +205,12 @@ class ClimateDisplayWidget(WidgetType):
         lv_add(var.set_fan_modes(config[CONF_FAN_MODES]))
         if (font := config.get(CONF_FONT)) is not None:
             lv_add(var.set_font(await cg.get_variable(font)))
+        if (font := config.get(CONF_FONT_DECIMAL)) is not None:
+            lv_add(var.set_decimal_font(await cg.get_variable(font)))
+        if (font := config.get(CONF_FONT_UNIT)) is not None:
+            lv_add(var.set_unit_font(await cg.get_variable(font)))
+        if (font := config.get(CONF_FONT_TEXT)) is not None:
+            lv_add(var.set_text_font(await cg.get_variable(font)))
         if (encoder := config.get(CONF_ENCODER)) is not None:
             lv_add(var.set_encoder(await cg.get_variable(encoder)))
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:

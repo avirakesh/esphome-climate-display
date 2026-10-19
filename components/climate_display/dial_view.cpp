@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace esphome::climate_display {
 
@@ -26,27 +27,44 @@ constexpr float DIAL_SWEEP = 270.0f;
 constexpr float PI = 3.14159265f;
 
 // Colors from the reference screenshot (fixed, not theme-derived): a dark
-// track, a red heat-zone arc (dial start .. low setpoint) and a blue cool-zone
-// arc (high setpoint .. dial end).
+// background and a darker track, a red heat-zone arc (dial start .. low
+// setpoint), a blue cool-zone arc (high setpoint .. dial end), light text.
+const lv_color_t BG_COLOR = lv_color_make(0x16, 0x16, 0x16);
 const lv_color_t TRACK_COLOR = lv_color_make(0x0F, 0x0F, 0x0F);
 const lv_color_t HEAT_COLOR = lv_color_make(0x88, 0x3F, 0x35);
 const lv_color_t COOL_COLOR = lv_color_make(0x09, 0x56, 0x77);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
 const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
+const lv_color_t TEXT_COLOR = lv_color_make(0xE2, 0xE2, 0xE2);
+/// The dimmer text of the target row (range label + knob icon).
+const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
 
-// Label/chip positions, relative to the widget center (LV_ALIGN_CENTER).
-constexpr int32_t CURRENT_TEMP_Y_OFFSET = -36;
-constexpr int32_t TARGET_Y_OFFSET = 38;
+// Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
+// the HVAC action above the current temperature, the target row below it
+// (the temperature group is centered on the dial).
+constexpr int32_t ACTION_Y_OFFSET = -87;
+constexpr int32_t TARGET_Y_OFFSET = 89;
 constexpr int32_t CHIP_HEIGHT = 36;
 constexpr int32_t CHIP_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
-constexpr int32_t ACTION_Y_OFFSET = CHIP_Y_OFFSET + CHIP_HEIGHT / 2 + 22;
+
+// Target-row knob icon: a thin outer ring with a thick dial arc inside (the
+// gap at the top), per the reference screenshot.
+constexpr int32_t ICON_SIZE = 20;
+constexpr int32_t ICON_RING_WIDTH = 3;
+constexpr int32_t ICON_DIAL_SIZE = 14;  // inset so the thick arc meets the ring
+constexpr int32_t ICON_DIAL_WIDTH = 6;
+constexpr int32_t TARGET_ROW_PAD = 10;
 
 }  // namespace
 
 void DialView::attach(lv_obj_t *parent) {
   this->parent_ = parent;
   lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+
+  // Fixed dark background (the reference look; the widget fills its page).
+  lv_obj_set_style_bg_color(parent, BG_COLOR, 0);
+  lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
   const lv_color_t primary = lv_theme_get_color_primary(parent);
 
@@ -83,19 +101,55 @@ void DialView::attach(lv_obj_t *parent) {
   this->handle_low_ = this->create_handle_(RING_HEAT_COLOR);
   this->handle_high_ = this->create_handle_(RING_COOL_COLOR);
 
-  // --- center text --------------------------------------------------------------
-  this->current_temp_label_ = lv_label_create(parent);
-  lv_label_set_text(this->current_temp_label_, "--");
-  lv_obj_align(this->current_temp_label_, LV_ALIGN_CENTER, 0, CURRENT_TEMP_Y_OFFSET);
+  // --- center stack ---------------------------------------------------------------
+  // The HVAC action, above the current temperature:
+  this->action_label_ = lv_label_create(parent);
+  lv_label_set_text(this->action_label_, "--");
+  lv_obj_set_style_text_color(this->action_label_, TEXT_COLOR, 0);
+  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, ACTION_Y_OFFSET);
 
-  this->target_label_ = lv_label_create(parent);
-  lv_label_set_text(this->target_label_, "target --");
-  lv_obj_align(this->target_label_, LV_ALIGN_CENTER, 0, TARGET_Y_OFFSET);
+  // The current temperature: large digits, with the °C unit (ink top at the
+  // digits' ink top) and the smaller decimal digit (ink bottom at the digits'
+  // ink bottom) stacked in a right-hand column. layout_temp_() centers the
+  // group (its widths follow the text).
+  this->temp_int_label_ = lv_label_create(parent);
+  lv_label_set_text(this->temp_int_label_, "--");
+  lv_obj_set_style_text_color(this->temp_int_label_, TEXT_COLOR, 0);
+
+  this->temp_dec_label_ = lv_label_create(parent);
+  lv_label_set_text(this->temp_dec_label_, "");
+  lv_obj_set_style_text_color(this->temp_dec_label_, TEXT_COLOR, 0);
+  lv_obj_add_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
+
+  this->temp_unit_label_ = lv_label_create(parent);
+  lv_label_set_text(this->temp_unit_label_, "°C");
+  lv_obj_set_style_text_color(this->temp_unit_label_, TEXT_COLOR, 0);
+
+  // The target row: a knob icon + the "low · high" range label; a flex row
+  // keeps the pair centered as a unit.
+  this->target_row_ = lv_obj_create(parent);
+  // No box: the default object style has a (white) background.
+  lv_obj_remove_style_all(this->target_row_);
+  lv_obj_set_size(this->target_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_flex_flow(this->target_row_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(this->target_row_, TARGET_ROW_PAD, 0);
+  lv_obj_set_flex_align(this->target_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, TARGET_Y_OFFSET);
+
+  this->create_icon_(this->target_row_);
+
+  this->target_label_ = lv_label_create(this->target_row_);
+  lv_label_set_text(this->target_label_, "--");
+  lv_obj_set_style_text_color(this->target_label_, TEXT_DIM_COLOR, 0);
 
   // --- mode + fan chips: M3 tonal pills in the dial's bottom gap -----------------
   // A flex row keeps the chips centered as a pair (and the mode chip centered
   // alone while the fan chip is hidden).
   this->chip_row_ = lv_obj_create(parent);
+  // No box: the default object style has a (white) background.
+  lv_obj_remove_style_all(this->chip_row_);
   lv_obj_set_size(this->chip_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_clear_flag(this->chip_row_, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_clear_flag(this->chip_row_, LV_OBJ_FLAG_CLICKABLE);
@@ -109,11 +163,7 @@ void DialView::attach(lv_obj_t *parent) {
   // Hidden until the entity exposes fan modes (render() toggles this).
   lv_obj_add_flag(this->fan_chip_, LV_OBJ_FLAG_HIDDEN);
 
-  // --- action + offline pill -------------------------------------------------------
-  this->action_label_ = lv_label_create(parent);
-  lv_label_set_text(this->action_label_, "--");
-  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, ACTION_Y_OFFSET);
-
+  // --- offline pill ----------------------------------------------------------------
   this->offline_pill_ = lv_obj_create(parent);
   lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, 28);
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, 8);
@@ -127,16 +177,49 @@ void DialView::attach(lv_obj_t *parent) {
   lv_label_set_text(offline_text, "HA offline");
   lv_obj_set_style_text_color(offline_text, lv_color_white(), 0);
   lv_obj_add_flag(this->offline_pill_, LV_OBJ_FLAG_HIDDEN);
+
+  // Initial placement of the temperature group ("--" state).
+  this->layout_temp_();
 }
 
+// --- center-stack fonts -------------------------------------------------------------
+
 void DialView::apply_font(const font::Font *font) {
-  if (font == nullptr || this->current_temp_label_ == nullptr)
-    return;
+  this->font_large_ = font;
   // get_lv_font() exists under USE_LVGL_FONT, which the widget registers
   // through its LVGL "font" use. (The font::Font* convenience overload in
   // lvgl_esphome.h lives in namespace esphome::lvgl and is not visible
   // here.)
-  lv_obj_set_style_text_font(this->current_temp_label_, font->get_lv_font(), 0);
+  if (font != nullptr && this->temp_int_label_ != nullptr)
+    lv_obj_set_style_text_font(this->temp_int_label_, font->get_lv_font(), 0);
+  if (this->vm_ != nullptr)
+    this->render(*this->vm_);
+}
+
+void DialView::apply_decimal_font(const font::Font *font) {
+  this->font_decimal_ = font;
+  if (font != nullptr && this->temp_dec_label_ != nullptr)
+    lv_obj_set_style_text_font(this->temp_dec_label_, font->get_lv_font(), 0);
+  if (this->vm_ != nullptr)
+    this->render(*this->vm_);
+}
+
+void DialView::apply_unit_font(const font::Font *font) {
+  this->font_unit_ = font;
+  if (font != nullptr && this->temp_unit_label_ != nullptr)
+    lv_obj_set_style_text_font(this->temp_unit_label_, font->get_lv_font(), 0);
+  if (this->vm_ != nullptr)
+    this->render(*this->vm_);
+}
+
+void DialView::apply_text_font(const font::Font *font) {
+  this->font_text_ = font;
+  if (font != nullptr && this->action_label_ != nullptr)
+    lv_obj_set_style_text_font(this->action_label_, font->get_lv_font(), 0);
+  if (font != nullptr && this->target_label_ != nullptr)
+    lv_obj_set_style_text_font(this->target_label_, font->get_lv_font(), 0);
+  if (this->vm_ != nullptr)
+    this->render(*this->vm_);
 }
 
 void DialView::set_offline(bool offline) {
@@ -195,21 +278,23 @@ void DialView::render(const ClimateViewModel &vm) {
                     static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP));
 
   char buf[TEXT_BUFFER_SIZE];
+  // The target row: "low · high" in heat_cool, the single target otherwise
+  // (per the reference screenshot; no "target" prefix).
   if (heat_cool) {
     if (vm.target_low_valid() && vm.target_high_valid()) {
-      snprintf(buf, sizeof(buf), "%.1f - %.1f", vm.displayed_setpoint(Control::LOW),
+      snprintf(buf, sizeof(buf), "%.1f \u00B7 %.1f", vm.displayed_setpoint(Control::LOW),
                vm.displayed_setpoint(Control::HIGH));
     } else if (vm.target_high_valid()) {
-      snprintf(buf, sizeof(buf), "- %.1f", vm.displayed_setpoint(Control::HIGH));
+      snprintf(buf, sizeof(buf), "\u00B7 %.1f", vm.displayed_setpoint(Control::HIGH));
     } else if (vm.target_low_valid()) {
-      snprintf(buf, sizeof(buf), "%.1f -", vm.displayed_setpoint(Control::LOW));
+      snprintf(buf, sizeof(buf), "%.1f \u00B7", vm.displayed_setpoint(Control::LOW));
     } else {
-      snprintf(buf, sizeof(buf), "target --");
+      snprintf(buf, sizeof(buf), "--");
     }
   } else if (vm.temperature_valid()) {
-    snprintf(buf, sizeof(buf), "target %.1f", vm.displayed_setpoint(Control::TARGET));
+    snprintf(buf, sizeof(buf), "%.1f", vm.displayed_setpoint(Control::TARGET));
   } else {
-    snprintf(buf, sizeof(buf), "target --");
+    snprintf(buf, sizeof(buf), "--");
   }
   lv_label_set_text(this->target_label_, buf);
   lv_label_set_text(this->mode_chip_label_, vm.displayed_mode().c_str());
@@ -220,10 +305,23 @@ void DialView::render(const ClimateViewModel &vm) {
     lv_obj_add_flag(this->fan_chip_, LV_OBJ_FLAG_HIDDEN);
   }
 
+  // The current temperature: the integer part in the large font, the decimal
+  // digit in the smaller font (hidden while no current temperature is known).
   if (vm.current_valid()) {
     this->format_(vm.current_temperature(), buf, sizeof(buf));
-    lv_label_set_text(this->current_temp_label_, buf);
+    char *dot = strchr(buf, '.');
+    if (dot != nullptr)
+      *dot = '\0';
+    lv_label_set_text(this->temp_int_label_, buf);
+    if (dot != nullptr) {
+      lv_label_set_text(this->temp_dec_label_, dot + 1);
+      lv_obj_clear_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
+    }
+  } else {
+    lv_label_set_text(this->temp_int_label_, "--");
+    lv_obj_add_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
   }
+  this->layout_temp_();
   lv_label_set_text(this->action_label_, vm.hvac_action().empty() ? "--" : vm.hvac_action().c_str());
 
   this->render_focus_(vm);
@@ -321,6 +419,51 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
   return handle;
 }
 
+lv_obj_t *DialView::create_icon_(lv_obj_t *parent) {
+  // The target-row knob icon (per the reference screenshot): a thin outer
+  // ring with a thick dial arc inside, the arc's gap at the top.
+  lv_obj_t *icon = lv_obj_create(parent);
+  lv_obj_remove_style_all(icon);
+  lv_obj_set_size(icon, ICON_SIZE, ICON_SIZE);
+  lv_obj_clear_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
+
+  // The ring is the arc's MAIN part (a full circle); the indicator span is
+  // kept empty (with a non-empty span, LVGL's draw-dsc init quirk would draw
+  // a line for the transparent indicator).
+  lv_obj_t *ring = lv_arc_create(icon);
+  lv_obj_remove_style_all(ring);
+  lv_obj_set_size(ring, ICON_SIZE, ICON_SIZE);
+  lv_obj_center(ring);
+  lv_obj_clear_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
+  lv_arc_set_bg_angles(ring, 0, 360);
+  lv_arc_set_angles(ring, 0, 0);
+  lv_obj_set_style_arc_width(ring, ICON_RING_WIDTH, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(ring, TEXT_DIM_COLOR, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_KNOB);
+
+  // The thick dial arc is the INDICATOR part (in this LVGL build the arc
+  // styles are not inherited from MAIN): a 300-degree span from 300 to 240,
+  // i.e. the gap at the top.
+  lv_obj_t *dial = lv_arc_create(icon);
+  lv_obj_remove_style_all(dial);
+  lv_obj_set_size(dial, ICON_DIAL_SIZE, ICON_DIAL_SIZE);
+  lv_obj_center(dial);
+  lv_obj_clear_flag(dial, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(dial, LV_OBJ_FLAG_SCROLLABLE);
+  lv_arc_set_angles(dial, 300, 240);
+  lv_arc_set_bg_angles(dial, 0, 0);
+  lv_obj_set_style_arc_width(dial, ICON_DIAL_WIDTH, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(dial, TEXT_DIM_COLOR, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_opa(dial, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(dial, true, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(dial, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(dial, LV_OPA_TRANSP, LV_PART_KNOB);
+  return icon;
+}
+
 float DialView::angle_for_(float temp) const {
   if (this->vm_ == nullptr || this->vm_->max_temperature() <= this->vm_->min_temperature())
     return DIAL_START_ANGLE;
@@ -344,6 +487,57 @@ void DialView::place_handle_(lv_obj_t *handle, bool visible, float temp) const {
   const int32_t x = static_cast<int32_t>(lroundf(RING_RADIUS * cosf(rad)));
   const int32_t y = static_cast<int32_t>(lroundf(RING_RADIUS * sinf(rad)));
   lv_obj_align(handle, LV_ALIGN_CENTER, x, y);
+}
+
+DialView::GlyphInk DialView::ink_for_(const lv_font_t *font, uint32_t letter) const {
+  GlyphInk ink;
+  lv_font_glyph_dsc_t dsc;
+  if (font == nullptr || !lv_font_get_glyph_dsc(font, &dsc, letter, letter))
+    return ink;
+  const int32_t line_center = font->line_height / 2;
+  // base_line - ofs_y is the ink box's TOP in line-box coordinates, so the
+  // ink center is half a box height below it.
+  const int32_t ink_center = font->base_line - dsc.ofs_y + dsc.box_h / 2;
+  ink.height = dsc.box_h;
+  ink.offset = line_center - ink_center;
+  return ink;
+}
+
+void DialView::layout_temp_() {
+  // Center the temperature group on the dial: [digits][unit/decimal column].
+  // The column's unit and decimal share the digits' ink span (unit top at the
+  // digits' ink top, decimal bottom at the digits' ink bottom).
+  const int32_t w_int = lv_obj_get_width(this->temp_int_label_);
+  const int32_t w_unit = lv_obj_get_width(this->temp_unit_label_);
+  const int32_t w_dec = lv_obj_is_visible(this->temp_dec_label_) ? lv_obj_get_width(this->temp_dec_label_) : 0;
+  const int32_t w_col = w_dec > w_unit ? w_dec : w_unit;
+  const int32_t x0 = -(w_int + w_col) / 2;
+
+  const GlyphInk ink_int = this->ink_for_(this->font_large_ == nullptr ? nullptr : this->font_large_->get_lv_font(), '2');
+  if (ink_int.height == 0) {
+    // No font metrics (default font): fall back to line-box alignment.
+    const int32_t h_int = lv_obj_get_height(this->temp_int_label_);
+    const int32_t h_unit = lv_obj_get_height(this->temp_unit_label_);
+    const int32_t h_dec = lv_obj_get_height(this->temp_dec_label_);
+    lv_obj_align(this->temp_int_label_, LV_ALIGN_CENTER, x0 + w_int / 2, 0);
+    lv_obj_align(this->temp_unit_label_, LV_ALIGN_CENTER, x0 + w_int + w_unit / 2, -h_int / 2 + h_unit / 2);
+    lv_obj_align(this->temp_dec_label_, LV_ALIGN_CENTER, x0 + w_int + w_dec / 2, h_int / 2 - h_dec / 2);
+    return;
+  }
+  const GlyphInk ink_unit =
+      this->ink_for_(this->font_unit_ == nullptr ? nullptr : this->font_unit_->get_lv_font(), 'C');
+  const GlyphInk ink_dec =
+      this->ink_for_(this->font_decimal_ == nullptr ? nullptr : this->font_decimal_->get_lv_font(), '7');
+
+  // Digits: ink centered on the dial center; they span [x0, x0 + w_int] so
+  // the column starts right where the digits end.
+  lv_obj_align(this->temp_int_label_, LV_ALIGN_CENTER, x0 + w_int / 2, ink_int.offset);
+  // Unit: ink top at the digits' ink top.
+  const int32_t unit_y = -ink_int.height / 2 + ink_unit.height / 2;
+  lv_obj_align(this->temp_unit_label_, LV_ALIGN_CENTER, x0 + w_int + w_unit / 2, unit_y + ink_unit.offset);
+  // Decimal: ink bottom at the digits' ink bottom.
+  const int32_t dec_y = ink_int.height / 2 - ink_dec.height / 2;
+  lv_obj_align(this->temp_dec_label_, LV_ALIGN_CENTER, x0 + w_int + w_dec / 2, dec_y + ink_dec.offset);
 }
 
 void DialView::format_(float value, char *buf, size_t size) {

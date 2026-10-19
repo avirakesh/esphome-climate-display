@@ -84,10 +84,16 @@ back to the same subscriptions.
   - Fallback if the widget registry proves awkward: plain component that builds LVGL objects in C++ and
     attaches them to the active screen via `LvglComponent::get_screen_active()`.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
-  (one handle in normal modes, low and high handles in `heat_cool`), the current temperature in the center,
-  the target (or the low–high range) below it, the HVAC mode (and the fan mode, when the entity exposes fan
-  modes) in tonal chips in the dial's bottom gap (a flex row keeps them centered as a pair), the HVAC action
-  underneath, and a red "HA offline" pill when the API is disconnected. The dial's temperature range follows
+  (one handle in normal modes, low and high handles in `heat_cool`) on a fixed dark background
+  (`#161616`, the track a darker `#0F0F0F`). The center stack (per the reference screenshot in
+  `config/`): the HVAC action above the current temperature (large digits, with the smaller decimal
+  digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
+  and the target (or the low–high range, "22.0 · 26.0") below it in a row with a knob icon; the HVAC
+  mode (and the fan mode, when the entity exposes fan modes) sit in tonal chips in the dial's bottom
+  gap (a flex row keeps them centered as a pair); a red "HA offline" pill shows when the API is
+  disconnected. The center-stack text uses four optional fonts (`font`, `font_decimal`, `font_unit`,
+  `font_text`; the test config defines Montserrat 80/52/30/20 scaled from the screenshot). The dial's
+  temperature range follows
   the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
   `min_temperature` / `max_temperature`. Preset mode is out of scope (follow-up, mainly useful on bigger
   panels).
