@@ -27,6 +27,10 @@
 #include "dial_view.h"
 #include "view_model.h"
 
+#ifdef CLIMATE_DISPLAY_SCREENSHOT
+#include "screenshot.h"
+#endif
+
 namespace esphome::climate_display {
 
 /// LVGL widget that renders the state of a Home Assistant climate entity in
@@ -100,6 +104,15 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// Must be called after set_obj(); starts the simulation immediately.
   void set_mock();
 
+#ifdef CLIMATE_DISPLAY_SCREENSHOT
+  /// Development only: after ``delay_seconds``, snapshot the active screen
+  /// into a kept-alive buffer and log its address/size (the host reads it
+  /// over JTAG, see tools/screenshot.py).
+  void set_screenshot_after(uint32_t delay_seconds) {
+    this->screenshot_.setup(delay_seconds);
+  }
+#endif
+
   void set_obj(lv_obj_t *obj) override;
 
  protected:
@@ -160,6 +173,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   lv_timer_t *housekeeping_timer_{nullptr};
   lv_timer_t *mock_timer_{nullptr};
   uint32_t last_connection_poll_{0};
+
+#ifdef CLIMATE_DISPLAY_SCREENSHOT
+  Screenshot screenshot_{};
+#endif
 };
 
 }  // namespace esphome::climate_display

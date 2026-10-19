@@ -48,7 +48,7 @@ from esphome import codegen as cg
 import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
 from esphome.components.font import Font
-from esphome.components.lvgl.defines import CONF_MAIN
+from esphome.components.lvgl.defines import CONF_MAIN, add_lv_use
 from esphome.components.lvgl.lvcode import lv_add, lv_obj
 from esphome.components.lvgl.types import LvCompound, LvType
 from esphome.components.lvgl.widgets import Widget, WidgetType
@@ -80,6 +80,7 @@ CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
 CONF_MOCK = "mock"
 CONF_PRESS_BUTTON = "press_button"
+CONF_SCREENSHOT_AFTER = "screenshot_after"
 CONF_STEP = "step"
 
 # The standard HVAC modes of a Home Assistant climate entity.
@@ -146,6 +147,12 @@ SCHEMA = {
     # widget seeds a fake climate state and applies its own control actions
     # to it, so the full UI can be exercised without an HA server.
     cv.Optional(CONF_MOCK): cv.boolean,
+    # Development only: ``screenshot_after: <seconds>`` arms a one-shot
+    # capture that many seconds after boot. The device snapshots the active
+    # screen into a buffer it keeps alive and logs its address/size; the host
+    # reads that memory over JTAG and writes a PNG (tools/screenshot.py).
+    # The supporting C++ module is compiled out entirely when this is unset.
+    cv.Optional(CONF_SCREENSHOT_AFTER): cv.positive_int,
 }
 
 
@@ -219,6 +226,14 @@ class ClimateDisplayWidget(WidgetType):
         # set_obj) and the other configuration setters to have run.
         if config.get(CONF_MOCK):
             lv_add(var.set_mock())
+        if (delay := config.get(CONF_SCREENSHOT_AFTER)) is not None:
+            # Enable LVGL's snapshot module in the generated lv_conf.h (off by
+            # default), mark the dev-only C++ module for compilation, and arm
+            # the one-shot capture. No lodepng: the PNG is encoded on the host
+            # after it reads the raw buffer over JTAG (tools/screenshot.py).
+            add_lv_use("snapshot")
+            cg.add_define("CLIMATE_DISPLAY_SCREENSHOT")
+            lv_add(var.set_screenshot_after(delay))
 
 
 ClimateDisplayWidget()

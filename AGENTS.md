@@ -139,13 +139,15 @@ components/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction state + intents
-    └── dial_view.h/.cpp        # the LVGL view: dial arc, setpoint handles, labels
+    ├── dial_view.h/.cpp        # the LVGL view: dial arc, setpoint handles, labels
+    └── screenshot.h/.cpp       # dev-only: one-shot capture of the screen to a kept-alive buffer (compile-switched)
 ```
 
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
   `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, optional
-  `font`, and optional `mock` for a local HA simulation); the `required_component` hook requires the `api`
+  `font`, optional `mock` for a local HA simulation, and optional dev-only `screenshot_after` — see the
+  screenshot module below); the `required_component` hook requires the `api`
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
   `homeassistant_services` flags).
   Implementation shape (ESPHome 2026.9.1 — see section 4):
@@ -191,6 +193,16 @@ components/
   - The resulting HA state change comes back through the read subscriptions above, keeping the panel
     authoritative without optimistic UI or polling.
   - The "HA offline" pill is shown/hidden from the connection poll (`is_connected()`, 1 s).
+  - **Screenshot (dev-only, compile-switched):** the `screenshot_after: <seconds>` widget option compiles
+    `screenshot.h/.cpp` in (guarded by `CLIMATE_DISPLAY_SCREENSHOT`, which the codegen only emits when the
+    option is set — with it absent there is no flash cost). A one-shot LVGL timer fires that many seconds
+    after boot, calls `lv_snapshot_take(screen, LV_COLOR_FORMAT_RGB565)`, stores the `lv_draw_buf_t*` in a
+    member (never freed), and logs `screenshot ready: addr=… w=… h=… stride=… cf=rgb565 swap=… bytes=…`.
+    A host script (`tools/screenshot.py`) reads that line over the serial console, halts the CPU over JTAG
+    (OpenOCD), reads the buffer back, and decodes it to a PNG — no on-device PNG encoding, no serial pixel
+    transfer. The `swap` field mirrors `LV_COLOR_16_SWAP` (1 ⇒ low-byte-first). The host-side JTAG quirks
+    that made this fiddly are in section 4 and
+    [troubleshooting/openocd-telnet-memory-read.md](troubleshooting/openocd-telnet-memory-read.md).
 
 ### 3. Requirements on the user's config
 
@@ -339,6 +351,35 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
 - **`api::StringRef` does not exist** — the callback value type is `esphome::StringRef` (core).
 - **LVGL 9.5 `lv_timer_create` signature is `(cb, period, user_data)`** — the callback is the first
   argument (not the last, as in LVGL 8).
+- **Screenshot capture uses `lv_snapshot_take` + a one-shot `lv_timer`.** This LVGL 9.5 build has no
+  `LV_TIMER_ONCE` flag and no `lv_timer_set_flag`, so the one-shot idiom is
+  `lv_timer_set_repeat_count(timer, 1)` (fires once, then stops). `add_lv_use("snapshot")` is required to
+  compile `lv_snapshot_take` in (`LV_USE_SNAPSHOT 1` in the generated `lv_conf.h`).
+- **The snapshot buffer lives in PSRAM (`0x3C000000+`), not internal SRAM.** With PSRAM enabled, the
+  `lv_draw_buf_t` data for a 480×480 RGB565 snapshot is allocated in PSRAM; the logged `addr` is a `0x3C…`
+  value. Reading an internal-SRAM address (`0x3fc80000`) over JTAG returns nothing on this board.
+- **Reading the buffer off the device is over JTAG (OpenOCD telnet), not serial.** A serial pixel
+  transfer was tried first and abandoned (the device hung at startup with it compiled in; the console
+  produced 0 bytes). The working path halts the CPU and reads the kept-alive buffer over the
+  USB-Serial-JTAG. The host tooling quirks that cost real time:
+  - Use the **Espressif OpenOCD fork**, not brew's upstream 0.12.0 — the upstream build lacks the built-in
+    `esp_usb_jtag` (USB-Serial-JTAG) interface driver. Build: `cmake -B build -DCMAKE_BUILD_TYPE=Release
+    -Duse_internal_jimtcl=ON -DGCC_WERROR=OFF` then `cmake --build build -j` (the `GCC_WERROR=OFF` is
+    needed for an AppleClang VLA-folding warning in `src/target/xtensa/xtensa.c`; re-clone the `jimtcl`
+    submodule if a stale dir blocks `git submodule update`).
+  - Drive it over the **telnet console** (port 4444), not `-c "cmd"` chaining (which exits early after
+    `init` in this build).
+  - The telnet prompt is **`> `**, not `-> `; the console also emits telnet IAC negotiation bytes on
+    connect (harmless to skip) and **prints a `> ` after every line** of multi-line output — so a client
+    must drain until a **quiet period**, not match the first prompt.
+  - `dump_image` is **`dump_image <filename> <address> <size>`** (filename first), and it is **silent for
+    the whole read** — detect completion by polling the file size, not the console.
+  - **Do not call `init`** — it performs a hardware reset and would wipe the kept-alive buffer. The target
+    is already examined at OpenOCD startup, so `halt` → `dump_image` → `resume` is the whole sequence.
+  - The RGB565→RGB888 decode must honour `LV_COLOR_16_SWAP`: when it is 1 the pixel is stored
+    **low-byte-first** (`p = data[i] | (data[i+1] << 8)`); getting the swap backwards renders a magenta
+    background instead of the dark theme.
+  Full symptom/cause/fix: [troubleshooting/openocd-telnet-memory-read.md](troubleshooting/openocd-telnet-memory-read.md).
 
 ## Build environment
 
@@ -427,7 +468,11 @@ Builder now. CLI remains the interface for component development.
 │       ├── view_model.h
 │       ├── view_model.cpp
 │       ├── dial_view.h
-│       └── dial_view.cpp
+│       ├── dial_view.cpp
+│       ├── screenshot.h
+│       └── screenshot.cpp
+├── tools/
+│   └── screenshot.py        # dev-only host script: read the buffer over JTAG (OpenOCD) → PNG
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
 ├── config/                  # local test configs (gitignored)
 ├── .venv/                   # local Python build env (gitignored)
