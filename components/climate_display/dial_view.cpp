@@ -1,5 +1,6 @@
 #include "dial_view.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -317,7 +318,16 @@ void DialView::render(const ClimateViewModel &vm) {
     lv_obj_add_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
   }
   this->layout_temp_();
-  lv_label_set_text(this->action_label_, vm.hvac_action().empty() ? "--" : vm.hvac_action().c_str());
+  // The HVAC action, first letter capitalized (the reference shows "Idle");
+  // the view model keeps the raw value HA pushed.
+  std::string action = vm.hvac_action();
+  if (action.empty()) {
+    lv_label_set_text(this->action_label_, "--");
+  } else {
+    if (islower(static_cast<unsigned char>(action[0])))
+      action[0] = static_cast<char>(toupper(static_cast<unsigned char>(action[0])));
+    lv_label_set_text(this->action_label_, action.c_str());
+  }
 
   this->render_focus_(vm);
 }
