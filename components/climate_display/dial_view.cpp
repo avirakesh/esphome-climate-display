@@ -37,7 +37,7 @@ const lv_color_t COOL_COLOR = lv_color_make(0x09, 0x56, 0x77);
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
 const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
 const lv_color_t TEXT_COLOR = lv_color_make(0xE2, 0xE2, 0xE2);
-/// The dimmer text of the target row (range label + knob icon).
+/// The dimmer text of the target row (the range label).
 const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
 
 // Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
@@ -47,14 +47,6 @@ constexpr int32_t ACTION_Y_OFFSET = -87;
 constexpr int32_t TARGET_Y_OFFSET = 89;
 constexpr int32_t CHIP_HEIGHT = 36;
 constexpr int32_t CHIP_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
-
-// Target-row knob icon: a thin outer ring with a thick dial arc inside (the
-// gap at the top), per the reference screenshot.
-constexpr int32_t ICON_SIZE = 20;
-constexpr int32_t ICON_RING_WIDTH = 3;
-constexpr int32_t ICON_DIAL_SIZE = 14;  // inset so the thick arc meets the ring
-constexpr int32_t ICON_DIAL_WIDTH = 6;
-constexpr int32_t TARGET_ROW_PAD = 10;
 
 }  // namespace
 
@@ -115,6 +107,9 @@ void DialView::attach(lv_obj_t *parent) {
   this->temp_int_label_ = lv_label_create(parent);
   lv_label_set_text(this->temp_int_label_, "--");
   lv_obj_set_style_text_color(this->temp_int_label_, TEXT_COLOR, 0);
+  // The reference's digits sit looser than Montserrat's natural tracking;
+  // widen the inter-digit gap to match.
+  lv_obj_set_style_text_letter_space(this->temp_int_label_, 5, 0);
 
   this->temp_dec_label_ = lv_label_create(parent);
   lv_label_set_text(this->temp_dec_label_, "");
@@ -125,8 +120,8 @@ void DialView::attach(lv_obj_t *parent) {
   lv_label_set_text(this->temp_unit_label_, "°C");
   lv_obj_set_style_text_color(this->temp_unit_label_, TEXT_COLOR, 0);
 
-  // The target row: a knob icon + the "low · high" range label; a flex row
-  // keeps the pair centered as a unit.
+  // The target row: the "low · high" range label (a flex row keeps it
+  // centered).
   this->target_row_ = lv_obj_create(parent);
   // No box: the default object style has a (white) background.
   lv_obj_remove_style_all(this->target_row_);
@@ -134,11 +129,8 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_flex_flow(this->target_row_, LV_FLEX_FLOW_ROW);
-  lv_obj_set_style_pad_column(this->target_row_, TARGET_ROW_PAD, 0);
   lv_obj_set_flex_align(this->target_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, TARGET_Y_OFFSET);
-
-  this->create_icon_(this->target_row_);
 
   this->target_label_ = lv_label_create(this->target_row_);
   lv_label_set_text(this->target_label_, "--");
@@ -306,7 +298,8 @@ void DialView::render(const ClimateViewModel &vm) {
   }
 
   // The current temperature: the integer part in the large font, the decimal
-  // digit in the smaller font (hidden while no current temperature is known).
+  // (point + digit, per the reference) in the smaller font (hidden while no
+  // current temperature is known).
   if (vm.current_valid()) {
     this->format_(vm.current_temperature(), buf, sizeof(buf));
     char *dot = strchr(buf, '.');
@@ -314,7 +307,9 @@ void DialView::render(const ClimateViewModel &vm) {
       *dot = '\0';
     lv_label_set_text(this->temp_int_label_, buf);
     if (dot != nullptr) {
-      lv_label_set_text(this->temp_dec_label_, dot + 1);
+      char dec[TEXT_BUFFER_SIZE];
+      snprintf(dec, sizeof(dec), ".%s", dot + 1);
+      lv_label_set_text(this->temp_dec_label_, dec);
       lv_obj_clear_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
     }
   } else {
@@ -417,51 +412,6 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
   lv_obj_clear_flag(handle, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(handle, LV_OBJ_FLAG_HIDDEN);
   return handle;
-}
-
-lv_obj_t *DialView::create_icon_(lv_obj_t *parent) {
-  // The target-row knob icon (per the reference screenshot): a thin outer
-  // ring with a thick dial arc inside, the arc's gap at the top.
-  lv_obj_t *icon = lv_obj_create(parent);
-  lv_obj_remove_style_all(icon);
-  lv_obj_set_size(icon, ICON_SIZE, ICON_SIZE);
-  lv_obj_clear_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
-
-  // The ring is the arc's MAIN part (a full circle); the indicator span is
-  // kept empty (with a non-empty span, LVGL's draw-dsc init quirk would draw
-  // a line for the transparent indicator).
-  lv_obj_t *ring = lv_arc_create(icon);
-  lv_obj_remove_style_all(ring);
-  lv_obj_set_size(ring, ICON_SIZE, ICON_SIZE);
-  lv_obj_center(ring);
-  lv_obj_clear_flag(ring, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
-  lv_arc_set_bg_angles(ring, 0, 360);
-  lv_arc_set_angles(ring, 0, 0);
-  lv_obj_set_style_arc_width(ring, ICON_RING_WIDTH, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(ring, TEXT_DIM_COLOR, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_KNOB);
-
-  // The thick dial arc is the INDICATOR part (in this LVGL build the arc
-  // styles are not inherited from MAIN): a 300-degree span from 300 to 240,
-  // i.e. the gap at the top.
-  lv_obj_t *dial = lv_arc_create(icon);
-  lv_obj_remove_style_all(dial);
-  lv_obj_set_size(dial, ICON_DIAL_SIZE, ICON_DIAL_SIZE);
-  lv_obj_center(dial);
-  lv_obj_clear_flag(dial, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(dial, LV_OBJ_FLAG_SCROLLABLE);
-  lv_arc_set_angles(dial, 300, 240);
-  lv_arc_set_bg_angles(dial, 0, 0);
-  lv_obj_set_style_arc_width(dial, ICON_DIAL_WIDTH, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(dial, TEXT_DIM_COLOR, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_opa(dial, LV_OPA_COVER, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_rounded(dial, true, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(dial, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(dial, LV_OPA_TRANSP, LV_PART_KNOB);
-  return icon;
 }
 
 float DialView::angle_for_(float temp) const {

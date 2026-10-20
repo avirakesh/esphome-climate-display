@@ -38,8 +38,6 @@ class DialView {
   lv_obj_t *create_zone_arc_(const lv_color_t &color);
   /// Create a setpoint handle on the dial ring (white fill, colored ring).
   lv_obj_t *create_handle_(const lv_color_t &ring);
-  /// Create the target-row knob icon (a thin ring with a thick dial arc).
-  lv_obj_t *create_icon_(lv_obj_t *parent);
   /// Create a tonal chip (a button with a centered label) in ``parent``; the
   /// label is reported through ``label``. The label's text color is taken
   /// from ``color_parent``.
@@ -73,13 +71,13 @@ class DialView {
   /// Center stack (per the reference screenshot): the HVAC action above the
   /// current temperature (large digits, with the °C unit and the smaller
   /// decimal digit stacked in a right-hand column), and the target row
-  /// (knob icon + low·high range) below it.
+  /// (low·high range) below it.
   lv_obj_t *action_label_{nullptr};
   lv_obj_t *temp_int_label_{nullptr};
   /// Hidden while no current temperature is available.
   lv_obj_t *temp_dec_label_{nullptr};
   lv_obj_t *temp_unit_label_{nullptr};
-  /// Horizontal row holding the knob icon and the target label.
+  /// Horizontal row holding the target label.
   lv_obj_t *target_row_{nullptr};
   lv_obj_t *target_label_{nullptr};
   /// Horizontal row holding the mode and fan chips in the dial's bottom gap.
