@@ -94,6 +94,10 @@ std::string button_label_(const std::string &value) {
 
 void DialView::attach(lv_obj_t *parent) {
   this->parent_ = parent;
+  // The widget builds and paints its own look: drop the LVGL default-theme
+  // styles (light bg, 1 px border, padding) so no light border or gap shows
+  // along its edges.
+  lv_obj_remove_style_all(parent);
   lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
 
   // Fixed dark background (the reference look; the widget fills its page).

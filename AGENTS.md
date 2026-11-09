@@ -222,7 +222,11 @@ The consuming device needs:
 - (Optional) the two input components the widget can consume: a `rotary_encoder` sensor (CrowPanel:
   A=GPIO42, B=GPIO4) and a press `binary_sensor` (CrowPanel: PCF8574 P5, inverted, debounced) — together
   they provide the remote control; the display still renders state if neither is set
-- `lvgl:` component with at least one page (plus the panel's fonts)
+- `lvgl:` component with at least one page (plus the panel's fonts) — a page is
+  a bare `lv_obj` with LVGL's default **light-theme** chrome (light background,
+  border, padding), so a full-dial page must set its `bg_color` to the dial's
+  background and zero `border_width`/`pad_all`, or a light band frames the panel
+  edge ([troubleshooting/light-band-at-panel-edges.md](troubleshooting/light-band-at-panel-edges.md))
 - For the CrowPanel specifically: `psram: mode: octal`, the ESP-IDF sdkconfig options and the board
   boot-sequence `on_boot:` (LCD power → LCD reset pulse → backlight) from the
   [vendor's ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)
@@ -289,6 +293,11 @@ lvgl:
   buffer_size: 50%
   pages:
     - id: main_page
+      # De-chrome the page (bare lv_obj with the default light theme) so the
+      # dial is full-bleed — see the light-band gotcha in Troubleshooting.
+      bg_color: 0x161616
+      border_width: 0
+      pad_all: 0
       widgets:
         - climate_display:
             entity_id: climate.living_room_ac
