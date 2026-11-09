@@ -56,6 +56,8 @@ void ClimateDisplay::set_obj(lv_obj_t *obj) {
     this->dial_.apply_unit_font(this->font_unit_);
   if (this->font_text_ != nullptr)
     this->dial_.apply_text_font(this->font_text_);
+  if (this->font_chip_ != nullptr)
+    this->dial_.apply_chip_font(this->font_chip_);
   this->view_attached_ = true;
   this->housekeeping_timer_ = lv_timer_create(&ClimateDisplay::on_housekeeping_timer_, HOUSEKEEPING_PERIOD_MS, this);
   this->maybe_render_();
@@ -88,6 +90,12 @@ void ClimateDisplay::set_text_font(const font::Font *font) {
   this->font_text_ = font;
   if (this->view_attached_)
     this->dial_.apply_text_font(font);
+}
+
+void ClimateDisplay::set_chip_font(const font::Font *font) {
+  this->font_chip_ = font;
+  if (this->view_attached_)
+    this->dial_.apply_chip_font(font);
 }
 
 void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {

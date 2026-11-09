@@ -91,12 +91,13 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_fan_modes(std::vector<std::string> modes) { this->vm_.set_fan_modes(std::move(modes)); }
 
   /// Center-stack fonts (optional): the large temperature digits, the
-  /// smaller decimal digit, the °C unit, and the text (HVAC action + target
-  /// row).
+  /// smaller decimal digit, the °C unit, the text (HVAC action + target
+  /// row), and the mode/fan button labels.
   void set_font(const font::Font *font);
   void set_decimal_font(const font::Font *font);
   void set_unit_font(const font::Font *font);
   void set_text_font(const font::Font *font);
+  void set_chip_font(const font::Font *font);
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
   void set_press_button(binary_sensor::BinarySensor *button);
 
@@ -162,6 +163,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   const font::Font *font_decimal_{nullptr};
   const font::Font *font_unit_{nullptr};
   const font::Font *font_text_{nullptr};
+  const font::Font *font_chip_{nullptr};
   bool view_attached_{false};
   /// The view model version last rendered (initial value forces the first
   /// render).

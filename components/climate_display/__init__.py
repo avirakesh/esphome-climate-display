@@ -75,6 +75,7 @@ CONF_FONT = "font"
 CONF_FONT_DECIMAL = "font_decimal"
 CONF_FONT_UNIT = "font_unit"
 CONF_FONT_TEXT = "font_text"
+CONF_FONT_CHIP = "font_chip"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
@@ -139,10 +140,12 @@ SCHEMA = {
     #   font_decimal  -> the smaller decimal digit
     #   font_unit     -> the °C unit
     #   font_text     -> the HVAC action and the target row
+    #   font_chip     -> the mode/fan button labels
     cv.Optional(CONF_FONT): cv.use_id(Font),
     cv.Optional(CONF_FONT_DECIMAL): cv.use_id(Font),
     cv.Optional(CONF_FONT_UNIT): cv.use_id(Font),
     cv.Optional(CONF_FONT_TEXT): cv.use_id(Font),
+    cv.Optional(CONF_FONT_CHIP): cv.use_id(Font),
     # Simulate Home Assistant locally (development / panel testing): the
     # widget seeds a fake climate state and applies its own control actions
     # to it, so the full UI can be exercised without an HA server.
@@ -218,6 +221,8 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_unit_font(await cg.get_variable(font)))
         if (font := config.get(CONF_FONT_TEXT)) is not None:
             lv_add(var.set_text_font(await cg.get_variable(font)))
+        if (font := config.get(CONF_FONT_CHIP)) is not None:
+            lv_add(var.set_chip_font(await cg.get_variable(font)))
         if (encoder := config.get(CONF_ENCODER)) is not None:
             lv_add(var.set_encoder(await cg.get_variable(encoder)))
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:

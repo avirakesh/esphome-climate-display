@@ -88,11 +88,13 @@ back to the same subscriptions.
   (`#161616`, the track a darker `#0F0F0F`). The center stack (per the reference screenshot in
   `config/`): the HVAC action above the current temperature (large digits, with the smaller decimal
   digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
-  and the target (or the low–high range, "22.0 · 26.0") below it in a row with a knob icon; the HVAC
-  mode (and the fan mode, when the entity exposes fan modes) sit in tonal chips in the dial's bottom
-  gap (a flex row keeps them centered as a pair); a red "HA offline" pill shows when the API is
-  disconnected. The center-stack text uses four optional fonts (`font`, `font_decimal`, `font_unit`,
-  `font_text`; the test config defines Montserrat 80/52/30/20 scaled from the screenshot). The dial's
+  and the target (or the low–high range, "22.0 · 26.0") below it in a row; the HVAC mode and the fan
+  mode (when the entity exposes fan modes) sit in round, red-bordered buttons in the dial's bottom gap
+  — the mode at the reference's "−" position (left) and the fan at its "+" position (right), centered
+  as a pair (the mode button centers alone while the fan button is hidden); a red "HA offline" pill
+  shows when the API is disconnected. The center-stack text uses five optional fonts (`font`,
+  `font_decimal`, `font_unit`, `font_text`, `font_chip` for the mode/fan button labels; the test
+  config defines Montserrat 98/40/32/27/16 scaled from the screenshot). The dial's
   temperature range follows
   the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
   `min_temperature` / `max_temperature`. Preset mode is out of scope (follow-up, mainly useful on bigger
