@@ -92,7 +92,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
 
   /// Center-stack fonts (optional): the large temperature digits, the
   /// smaller decimal digit, the °C unit, the text (HVAC action + target
-  /// row), and the mode/fan button labels.
+  /// row), and the mode/fan card labels.
   void set_font(const font::Font *font);
   void set_decimal_font(const font::Font *font);
   void set_unit_font(const font::Font *font);

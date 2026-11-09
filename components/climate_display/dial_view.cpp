@@ -40,6 +40,11 @@ const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
 const lv_color_t TEXT_COLOR = lv_color_make(0xE2, 0xE2, 0xE2);
 /// The dimmer text of the target row (the range label).
 const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
+/// The mode/fan card surface: a lighter tone than the panel background.
+const lv_color_t CARD_BG_COLOR = lv_color_make(0x24, 0x24, 0x24);
+/// The card fill while its control is SELECTED (a clear step brighter than
+/// the resting surface — the selection feedback).
+const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
 
 // Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
 // the HVAC action above the current temperature, the target row below it
@@ -47,15 +52,19 @@ const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
 constexpr int32_t ACTION_Y_OFFSET = -87;
 constexpr int32_t TARGET_Y_OFFSET = 89;
 
-// Round mode/fan buttons (per the reference's bottom "−"/"+" buttons):
-// 80 px outer diameter, 2 px red border, transparent fill (the panel
-// background shows through).
-constexpr int32_t BUTTON_SIZE = 80;
-constexpr int32_t BUTTON_BORDER_WIDTH = 2;
-/// The mode button sits at −X (the reference's "−" position), the fan
-/// button at +X (the "+" position).
-constexpr int32_t BUTTON_X_OFFSET = 60;
-constexpr int32_t BUTTON_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
+// Mode/fan cards in the dial's bottom gap: rounded rectangles with a filled
+// surface (a lighter tone than the panel background), no border.
+constexpr int32_t CARD_WIDTH = 116;
+constexpr int32_t CARD_HEIGHT = 52;
+constexpr int32_t CARD_RADIUS = 14;
+/// The mode card sits at −X (the reference's "−" position), the fan card at
+/// +X (the "+" position). The offsets keep the card corners clear of the
+/// dial ring's end caps.
+constexpr int32_t CARD_X_OFFSET = 62;
+constexpr int32_t CARD_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
+/// Size pop (px added to width and height) for a setpoint handle while its
+/// control is SELECTED — the handle selection feedback.
+constexpr int32_t HANDLE_SELECTED_GROW = 8;
 
 /// First letter capitalized for display (the reference shows "Idle"); the
 /// view model keeps the raw value HA pushed.
@@ -65,16 +74,16 @@ std::string capitalize_(std::string text) {
   return text;
 }
 
-/// Button label text: every word capitalized (the reference shows "Idle"),
-/// and multi-word values (heat_cool, fan_only) split at the underscore into
-/// two lines so the label fits the round button.
-std::string button_label_(const std::string &value) {
+/// Card label text: every word capitalized (the reference shows "Idle"), and
+/// multi-word values (heat_cool, fan_only) split at the underscore into words
+/// separated by spaces ("Heat Cool").
+std::string card_label_(const std::string &value) {
   std::string text;
   auto add_word = [&text](std::string word) {
     if (word.empty())
       return;
     if (!text.empty())
-      text += '\n';
+      text += ' ';
     text += capitalize_(word);
   };
   std::string word;
@@ -180,16 +189,16 @@ void DialView::attach(lv_obj_t *parent) {
   lv_label_set_text(this->target_label_, "--");
   lv_obj_set_style_text_color(this->target_label_, TEXT_DIM_COLOR, 0);
 
-  // --- mode + fan buttons: round, red-bordered (per the reference's bottom
-  // "−"/"+" buttons) in the dial's bottom gap. The mode button sits at the
-  // "−" position (left), the fan button at the "+" position (right);
-  // render() re-centers the mode button while the fan button is hidden.
-  this->mode_button_ = this->create_circle_button_(parent, &this->mode_button_label_);
-  lv_obj_align(this->mode_button_, LV_ALIGN_CENTER, -BUTTON_X_OFFSET, BUTTON_Y_OFFSET);
-  this->fan_button_ = this->create_circle_button_(parent, &this->fan_button_label_);
-  lv_obj_align(this->fan_button_, LV_ALIGN_CENTER, BUTTON_X_OFFSET, BUTTON_Y_OFFSET);
+  // --- mode + fan cards: filled rounded rectangles in the dial's bottom gap.
+  // The mode card sits at the "−" position (left), the fan card at the "+"
+  // position (right); render() re-centers the mode card while the fan card
+  // is hidden.
+  this->mode_card_ = this->create_card_(parent, &this->mode_card_label_);
+  lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -CARD_X_OFFSET, CARD_Y_OFFSET);
+  this->fan_card_ = this->create_card_(parent, &this->fan_card_label_);
+  lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, CARD_X_OFFSET, CARD_Y_OFFSET);
   // Hidden until the entity exposes fan modes (render() toggles this).
-  lv_obj_add_flag(this->fan_button_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
 
   // --- offline pill ----------------------------------------------------------------
   this->offline_pill_ = lv_obj_create(parent);
@@ -252,10 +261,10 @@ void DialView::apply_text_font(const font::Font *font) {
 
 void DialView::apply_chip_font(const font::Font *font) {
   this->font_chip_ = font;
-  if (font != nullptr && this->mode_button_label_ != nullptr)
-    lv_obj_set_style_text_font(this->mode_button_label_, font->get_lv_font(), 0);
-  if (font != nullptr && this->fan_button_label_ != nullptr)
-    lv_obj_set_style_text_font(this->fan_button_label_, font->get_lv_font(), 0);
+  if (font != nullptr && this->mode_card_label_ != nullptr)
+    lv_obj_set_style_text_font(this->mode_card_label_, font->get_lv_font(), 0);
+  if (font != nullptr && this->fan_card_label_ != nullptr)
+    lv_obj_set_style_text_font(this->fan_card_label_, font->get_lv_font(), 0);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
@@ -335,16 +344,16 @@ void DialView::render(const ClimateViewModel &vm) {
     snprintf(buf, sizeof(buf), "--");
   }
   lv_label_set_text(this->target_label_, buf);
-  lv_label_set_text(this->mode_button_label_, button_label_(vm.displayed_mode()).c_str());
+  lv_label_set_text(this->mode_card_label_, card_label_(vm.displayed_mode()).c_str());
   if (vm.fan_mode_enabled()) {
-    lv_label_set_text(this->fan_button_label_, button_label_(vm.displayed_fan_mode()).c_str());
-    lv_obj_clear_flag(this->fan_button_, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(this->fan_card_label_, card_label_(vm.displayed_fan_mode()).c_str());
+    lv_obj_clear_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
     // Symmetric pair: mode at the "−" position, fan at the "+" position.
-    lv_obj_align(this->mode_button_, LV_ALIGN_CENTER, -BUTTON_X_OFFSET, BUTTON_Y_OFFSET);
+    lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -CARD_X_OFFSET, CARD_Y_OFFSET);
   } else {
-    lv_obj_add_flag(this->fan_button_, LV_OBJ_FLAG_HIDDEN);
-    // Center the mode button alone while the fan button is hidden.
-    lv_obj_align(this->mode_button_, LV_ALIGN_CENTER, 0, BUTTON_Y_OFFSET);
+    lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
+    // Center the mode card alone while the fan card is hidden.
+    lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, 0, CARD_Y_OFFSET);
   }
 
   // The current temperature: the integer part in the large font, the decimal
@@ -376,17 +385,27 @@ void DialView::render(const ClimateViewModel &vm) {
 
 void DialView::render_focus_(const ClimateViewModel &vm) const {
   lv_obj_t *objects[] = {
-      this->mode_button_, this->fan_button_, this->handle_target_, this->handle_low_, this->handle_high_};
-  for (lv_obj_t *obj : objects)
+      this->mode_card_, this->fan_card_, this->handle_target_, this->handle_low_, this->handle_high_};
+  for (lv_obj_t *obj : objects) {
     lv_obj_set_style_outline_width(obj, 0, 0);
+    lv_obj_set_style_transform_width(obj, 0, 0);
+    lv_obj_set_style_transform_height(obj, 0, 0);
+  }
+  // Cards rest at their resting surface/label tone; the selected card gets a
+  // brighter fill and label below.
+  lv_obj_set_style_bg_color(this->mode_card_, CARD_BG_COLOR, 0);
+  lv_obj_set_style_bg_color(this->fan_card_, CARD_BG_COLOR, 0);
+  lv_obj_set_style_text_color(this->mode_card_label_, TEXT_DIM_COLOR, 0);
+  lv_obj_set_style_text_color(this->fan_card_label_, TEXT_DIM_COLOR, 0);
+
   lv_obj_t *focus_obj = nullptr;
   if (vm.control_active(vm.focus())) {
     switch (vm.focus()) {
       case Control::MODE:
-        focus_obj = this->mode_button_;
+        focus_obj = this->mode_card_;
         break;
       case Control::FAN:
-        focus_obj = this->fan_button_;
+        focus_obj = this->fan_card_;
         break;
       case Control::TARGET:
         focus_obj = this->handle_target_;
@@ -402,9 +421,19 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
   if (focus_obj == nullptr)
     return;
   if (vm.ui_state() == UiState::SELECTED) {
+    // A clear, distinct look versus the HIGHLIGHT outline: a white outline
+    // plus a brighter card fill (cards) or a size pop (handles).
     lv_obj_set_style_outline_width(focus_obj, 3, 0);
     lv_obj_set_style_outline_opa(focus_obj, LV_OPA_COVER, 0);
     lv_obj_set_style_outline_pad(focus_obj, 3, 0);
+    if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
+      lv_obj_set_style_bg_color(focus_obj, CARD_BG_ACTIVE_COLOR, 0);
+      lv_obj_t *label = focus_obj == this->mode_card_ ? this->mode_card_label_ : this->fan_card_label_;
+      lv_obj_set_style_text_color(label, TEXT_COLOR, 0);
+    } else {
+      lv_obj_set_style_transform_width(focus_obj, HANDLE_SELECTED_GROW, 0);
+      lv_obj_set_style_transform_height(focus_obj, HANDLE_SELECTED_GROW, 0);
+    }
   } else if (vm.ui_state() == UiState::HIGHLIGHT) {
     lv_obj_set_style_outline_width(focus_obj, 2, 0);
     lv_obj_set_style_outline_opa(focus_obj, 160, 0);
@@ -414,22 +443,24 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
 
 // --- geometry ------------------------------------------------------------------------
 
-lv_obj_t *DialView::create_circle_button_(lv_obj_t *parent, lv_obj_t **label) {
-  lv_obj_t *button = lv_button_create(parent);
-  lv_obj_set_size(button, BUTTON_SIZE, BUTTON_SIZE);
-  lv_obj_set_style_radius(button, BUTTON_SIZE / 2, 0);
-  // Transparent fill (the panel background shows through, per the reference)
-  // with a 2 px red border like the "−"/"+" buttons.
-  lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(button, BUTTON_BORDER_WIDTH, 0);
-  lv_obj_set_style_border_color(button, RING_HEAT_COLOR, 0);
-  *label = lv_label_create(button);
+lv_obj_t *DialView::create_card_(lv_obj_t *parent, lv_obj_t **label) {
+  lv_obj_t *card = lv_button_create(parent);
+  lv_obj_set_size(card, CARD_WIDTH, CARD_HEIGHT);
+  lv_obj_set_style_radius(card, CARD_RADIUS, 0);
+  // Filled card surface (a lighter tone than the panel background), no border,
+  // and no theme shadow (the default gray shadow reads as a smudge on dark).
+  lv_obj_set_style_bg_color(card, CARD_BG_COLOR, 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(card, 0, 0);
+  lv_obj_set_style_shadow_width(card, 0, 0);
+  lv_obj_set_style_outline_color(card, lv_color_white(), 0);
+  *label = lv_label_create(card);
   lv_obj_center(*label);
-  // Two-line labels (heat_cool) center each line within the label.
+  // Labels are centered in the card.
   lv_obj_set_style_text_align(*label, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(*label, "--");
   lv_obj_set_style_text_color(*label, TEXT_DIM_COLOR, 0);
-  return button;
+  return card;
 }
 
 lv_obj_t *DialView::create_zone_arc_(const lv_color_t &color) {

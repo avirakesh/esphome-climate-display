@@ -10,8 +10,8 @@
 namespace esphome::climate_display {
 
 /// The LVGL view of the thermostat: owns all LVGL objects (the dial arc, the
-/// setpoint handles, the labels, the mode/fan buttons and the offline pill)
-/// and the dial geometry. It renders the view model state.
+/// setpoint handles, the labels, the mode/fan cards and the offline pill) and
+/// the dial geometry. It renders the view model state.
 class DialView {
  public:
   /// Build all LVGL objects inside ``parent``.
@@ -39,10 +39,9 @@ class DialView {
   lv_obj_t *create_zone_arc_(const lv_color_t &color);
   /// Create a setpoint handle on the dial ring (white fill, colored ring).
   lv_obj_t *create_handle_(const lv_color_t &ring);
-  /// Create a round button (transparent fill, red border — per the
-  /// reference's bottom "−"/"+" buttons) with a centered label in
-  /// ``parent``; the label is reported through ``label``.
-  lv_obj_t *create_circle_button_(lv_obj_t *parent, lv_obj_t **label);
+  /// Create a mode/fan card (a filled rounded rectangle, no border) with a
+  /// centered label in ``parent``; the label is reported through ``label``.
+  lv_obj_t *create_card_(lv_obj_t *parent, lv_obj_t **label);
   /// Map a temperature to a dial angle in degrees (135..405; 0 deg is right,
   /// angles increase clockwise, so 135 is bottom-left and 405 bottom-right).
   float angle_for_(float temp) const;
@@ -81,13 +80,13 @@ class DialView {
   /// Horizontal row holding the target label.
   lv_obj_t *target_row_{nullptr};
   lv_obj_t *target_label_{nullptr};
-  /// Round mode/fan buttons in the dial's bottom gap (the reference's bottom
-  /// "−"/"+" button positions).
-  lv_obj_t *mode_button_{nullptr};
-  lv_obj_t *mode_button_label_{nullptr};
+  /// Mode/fan cards in the dial's bottom gap (at the reference's bottom
+  /// "−"/"+" positions).
+  lv_obj_t *mode_card_{nullptr};
+  lv_obj_t *mode_card_label_{nullptr};
   /// Hidden while the entity exposes no fan modes.
-  lv_obj_t *fan_button_{nullptr};
-  lv_obj_t *fan_button_label_{nullptr};
+  lv_obj_t *fan_card_{nullptr};
+  lv_obj_t *fan_card_label_{nullptr};
   lv_obj_t *offline_pill_{nullptr};
 
   /// Center-stack fonts (optional; the LVGL default font applies when null).
@@ -95,7 +94,7 @@ class DialView {
   const font::Font *font_decimal_{nullptr};
   const font::Font *font_unit_{nullptr};
   const font::Font *font_text_{nullptr};
-  /// Mode/fan button label font (optional).
+  /// Mode/fan card label font (optional).
   const font::Font *font_chip_{nullptr};
 
   /// The view model the geometry helpers read the dial range from; set on

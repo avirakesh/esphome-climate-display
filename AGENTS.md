@@ -89,11 +89,12 @@ back to the same subscriptions.
   `config/`): the HVAC action above the current temperature (large digits, with the smaller decimal
   digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
   and the target (or the low–high range, "22.0 · 26.0") below it in a row; the HVAC mode and the fan
-  mode (when the entity exposes fan modes) sit in round, red-bordered buttons in the dial's bottom gap
-  — the mode at the reference's "−" position (left) and the fan at its "+" position (right), centered
-  as a pair (the mode button centers alone while the fan button is hidden); a red "HA offline" pill
-  shows when the API is disconnected. The center-stack text uses five optional fonts (`font`,
-  `font_decimal`, `font_unit`, `font_text`, `font_chip` for the mode/fan button labels; the test
+  mode (when the entity exposes fan modes) sit in filled rounded-rectangle cards in the dial's
+  bottom gap — the mode at the reference's "−" position (left) and the fan at its "+" position
+  (right), centered as a pair (the mode card centers alone while the fan card is hidden); a red
+  "HA offline" pill shows when the API is disconnected. The center-stack text uses five optional
+  fonts (`font`,
+  `font_decimal`, `font_unit`, `font_text`, `font_chip` for the mode/fan card labels; the test
   config defines Montserrat 98/40/32/27/16 scaled from the screenshot). The dial's
   temperature range follows
   the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
@@ -106,7 +107,8 @@ back to the same subscriptions.
   - `IDLE` — nothing is highlighted. Rotation starts highlighting the first control.
   - `HIGHLIGHT` — one control is highlighted (outlined). Rotation cycles the highlight to the next control;
     press selects the highlighted control.
-  - `SELECTED` — one control is selected (solid outline). Rotation nudges its value: encoder ticks are
+  - `SELECTED` — one control is selected (solid white outline; the mode/fan cards brighten their fill
+    and the setpoint handles grow slightly, so the active control is obvious). Rotation nudges its value: encoder ticks are
     accumulated and committed after a 500 ms pause so fast turns don't spam HA, and the uncommitted change is
     shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
     uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
@@ -177,8 +179,8 @@ components/
     machine, computes what the view should show (including live previews of uncommitted adjustments), and
     emits `Intent`s for the write path.
   - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, setpoint handles, labels,
-    the mode/fan chip row (a flex row in the dial's bottom gap) and the offline pill, and renders the
-    view-model state.
+    the mode/fan cards (filled rounded rectangles in the dial's bottom gap) and the offline pill,
+    and renders the view-model state.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the debounced encoder commit, the idle timeout and the connection poll (1 s), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).

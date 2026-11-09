@@ -140,7 +140,7 @@ SCHEMA = {
     #   font_decimal  -> the smaller decimal digit
     #   font_unit     -> the °C unit
     #   font_text     -> the HVAC action and the target row
-    #   font_chip     -> the mode/fan button labels
+    #   font_chip     -> the mode/fan card labels
     cv.Optional(CONF_FONT): cv.use_id(Font),
     cv.Optional(CONF_FONT_DECIMAL): cv.use_id(Font),
     cv.Optional(CONF_FONT_UNIT): cv.use_id(Font),
@@ -190,7 +190,7 @@ class ClimateDisplayWidget(WidgetType):
         # lv_conf.h:
         #   arc    -> lv_arc_create / lv_arc_set_angles (the temperature dial)
         #   label  -> lv_label_create / lv_label_set_text
-        #   button -> lv_button_create (the mode/fan chips)
+        #   button -> lv_button_create (the mode/fan cards)
         #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align (the chip
         #             row in the dial's bottom gap)
         #   font   -> USE_LVGL_FONT: enables font::Font::get_lv_font()
