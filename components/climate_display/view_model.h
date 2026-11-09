@@ -24,8 +24,7 @@ enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
 /// write path once debounced input settles.
 ///
 /// It has no LVGL or ESPHome dependencies and takes the current time as a
-/// parameter, so the whole interaction logic can be exercised (and unit
-/// tested) with a host compiler.
+/// parameter.
 class ClimateViewModel {
  public:
   struct Config {

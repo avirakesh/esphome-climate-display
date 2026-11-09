@@ -175,8 +175,7 @@ components/
   - **`ClimateViewModel`** (pure C++ — no LVGL or ESPHome dependencies, and it takes `now` as a parameter)
     holds the climate state (authoritative: only ever set from HA state pushes) and the interaction state
     machine, computes what the view should show (including live previews of uncommitted adjustments), and
-    emits `Intent`s for the write path. Because it is framework-free, the whole interaction logic can be
-    unit-tested with a host compiler.
+    emits `Intent`s for the write path.
   - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, setpoint handles, labels,
     the mode/fan chip row (a flex row in the dial's bottom gap) and the offline pill, and renders the
     view-model state.
