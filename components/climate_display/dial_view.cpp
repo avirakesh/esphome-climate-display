@@ -63,7 +63,9 @@ constexpr int32_t CARD_RADIUS = 14;
 constexpr int32_t CARD_X_OFFSET = 62;
 constexpr int32_t CARD_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
 /// Size pop (px added to width and height) for a setpoint handle while its
-/// control is SELECTED — the handle selection feedback.
+/// control is HIGHLIGHTED (+4) or SELECTED (+8) — a stepped pop so the two
+/// focus states are easy to tell apart.
+constexpr int32_t HANDLE_HIGHLIGHT_GROW = 4;
 constexpr int32_t HANDLE_SELECTED_GROW = 8;
 
 /// First letter capitalized for display (the reference shows "Idle"); the
@@ -437,9 +439,20 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
       lv_obj_set_style_transform_height(focus_obj, HANDLE_SELECTED_GROW, 0);
     }
   } else if (vm.ui_state() == UiState::HIGHLIGHT) {
-    lv_obj_set_style_outline_width(focus_obj, 2, 0);
-    lv_obj_set_style_outline_opa(focus_obj, 160, 0);
-    lv_obj_set_style_outline_pad(focus_obj, 2, 0);
+    if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
+      lv_obj_set_style_outline_width(focus_obj, 2, 0);
+      lv_obj_set_style_outline_opa(focus_obj, 160, 0);
+      lv_obj_set_style_outline_pad(focus_obj, 2, 0);
+    } else {
+      // Handles read as small marks on the dark ring: a 2 px 63% outline is
+      // nearly invisible there, so highlight them with a full-opacity ring
+      // plus a first step of the size pop.
+      lv_obj_set_style_outline_width(focus_obj, 3, 0);
+      lv_obj_set_style_outline_opa(focus_obj, LV_OPA_COVER, 0);
+      lv_obj_set_style_outline_pad(focus_obj, 2, 0);
+      lv_obj_set_style_transform_width(focus_obj, HANDLE_HIGHLIGHT_GROW, 0);
+      lv_obj_set_style_transform_height(focus_obj, HANDLE_HIGHLIGHT_GROW, 0);
+    }
   }
 }
 
