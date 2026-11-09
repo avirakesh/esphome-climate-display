@@ -307,11 +307,13 @@ void DialView::render(const ClimateViewModel &vm) {
     this->place_handle_(this->handle_target_, valid, target);
     lv_obj_add_flag(this->handle_low_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(this->handle_high_, LV_OBJ_FLAG_HIDDEN);
-    // The target handle's ring follows the zone the target belongs to.
+    // The target handle's ring follows the zone the target belongs to (the
+    // outline color too, so highlight/selection match the handle's zone).
     const lv_color_t ring = vm.mode() == "heat" ? RING_HEAT_COLOR
                              : vm.mode() == "cool" ? RING_COOL_COLOR
                              : lv_color_white();
     lv_obj_set_style_border_color(this->handle_target_, ring, 0);
+    lv_obj_set_style_outline_color(this->handle_target_, ring, 0);
     if (valid) {
       if (vm.mode() == "heat")
         heat_end = this->angle_for_(target);
