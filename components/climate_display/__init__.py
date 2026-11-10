@@ -14,7 +14,7 @@ the same subscriptions, so the panel only ever shows what HA has actually set
 (no optimistic UI, no polling).
 
 Interaction model: the display starts idle (nothing highlighted). Rotating
-the encoder highlights controls in sequence (the mode chip, then the target
+the encoder highlights controls in sequence (the mode card, then the target
 or the low/high handles in heat_cool); pressing selects the highlighted
 control. Once selected, rotating nudges its value and pressing returns to
 highlight mode. After 30 s without input the display returns to idle.
@@ -191,8 +191,8 @@ class ClimateDisplayWidget(WidgetType):
         #   arc    -> lv_arc_create / lv_arc_set_angles (the temperature dial)
         #   label  -> lv_label_create / lv_label_set_text
         #   button -> lv_button_create (the mode/fan cards)
-        #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align (the chip
-        #             row in the dial's bottom gap)
+        #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align (the target
+        #             row under the temperature)
         #   font   -> USE_LVGL_FONT: enables font::Font::get_lv_font()
         return ("arc", "label", "button", "flex", "font")
 

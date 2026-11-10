@@ -114,8 +114,8 @@ back to the same subscriptions.
     accumulated and committed after a 500 ms pause so fast turns don't spam HA, and the uncommitted change is
     shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
     uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
-  - The selectable controls depend on the HVAC mode: the mode chip plus the single target handle, or the mode
-    chip plus the low/high handles in `heat_cool` — plus the fan chip when the entity exposes fan modes.
+  - The selectable controls depend on the HVAC mode: the mode card plus the single target handle, or the mode
+    card plus the low/high handles in `heat_cool` — plus the fan card when the entity exposes fan modes.
     After 30 s without any input the display returns to `IDLE`.
 
   The C++ widget consumes the `rotary_encoder` sensor and the press `binary_sensor` directly (the pattern
@@ -338,7 +338,7 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   `add_lv_use` from a widget's own `to_code` is still in time).
   - `LV_USE_FLEX` / `LV_USE_GRID` are in LVGL's standard define list but are emitted as `0` in the
     generated `lv_conf.h` unless a widget registers them (the widget registers "flex" in `get_uses()`
-    for the chip row) — the flex API is not available by default.
+    for the target row) — the flex API is not available by default.
 - **Radial gradients need `LV_USE_DRAW_SW_COMPLEX_GRADIENTS`** (the widget's `to_code` calls
   `lvgl.defines.add_define` for it; `LV_USE_GRADIENT` alone only draws linear gradients — radial
   silently render as horizontal). And `lv_grad_radial_init(dsc, cx, cy, to_x, to_y, extend)` takes a

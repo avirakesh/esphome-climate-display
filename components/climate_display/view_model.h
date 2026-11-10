@@ -129,9 +129,9 @@ class ClimateViewModel {
   /// The value a setpoint control currently shows, including any pending
   /// (uncommitted) encoder ticks.
   float displayed_setpoint(Control control) const;
-  /// The mode the chip currently shows, including any pending encoder ticks.
+  /// The mode the card currently shows, including any pending encoder ticks.
   std::string displayed_mode() const;
-  /// The fan mode the chip currently shows, including any pending encoder
+  /// The fan mode the card currently shows, including any pending encoder
   /// ticks.
   std::string displayed_fan_mode() const;
 

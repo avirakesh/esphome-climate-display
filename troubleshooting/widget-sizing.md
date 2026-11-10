@@ -12,13 +12,13 @@ The component **never sets a size on the widget object itself** —
 `ClimateDisplay::set_obj()` just attaches the `DialView`, and the dial
 geometry is hard-coded in `dial_view.cpp`:
 
-- the dial arc is a fixed **400×400** (`DIAL_SIZE`) centered on the widget
-- every label/chip is positioned relative to the **widget's center**
+- the dial arc is a fixed **420×420** (`DIAL_SIZE`) centered on the widget
+- every label/card is positioned relative to the **widget's center**
 
 So the layout only looks right when the widget occupies the whole display
 (480×480 on the CrowPanel). If the widget's `width`/`height` are omitted in
 the YAML, LVGL falls back to its **default object size (100×50)**: the
-400×400 dial overflows the 100×50 box and gets clipped at the widget bounds,
+420×420 dial overflows the 100×50 box and gets clipped at the widget bounds,
 and all the center-aligned labels pile up in the middle of the page — exactly
 the "off-center + clipped" symptom.
 

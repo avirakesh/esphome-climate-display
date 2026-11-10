@@ -46,6 +46,9 @@ const lv_color_t TEXT_COLOR = lv_color_make(0xE2, 0xE2, 0xE2);
 const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
 /// The mode/fan card surface: a lighter tone than the panel background.
 const lv_color_t CARD_BG_COLOR = lv_color_make(0x24, 0x24, 0x24);
+/// The card fill while its control is SELECTED (a clear step brighter than
+/// the resting surface — the selection feedback).
+const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
 /// The current-temperature pip: neutral white, opaque at the pip's center
 /// and fading to fully transparent at the ring edge (radial gradient stops,
 /// position on the 0..255 scale LVGL uses).
@@ -55,9 +58,6 @@ const uint8_t PIP_STOP_FRACS[] = {0, 255};
 /// Radius (px) of the fully-opaque core; the falloff runs from here to the
 /// pip's edge.
 constexpr int32_t PIP_CORE_RADIUS = 3;
-/// The card fill while its control is SELECTED (a clear step brighter than
-/// the resting surface — the selection feedback).
-const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
 
 // Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
 // the HVAC action above the current temperature, the target row below it
