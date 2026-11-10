@@ -10,8 +10,9 @@
 namespace esphome::climate_display {
 
 /// The LVGL view of the thermostat: owns all LVGL objects (the dial arc, the
-/// setpoint handles, the labels, the mode/fan cards and the offline pill) and
-/// the dial geometry. It renders the view model state.
+/// current-temperature pip, the setpoint handles, the labels, the mode/fan
+/// cards and the offline pill) and the dial geometry. It renders the view
+/// model state.
 class DialView {
  public:
   /// Build all LVGL objects inside ``parent``.
@@ -39,14 +40,18 @@ class DialView {
   lv_obj_t *create_zone_arc_(const lv_color_t &color);
   /// Create a setpoint handle on the dial ring (white fill, colored ring).
   lv_obj_t *create_handle_(const lv_color_t &ring);
+  /// Create the current-temperature pip (a small translucent dot) in
+  /// ``parent``.
+  lv_obj_t *create_pip_(lv_obj_t *parent);
   /// Create a mode/fan card (a filled rounded rectangle, no border) with a
   /// centered label in ``parent``; the label is reported through ``label``.
   lv_obj_t *create_card_(lv_obj_t *parent, lv_obj_t **label);
   /// Map a temperature to a dial angle in degrees (135..405; 0 deg is right,
   /// angles increase clockwise, so 135 is bottom-left and 405 bottom-right).
   float angle_for_(float temp) const;
-  /// Position a setpoint handle at the angle of ``temp`` (or hide it).
-  void place_handle_(lv_obj_t *handle, bool visible, float temp) const;
+  /// Position a ring dot (a setpoint handle or the current-temperature pip)
+  /// at the angle of ``temp`` (or hide it).
+  void place_ring_dot_(lv_obj_t *dot, bool visible, float temp) const;
   /// The ink metrics of ``letter`` in ``font`` (all zeros when the font or
   /// the glyph is unavailable).
   GlyphInk ink_for_(const lv_font_t *font, uint32_t letter) const;
@@ -65,6 +70,9 @@ class DialView {
   lv_obj_t *heat_arc_{nullptr};
   /// Cool-zone arc: from the high setpoint to the dial end (blue).
   lv_obj_t *cool_arc_{nullptr};
+  /// Current-temperature pip on the ring (translucent, above the zone arcs,
+  /// below the setpoint handles). Hidden until a current temperature exists.
+  lv_obj_t *pip_current_{nullptr};
   lv_obj_t *handle_target_{nullptr};
   lv_obj_t *handle_low_{nullptr};
   lv_obj_t *handle_high_{nullptr};

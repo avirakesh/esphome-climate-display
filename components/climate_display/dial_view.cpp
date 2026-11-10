@@ -23,6 +23,10 @@ constexpr int32_t RING_WIDTH = 22;
 constexpr int32_t RING_RADIUS = (DIAL_SIZE - RING_WIDTH) / 2;
 constexpr int32_t HANDLE_SIZE = 34;
 constexpr int32_t HANDLE_RING_WIDTH = 5;
+/// The current-temperature pip: a soft-edged dot on the ring (radial
+/// gradient: opaque core, transparent edge), slightly smaller than the
+/// track width (drawn above the zone arcs, below the setpoint handles).
+constexpr int32_t PIP_SIZE = RING_WIDTH - 4;
 constexpr float DIAL_START_ANGLE = 135.0f;
 constexpr float DIAL_SWEEP = 270.0f;
 constexpr float PI = 3.14159265f;
@@ -42,6 +46,15 @@ const lv_color_t TEXT_COLOR = lv_color_make(0xE2, 0xE2, 0xE2);
 const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
 /// The mode/fan card surface: a lighter tone than the panel background.
 const lv_color_t CARD_BG_COLOR = lv_color_make(0x24, 0x24, 0x24);
+/// The current-temperature pip: neutral white, opaque at the pip's center
+/// and fading to fully transparent at the ring edge (radial gradient stops,
+/// position on the 0..255 scale LVGL uses).
+const lv_color_t PIP_STOP_COLORS[] = {lv_color_white(), lv_color_white()};
+const lv_opa_t PIP_STOP_OPAS[] = {LV_OPA_COVER, LV_OPA_TRANSP};
+const uint8_t PIP_STOP_FRACS[] = {0, 255};
+/// Radius (px) of the fully-opaque core; the falloff runs from here to the
+/// pip's edge.
+constexpr int32_t PIP_CORE_RADIUS = 3;
 /// The card fill while its control is SELECTED (a clear step brighter than
 /// the resting surface — the selection feedback).
 const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
@@ -139,6 +152,10 @@ void DialView::attach(lv_obj_t *parent) {
 
   this->heat_arc_ = this->create_zone_arc_(HEAT_COLOR);
   this->cool_arc_ = this->create_zone_arc_(COOL_COLOR);
+
+  // --- current-temperature pip (created after the zone arcs so it draws on
+  // top of them, before the setpoint handles so they draw on top of it) -----
+  this->pip_current_ = this->create_pip_(parent);
 
   // --- setpoint handles (children of the widget, after the zone arcs so they
   // draw on top of the arcs; positioned on the ring) ------------------------------
@@ -285,6 +302,9 @@ void DialView::set_offline(bool offline) {
 void DialView::render(const ClimateViewModel &vm) {
   this->vm_ = &vm;
   const bool heat_cool = vm.heat_cool();
+  // The current-temperature pip sits on the ring wherever the current
+  // temperature falls (hidden until the entity pushes one).
+  this->place_ring_dot_(this->pip_current_, vm.current_valid(), vm.current_temperature());
   // The colored zone arcs follow the mode: in heat only the heat zone
   // (dial start .. setpoint), in cool only the cool zone (setpoint .. dial
   // end), in heat_cool both (the dark track between the setpoints is the
@@ -300,13 +320,13 @@ void DialView::render(const ClimateViewModel &vm) {
       heat_end = this->angle_for_(low);
     if (high_valid)
       cool_start = this->angle_for_(high);
-    this->place_handle_(this->handle_low_, low_valid, low);
-    this->place_handle_(this->handle_high_, high_valid, high);
+    this->place_ring_dot_(this->handle_low_, low_valid, low);
+    this->place_ring_dot_(this->handle_high_, high_valid, high);
     lv_obj_add_flag(this->handle_target_, LV_OBJ_FLAG_HIDDEN);
   } else {
     const bool valid = vm.temperature_valid();
     const float target = vm.displayed_setpoint(Control::TARGET);
-    this->place_handle_(this->handle_target_, valid, target);
+    this->place_ring_dot_(this->handle_target_, valid, target);
     lv_obj_add_flag(this->handle_low_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(this->handle_high_, LV_OBJ_FLAG_HIDDEN);
     // The target handle's ring follows the zone the target belongs to (the
@@ -515,6 +535,29 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
   return handle;
 }
 
+lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
+  lv_obj_t *pip = lv_obj_create(parent);
+  lv_obj_remove_style_all(pip);
+  lv_obj_set_size(pip, PIP_SIZE, PIP_SIZE);
+  lv_obj_set_style_radius(pip, LV_RADIUS_CIRCLE, 0);
+  // Soft-edged dot: a radial gradient from an opaque core to fully
+  // transparent at the pip's edge (percent coordinates: end circle centered
+  // in the object, its edge at 50% - i.e. the pip's edge; the area outside
+  // the end circle pads transparent, inside the core radius stays opaque).
+  // lv_grad_radial_init's end radius is the distance from the end center
+  // (center_x, center_y) to (to_x, to_y) - passing the center twice gives a
+  // zero radius and trips LVGL's assert (crash-loop on the render pass).
+  static lv_grad_dsc_t grad;
+  lv_grad_radial_init(&grad, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100), LV_GRAD_CENTER, LV_GRAD_EXTEND_PAD);
+  lv_grad_radial_set_focal(&grad, LV_GRAD_CENTER, LV_GRAD_CENTER, PIP_CORE_RADIUS);
+  lv_grad_init_stops(&grad, PIP_STOP_COLORS, PIP_STOP_OPAS, PIP_STOP_FRACS, 2);
+  lv_obj_set_style_bg_grad(pip, &grad, 0);
+  lv_obj_set_style_bg_opa(pip, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(pip, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(pip, LV_OBJ_FLAG_HIDDEN);
+  return pip;
+}
+
 float DialView::angle_for_(float temp) const {
   if (this->vm_ == nullptr || this->vm_->max_temperature() <= this->vm_->min_temperature())
     return DIAL_START_ANGLE;
@@ -526,18 +569,18 @@ float DialView::angle_for_(float temp) const {
   return DIAL_START_ANGLE + t * DIAL_SWEEP;
 }
 
-void DialView::place_handle_(lv_obj_t *handle, bool visible, float temp) const {
+void DialView::place_ring_dot_(lv_obj_t *dot, bool visible, float temp) const {
   if (!visible) {
-    lv_obj_add_flag(handle, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
     return;
   }
-  lv_obj_clear_flag(handle, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_clear_flag(dot, LV_OBJ_FLAG_HIDDEN);
   const float rad = this->angle_for_(temp) * PI / 180.0f;
   // Aligned to the widget center (the dial is centered in the widget);
   // LV_ALIGN_CENTER offsets the object's center, so no half-size correction.
   const int32_t x = static_cast<int32_t>(lroundf(RING_RADIUS * cosf(rad)));
   const int32_t y = static_cast<int32_t>(lroundf(RING_RADIUS * sinf(rad)));
-  lv_obj_align(handle, LV_ALIGN_CENTER, x, y);
+  lv_obj_align(dot, LV_ALIGN_CENTER, x, y);
 }
 
 DialView::GlyphInk DialView::ink_for_(const lv_font_t *font, uint32_t letter) const {

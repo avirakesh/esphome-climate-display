@@ -84,8 +84,10 @@ back to the same subscriptions.
   - Fallback if the widget registry proves awkward: plain component that builds LVGL objects in C++ and
     attaches them to the active screen via `LvglComponent::get_screen_active()`.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
-  (one handle in normal modes, low and high handles in `heat_cool`) on a fixed dark background
-  (`#161616`, the track a darker `#0F0F0F`). The center stack (per the reference screenshot in
+  (one handle in normal modes, low and high handles in `heat_cool`) and a soft-edged
+  current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above
+  the zone arcs, below the handles), on a fixed dark
+  background (`#161616`, the track a darker `#0F0F0F`). The center stack (per the reference screenshot in
   `config/`): the HVAC action above the current temperature (large digits, with the smaller decimal
   digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
   and the target (or the low–high range, "22.0 · 26.0") below it in a row; the HVAC mode and the fan
@@ -143,7 +145,7 @@ components/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction state + intents
-    ├── dial_view.h/.cpp        # the LVGL view: dial arc, setpoint handles, labels
+    ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
     └── screenshot.h/.cpp       # dev-only: one-shot capture of the screen to a kept-alive buffer (compile-switched)
 ```
 
@@ -178,7 +180,8 @@ components/
     holds the climate state (authoritative: only ever set from HA state pushes) and the interaction state
     machine, computes what the view should show (including live previews of uncommitted adjustments), and
     emits `Intent`s for the write path.
-  - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, setpoint handles, labels,
+  - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, the
+    current-temperature pip, setpoint handles, labels,
     the mode/fan cards (filled rounded rectangles in the dial's bottom gap) and the offline pill,
     and renders the view-model state.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
@@ -336,6 +339,12 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   - `LV_USE_FLEX` / `LV_USE_GRID` are in LVGL's standard define list but are emitted as `0` in the
     generated `lv_conf.h` unless a widget registers them (the widget registers "flex" in `get_uses()`
     for the chip row) — the flex API is not available by default.
+- **Radial gradients need `LV_USE_DRAW_SW_COMPLEX_GRADIENTS`** (the widget's `to_code` calls
+  `lvgl.defines.add_define` for it; `LV_USE_GRADIENT` alone only draws linear gradients — radial
+  silently render as horizontal). And `lv_grad_radial_init(dsc, cx, cy, to_x, to_y, extend)` takes a
+  **point on the end circle**, not a radius — the radius is `|(to_x,to_y) − (cx,cy)|`; passing the
+  center twice asserts `r_end != 0` and crash-loops the render pass.
+  [troubleshooting/radial-gradient-zero-end-radius.md](troubleshooting/radial-gradient-zero-end-radius.md).
 - **`USE_LVGL_FONT` is only defined via `add_lv_use("font")`** — nothing defines it automatically. It guards
   `font::Font::get_lv_font()` and the `lv_font_` member in `font.h`, so the widget registers the "font" use
   unconditionally and the C++ calls `get_lv_font()` directly.

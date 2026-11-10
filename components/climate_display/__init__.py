@@ -48,7 +48,7 @@ from esphome import codegen as cg
 import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
 from esphome.components.font import Font
-from esphome.components.lvgl.defines import CONF_MAIN, add_lv_use
+from esphome.components.lvgl.defines import CONF_MAIN, add_define, add_lv_use
 from esphome.components.lvgl.lvcode import lv_add, lv_obj
 from esphome.components.lvgl.types import LvCompound, LvType
 from esphome.components.lvgl.widgets import Widget, WidgetType
@@ -203,6 +203,11 @@ class ClimateDisplayWidget(WidgetType):
 
     async def to_code(self, w: Widget, config):
         var = w.var
+        # The pip's soft edge is a radial gradient; LVGL's software renderer
+        # only draws radial/linear/conical gradients with this define (the
+        # plain LV_USE_GRADIENT covers linear ones), off by default (ESPHome's
+        # own `gradients:` config adds the same define).
+        add_define("LV_USE_DRAW_SW_COMPLEX_GRADIENTS")
         # Prepend: the widget variable's pstorage declaration (which names
         # ClimateDisplay unqualified) is added before this to_code runs, so
         # the using-directive must precede it in the generated main.cpp.
