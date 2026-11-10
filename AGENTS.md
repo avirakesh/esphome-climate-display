@@ -267,7 +267,9 @@ The consuming device needs:
 > `resolution: 2` (the knob has two felt detents per electrical cycle). Full
 > symptom/cause/fix: [troubleshooting/encoder-wiring.md](troubleshooting/encoder-wiring.md).
 
-Example usage in the consumer's YAML — board plumbing per the vendor examples:
+Example usage in the consumer's YAML — board plumbing per the vendor examples
+(a complete validated config, fonts and icon-font sourcing included:
+[`example.yaml`](example.yaml)):
 
 ```yaml
 external_components:
@@ -495,6 +497,7 @@ Builder now. CLI remains the interface for component development.
 .
 ├── AGENTS.md
 ├── LICENSE
+├── example.yaml             # full reference consumer config (CrowPanel; validated)
 ├── components/
 │   └── climate_display/     # the component (this repo's main deliverable)
 │       ├── __init__.py
