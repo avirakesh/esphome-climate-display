@@ -97,7 +97,19 @@ back to the same subscriptions.
   "HA offline" pill shows when the API is disconnected. The center-stack text uses five optional
   fonts (`font`,
   `font_decimal`, `font_unit`, `font_text`, `font_chip` for the mode/fan card labels; the test
-  config defines Montserrat 98/40/32/27/16 scaled from the screenshot). The dial's
+  config defines Montserrat 98/40/32/27/16 scaled from the screenshot); with the optional
+  `font_mode_icon` set the mode card shows a colored **Material 3 icon** and the fan card prefixes its
+  text with a neutral Material 3 fan glyph (`mode_fan`, or `mode_fan_off` while the fan mode is off) (Material Symbols
+  codepoints mapped per HVAC mode — flame for `heat`, snowflake for `cool`, power for `off`,
+  a red flame + blue snowflake pair for `heat_cool`, the auto_mode sparkle-circle for `auto`, air for `fan_only`,
+  a yellow sun for `dry`; tinted with the handle-ring zone colors, `off` dim, `dry` amber, the rest neutral) instead of its
+  text label, falling back to text for unmapped modes. The test config pulls
+  the font straight from Google's material-design-icons repo via the font
+  component's URL source (nothing vendored; first build downloads the 15 MB
+  variable TTF and caches it — ESPHome 2026.9.1 has no axis pinning, so the
+  default, outlined instance renders; to get filled icons or offline builds,
+  bake a static FILL=1 subset with fontTools instancer+subset and point
+  `file:` at that). The dial's
   temperature range follows
   the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
   `min_temperature` / `max_temperature`. Preset mode is out of scope (follow-up, mainly useful on bigger

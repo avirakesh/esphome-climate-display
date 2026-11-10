@@ -24,6 +24,9 @@ class DialView {
   void apply_unit_font(const font::Font *font);
   void apply_text_font(const font::Font *font);
   void apply_chip_font(const font::Font *font);
+  /// Apply the mode card's Material 3 icon font (optional; without it the
+  /// mode card shows its text label).
+  void apply_mode_icon_font(const font::Font *font);
   /// Render the view model state (call when ``vm.version()`` moves).
   void render(const ClimateViewModel &vm);
   /// Show or hide the "HA offline" pill.
@@ -92,8 +95,20 @@ class DialView {
   /// "−"/"+" positions).
   lv_obj_t *mode_card_{nullptr};
   lv_obj_t *mode_card_label_{nullptr};
+  /// The mode card's Material 3 icon(s): a centered flex row of one or two
+  /// icon labels (shown when the icon font is set and the mode has a
+  /// mapping; the text label is used otherwise). heat_cool fills both labels
+  /// so the flame and the snowflake can carry different colors.
+  lv_obj_t *mode_icon_row_{nullptr};
+  lv_obj_t *mode_card_icon_{nullptr};
+  lv_obj_t *mode_card_icon2_{nullptr};
   /// Hidden while the entity exposes no fan modes.
   lv_obj_t *fan_card_{nullptr};
+  /// Fan card contents in a flex row: a Material 3 fan glyph (when the icon
+  /// font is set; the fan_off variant while the fan mode is off) next to the
+  /// fan mode text.
+  lv_obj_t *fan_row_{nullptr};
+  lv_obj_t *fan_icon_{nullptr};
   lv_obj_t *fan_card_label_{nullptr};
   lv_obj_t *offline_pill_{nullptr};
 
@@ -104,6 +119,8 @@ class DialView {
   const font::Font *font_text_{nullptr};
   /// Mode/fan card label font (optional).
   const font::Font *font_chip_{nullptr};
+  /// Mode card icon font (optional; Material Symbols codepoints).
+  const font::Font *font_mode_icon_{nullptr};
 
   /// The view model the geometry helpers read the dial range from; set on
   /// every render.

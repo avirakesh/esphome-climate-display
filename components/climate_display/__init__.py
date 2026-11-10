@@ -76,6 +76,7 @@ CONF_FONT_DECIMAL = "font_decimal"
 CONF_FONT_UNIT = "font_unit"
 CONF_FONT_TEXT = "font_text"
 CONF_FONT_CHIP = "font_chip"
+CONF_FONT_MODE_ICON = "font_mode_icon"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
@@ -141,11 +142,18 @@ SCHEMA = {
     #   font_unit     -> the °C unit
     #   font_text     -> the HVAC action and the target row
     #   font_chip     -> the mode/fan card labels
+    #   font_mode_icon -> the Material 3 icon font for the cards: the mode
+    #                    card's mode icon and the fan card's fan glyph (an
+    #                    icon font carrying the Material Symbols codepoints
+    #                    the widget maps to; without it the cards show text
+    #                    only). The card shows its text label when this is
+    #                    unset or the mode has no icon mapping
     cv.Optional(CONF_FONT): cv.use_id(Font),
     cv.Optional(CONF_FONT_DECIMAL): cv.use_id(Font),
     cv.Optional(CONF_FONT_UNIT): cv.use_id(Font),
     cv.Optional(CONF_FONT_TEXT): cv.use_id(Font),
     cv.Optional(CONF_FONT_CHIP): cv.use_id(Font),
+    cv.Optional(CONF_FONT_MODE_ICON): cv.use_id(Font),
     # Simulate Home Assistant locally (development / panel testing): the
     # widget seeds a fake climate state and applies its own control actions
     # to it, so the full UI can be exercised without an HA server.
@@ -228,6 +236,8 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_text_font(await cg.get_variable(font)))
         if (font := config.get(CONF_FONT_CHIP)) is not None:
             lv_add(var.set_chip_font(await cg.get_variable(font)))
+        if (font := config.get(CONF_FONT_MODE_ICON)) is not None:
+            lv_add(var.set_mode_icon_font(await cg.get_variable(font)))
         if (encoder := config.get(CONF_ENCODER)) is not None:
             lv_add(var.set_encoder(await cg.get_variable(encoder)))
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:

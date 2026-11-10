@@ -98,6 +98,12 @@ void ClimateDisplay::set_chip_font(const font::Font *font) {
     this->dial_.apply_chip_font(font);
 }
 
+void ClimateDisplay::set_mode_icon_font(const font::Font *font) {
+  this->font_mode_icon_ = font;
+  if (this->view_attached_)
+    this->dial_.apply_mode_icon_font(font);
+}
+
 void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {
   if (encoder == nullptr)
     return;

@@ -98,6 +98,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_unit_font(const font::Font *font);
   void set_text_font(const font::Font *font);
   void set_chip_font(const font::Font *font);
+  /// The mode card's Material 3 icon font (optional): an icon font carrying
+  /// the Material Symbols codepoints the HVAC modes map to; without it the
+  /// mode card shows its text label.
+  void set_mode_icon_font(const font::Font *font);
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
   void set_press_button(binary_sensor::BinarySensor *button);
 
@@ -164,6 +168,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   const font::Font *font_unit_{nullptr};
   const font::Font *font_text_{nullptr};
   const font::Font *font_chip_{nullptr};
+  const font::Font *font_mode_icon_{nullptr};
   bool view_attached_{false};
   /// The view model version last rendered (initial value forces the first
   /// render).

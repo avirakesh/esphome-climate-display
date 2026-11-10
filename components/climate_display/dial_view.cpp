@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace esphome::climate_display {
 
@@ -41,6 +42,8 @@ const lv_color_t COOL_COLOR = lv_color_make(0x09, 0x56, 0x77);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
 const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
+/// The dry-mode icon's tint (the sun glyph reads as sunlight).
+const lv_color_t DRY_COLOR = lv_color_make(0xFF, 0xB7, 0x4D);
 const lv_color_t TEXT_COLOR = lv_color_make(0xE2, 0xE2, 0xE2);
 /// The dimmer text of the target row (the range label).
 const lv_color_t TEXT_DIM_COLOR = lv_color_make(0xC8, 0xC8, 0xC8);
@@ -66,14 +69,19 @@ constexpr int32_t ACTION_Y_OFFSET = -87;
 constexpr int32_t TARGET_Y_OFFSET = 89;
 
 // Mode/fan cards in the dial's bottom gap: rounded rectangles with a filled
-// surface (a lighter tone than the panel background), no border.
-constexpr int32_t CARD_WIDTH = 116;
+// surface (a lighter tone than the panel background), no border. The fan
+// card is wider than the mode card: it holds the fan glyph plus the mode
+// word ("Medium" at chip size is the longest), while the mode card is icon-
+// only (or short words like "Heat Cool"). The offsets center the unequal
+// pair as a block, and keep the cards' outer top corners clear of the dial
+// ring's end caps (the closest point sits ~13 px from the cap center).
+constexpr int32_t CARD_WIDTH = 92;
+constexpr int32_t FAN_CARD_WIDTH = 134;
 constexpr int32_t CARD_HEIGHT = 52;
 constexpr int32_t CARD_RADIUS = 14;
-/// The mode card sits at −X (the reference's "−" position), the fan card at
-/// +X (the "+" position). The offsets keep the card corners clear of the
-/// dial ring's end caps.
-constexpr int32_t CARD_X_OFFSET = 62;
+// The offsets center the unequal pair as a block (pair block spans ±119).
+constexpr int32_t MODE_CARD_X_OFFSET = 73;  // mode at −X (the "−" position)
+constexpr int32_t FAN_CARD_X_OFFSET = 52;   // fan at +X (the "+" position)
 constexpr int32_t CARD_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
 /// Size pop (px added to width and height) for a setpoint handle while its
 /// control is HIGHLIGHTED (+4) or SELECTED (+8) — a stepped pop so the two
@@ -112,6 +120,48 @@ std::string card_label_(const std::string &value) {
   }
   add_word(word);
   return text;
+}
+
+/// The Material Symbols codepoints (as UTF-8) of the HVAC mode icon. The icon
+/// font (see the widget's font_mode_icon) carries these glyphs — the official
+/// Material Symbols codepoints, so any full Material Symbols font works;
+/// modes without a mapping fall back to the card's text label. The second
+/// glyph is only set for heat_cool: a two-color pair (red flame, blue
+/// snowflake) that needs a label per glyph, unlike a single colored label.
+std::pair<const char *, const char *> mode_icon_(const std::string &mode) {
+  if (mode == "off")
+    return {"\uF8C7", nullptr};  // power_settings_new
+  if (mode == "heat")
+    return {"\uEF55", nullptr};  // local_fire_department
+  if (mode == "cool")
+    return {"\uEB3B", nullptr};  // ac_unit
+  if (mode == "heat_cool")
+    return {"\uEF55", "\uEB3B"};  // local_fire_department + ac_unit
+  if (mode == "auto")
+    return {"\uEC20", nullptr};  // auto_mode (the M3 sparkle-circle Auto glyph)
+  if (mode == "fan_only")
+    return {"\uEFD8", nullptr};  // air
+  if (mode == "dry")
+    return {"\uE430", nullptr};  // wb_sunny
+  return {nullptr, nullptr};
+}
+
+/// The icon colors: the mode's zone tint (the setpoint handle rings' colors),
+/// dim for off, the sun's yellow for dry, neutral white for the remaining
+/// non-zone modes. heat_cool is two-toned: the flame red, the snowflake blue
+/// (the second color belongs to the second label).
+std::pair<lv_color_t, lv_color_t> mode_icon_colors_(const std::string &mode) {
+  if (mode == "heat")
+    return {RING_HEAT_COLOR, RING_HEAT_COLOR};
+  if (mode == "cool")
+    return {RING_COOL_COLOR, RING_COOL_COLOR};
+  if (mode == "heat_cool")
+    return {RING_HEAT_COLOR, RING_COOL_COLOR};
+  if (mode == "dry")
+    return {DRY_COLOR, DRY_COLOR};
+  if (mode == "off")
+    return {TEXT_DIM_COLOR, TEXT_DIM_COLOR};
+  return {TEXT_COLOR, TEXT_COLOR};
 }
 
 }  // namespace
@@ -213,9 +263,43 @@ void DialView::attach(lv_obj_t *parent) {
   // position (right); render() re-centers the mode card while the fan card
   // is hidden.
   this->mode_card_ = this->create_card_(parent, &this->mode_card_label_);
-  lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -CARD_X_OFFSET, CARD_Y_OFFSET);
+  lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -MODE_CARD_X_OFFSET, CARD_Y_OFFSET);
+  // The mode card's icon(s): a centered flex row of one or two icon labels
+  // (heat_cool needs a label per glyph for the two-color pair; the 6 px
+  // column gap separates them — visible only with two labels). render()
+  // shows the row or the text label.
+  this->mode_icon_row_ = lv_obj_create(this->mode_card_);
+  lv_obj_remove_style_all(this->mode_icon_row_);
+  lv_obj_set_size(this->mode_icon_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_flex_flow(this->mode_icon_row_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(this->mode_icon_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(this->mode_icon_row_, 6, 0);
+  lv_obj_center(this->mode_icon_row_);
+  lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
+  this->mode_card_icon_ = lv_label_create(this->mode_icon_row_);
+  this->mode_card_icon2_ = lv_label_create(this->mode_icon_row_);
+  lv_label_set_text(this->mode_card_icon_, "");
+  lv_label_set_text(this->mode_card_icon2_, "");
   this->fan_card_ = this->create_card_(parent, &this->fan_card_label_);
-  lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, CARD_X_OFFSET, CARD_Y_OFFSET);
+  lv_obj_set_size(this->fan_card_, FAN_CARD_WIDTH, CARD_HEIGHT);
+  lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, FAN_CARD_X_OFFSET, CARD_Y_OFFSET);
+  // Fan card contents in a centered flex row: fan glyph + mode text (the
+  // icon shows when the icon font is set; render() picks the glyph).
+  this->fan_row_ = lv_obj_create(this->fan_card_);
+  lv_obj_remove_style_all(this->fan_row_);
+  lv_obj_set_size(this->fan_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_clear_flag(this->fan_row_, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(this->fan_row_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_flex_flow(this->fan_row_, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(this->fan_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(this->fan_row_, 6, 0);
+  lv_obj_center(this->fan_row_);
+  this->fan_icon_ = lv_label_create(this->fan_row_);
+  lv_label_set_text(this->fan_icon_, "");
+  lv_obj_add_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_parent(this->fan_card_label_, this->fan_row_);
   // Hidden until the entity exposes fan modes (render() toggles this).
   lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
 
@@ -284,6 +368,17 @@ void DialView::apply_chip_font(const font::Font *font) {
     lv_obj_set_style_text_font(this->mode_card_label_, font->get_lv_font(), 0);
   if (font != nullptr && this->fan_card_label_ != nullptr)
     lv_obj_set_style_text_font(this->fan_card_label_, font->get_lv_font(), 0);
+  if (this->vm_ != nullptr)
+    this->render(*this->vm_);
+}
+
+void DialView::apply_mode_icon_font(const font::Font *font) {
+  this->font_mode_icon_ = font;
+  if (font != nullptr && this->mode_card_icon_ != nullptr) {
+    lv_obj_set_style_text_font(this->mode_card_icon_, font->get_lv_font(), 0);
+    lv_obj_set_style_text_font(this->mode_card_icon2_, font->get_lv_font(), 0);
+    lv_obj_set_style_text_font(this->fan_icon_, font->get_lv_font(), 0);
+  }
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
@@ -368,12 +463,39 @@ void DialView::render(const ClimateViewModel &vm) {
     snprintf(buf, sizeof(buf), "--");
   }
   lv_label_set_text(this->target_label_, buf);
-  lv_label_set_text(this->mode_card_label_, card_label_(vm.displayed_mode()).c_str());
+  // The mode card: colored Material 3 icon(s) when the icon font is set and
+  // the mode has a mapping, the text label otherwise.
+  const std::string mode = vm.displayed_mode();
+  const auto icon =
+      this->font_mode_icon_ != nullptr ? mode_icon_(mode) : std::pair<const char *, const char *>{nullptr, nullptr};
+  if (icon.first != nullptr) {
+    lv_label_set_text(this->mode_card_icon_, icon.first);
+    if (icon.second != nullptr) {
+      lv_label_set_text(this->mode_card_icon2_, icon.second);
+      lv_obj_clear_flag(this->mode_card_icon2_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(this->mode_card_icon2_, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_label_set_text(this->mode_card_label_, card_label_(mode).c_str());
+    lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
+  }
   if (vm.fan_mode_enabled()) {
     lv_label_set_text(this->fan_card_label_, card_label_(vm.displayed_fan_mode()).c_str());
+    // The fan card's Material 3 glyph (font_mode_icon): a fan, or the
+    // fan_off variant while the fan mode is off.
+    if (this->font_mode_icon_ != nullptr) {
+      lv_label_set_text(this->fan_icon_, vm.displayed_fan_mode() == "off"
+                                            ? "\uEC17"   // mode_fan_off
+                                            : "\uF168");  // mode_fan
+      lv_obj_clear_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_obj_clear_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
     // Symmetric pair: mode at the "−" position, fan at the "+" position.
-    lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -CARD_X_OFFSET, CARD_Y_OFFSET);
+    lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -MODE_CARD_X_OFFSET, CARD_Y_OFFSET);
   } else {
     lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
     // Center the mode card alone while the fan card is hidden.
@@ -419,8 +541,17 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
   // brighter fill and label below.
   lv_obj_set_style_bg_color(this->mode_card_, CARD_BG_COLOR, 0);
   lv_obj_set_style_bg_color(this->fan_card_, CARD_BG_COLOR, 0);
+  // The mode card's icon is always tinted by the mode (heat red, cool blue,
+  // heat_cool the red-flame + blue-snowflake pair); its text label rests at
+  // the dim tone.
+  const bool mode_icon_shown =
+      this->font_mode_icon_ != nullptr && mode_icon_(vm.displayed_mode()).first != nullptr;
+  const auto icon_colors = mode_icon_colors_(vm.displayed_mode());
   lv_obj_set_style_text_color(this->mode_card_label_, TEXT_DIM_COLOR, 0);
+  lv_obj_set_style_text_color(this->mode_card_icon_, icon_colors.first, 0);
+  lv_obj_set_style_text_color(this->mode_card_icon2_, icon_colors.second, 0);
   lv_obj_set_style_text_color(this->fan_card_label_, TEXT_DIM_COLOR, 0);
+  lv_obj_set_style_text_color(this->fan_icon_, TEXT_DIM_COLOR, 0);
 
   lv_obj_t *focus_obj = nullptr;
   if (vm.control_active(vm.focus())) {
@@ -452,8 +583,13 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
     lv_obj_set_style_outline_pad(focus_obj, 3, 0);
     if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
       lv_obj_set_style_bg_color(focus_obj, CARD_BG_ACTIVE_COLOR, 0);
-      lv_obj_t *label = focus_obj == this->mode_card_ ? this->mode_card_label_ : this->fan_card_label_;
-      lv_obj_set_style_text_color(label, TEXT_COLOR, 0);
+      // Selection feedback on the label tone only for text (the icon's zone
+      // color is already bright; fill + outline carry it there).
+      if (focus_obj == this->fan_card_) {
+        lv_obj_set_style_text_color(this->fan_card_label_, TEXT_COLOR, 0);
+        lv_obj_set_style_text_color(this->fan_icon_, TEXT_COLOR, 0);
+      } else if (!mode_icon_shown)
+        lv_obj_set_style_text_color(this->mode_card_label_, TEXT_COLOR, 0);
     } else {
       lv_obj_set_style_transform_width(focus_obj, HANDLE_SELECTED_GROW, 0);
       lv_obj_set_style_transform_height(focus_obj, HANDLE_SELECTED_GROW, 0);
