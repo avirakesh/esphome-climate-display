@@ -97,7 +97,9 @@ back to the same subscriptions.
   "HA offline" pill shows when the API is disconnected. The center-stack text uses five optional
   fonts (`font`,
   `font_decimal`, `font_unit`, `font_text`, `font_chip` for the mode/fan card labels; the test
-  config defines Montserrat 98/40/32/27/16 scaled from the screenshot); with the optional
+  config defines Roboto 98/40/32/27/20 scaled from the screenshot's
+  Montserrat — Roboto's tabular default digits keep the temperature group
+  from re-centering as digits change); with the optional
   `font_mode_icon` set the mode card shows a colored **Material 3 icon** and the fan card prefixes its
   text with a neutral Material 3 fan glyph (`mode_fan`, or `mode_fan_off` while the fan mode is off) (Material Symbols
   codepoints mapped per HVAC mode — flame for `heat`, snowflake for `cool`, power for `off`,
