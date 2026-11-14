@@ -201,8 +201,11 @@ class ClimateDisplayWidget(WidgetType):
         #   button -> lv_button_create (the mode/fan cards)
         #   flex   -> lv_obj_set_flex_flow / lv_obj_set_flex_align (the target
         #             row under the temperature)
+        #   canvas -> lv_canvas_create / lv_canvas_set_draw_buf (the pre-baked
+        #             background + state glow); "image" comes along because
+        #             lv_canvas_t embeds an lv_image_t (LV_USE_IMAGE guard)
         #   font   -> USE_LVGL_FONT: enables font::Font::get_lv_font()
-        return ("arc", "label", "button", "flex", "font")
+        return ("arc", "label", "button", "flex", "canvas", "image", "font")
 
     async def obj_creator(self, parent, config):
         # A plain container object; the C++ widget builds its own labels and

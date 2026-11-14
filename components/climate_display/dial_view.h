@@ -53,8 +53,24 @@ class DialView {
   /// angles increase clockwise, so 135 is bottom-left and 405 bottom-right).
   float angle_for_(float temp) const;
   /// Position a ring dot (a setpoint handle or the current-temperature pip)
-  /// at the angle of ``temp`` (or hide it).
-  void place_ring_dot_(lv_obj_t *dot, bool visible, float temp) const;
+  /// at the angle of ``temp`` (or hide it). ``which`` indexes the gating
+  /// cache: an unchanged placement is skipped (every LVGL write refreshes
+  /// its object regardless of equality).
+  enum RingDot {
+    RING_DOT_PIP,
+    RING_DOT_TARGET,
+    RING_DOT_LOW,
+    RING_DOT_HIGH,
+    RING_DOT_COUNT,
+  };
+  void place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float temp);
+  /// Set a label's text only when it differs from ``cache`` (and update the
+  /// cache); returns true when the label was written.
+  static bool set_text_if_changed_(lv_obj_t *label, std::string &cache, const char *text);
+  /// Bake one background variant into an RGB565 draw buffer: the dark panel
+  /// fill, the state-glow bands (skipped for variant 0, the plain variant),
+  /// and the dial track ring. Variant index = glow tint index + 1.
+  void bake_background_(int variant);
   /// The ink metrics of ``letter`` in ``font`` (all zeros when the font or
   /// the glyph is unavailable).
   GlyphInk ink_for_(const lv_font_t *font, uint32_t letter) const;
@@ -67,8 +83,22 @@ class DialView {
   static void format_(float value, char *buf, size_t size);
 
   lv_obj_t *parent_{nullptr};
-  /// Dark background arc spanning the full dial.
-  lv_obj_t *track_{nullptr};
+  /// Pre-baked background: the dark panel fill, the state glow (concentric
+  /// solid-fill annuli — a real full-panel radial gradient blows the task
+  /// watchdog) and the dial track, baked once per glow tint into an RGB565
+  /// draw buffer (PSRAM) and shown through one canvas object. Live bands
+  /// would be re-drawn by every partial refresh (any dirty rect intersects
+  /// an object spanning the panel, and full-circle masks are the software
+  /// renderer's most expensive primitive on this board); a canvas swap on an
+  /// action change is a pointer assignment and its per-refresh blit is a
+  /// memcpy-class copy. The canvas is always visible — the track lives in
+  /// the bake too, and the parent's plain bg fill can't show it — so there
+  /// is one extra variant without glow (index 0; glow tint index + 1 is the
+  /// buffer index).
+  static constexpr int GLOW_TINT_COUNT = 3;  // heat, cool, dry
+  static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;
+  lv_obj_t *bg_canvas_{nullptr};
+  lv_draw_buf_t *bg_bufs_[BG_VARIANT_COUNT] = {};
   /// Heat-zone arc: from the dial start to the low setpoint (red).
   lv_obj_t *heat_arc_{nullptr};
   /// Cool-zone arc: from the high setpoint to the dial end (blue).
@@ -125,6 +155,30 @@ class DialView {
   /// The view model the geometry helpers read the dial range from; set on
   /// every render.
   const ClimateViewModel *vm_{nullptr};
+
+  /// Gating cache for render(): LVGL's style/label setters always refresh
+  /// their object (even for an identical value), and any invalidation makes
+  /// a partial refresh re-draw every object whose box intersects the dirty
+  /// area — the zone arcs span the whole dial, so unchanged writes are the
+  /// difference between a label-sized and a screen-sized refresh. These hold
+  /// the last values pushed to LVGL; render() only writes on a real change.
+  struct RingDotState {
+    bool valid{false};  ///< unset sentinel: the first render always writes
+    bool visible{false};
+    float temp{0.0f}, vmin{0.0f}, vmax{0.0f};  ///< the placement inputs
+  };
+  RingDotState ring_dots_[RING_DOT_COUNT] = {};
+  int32_t drawn_arc_lo_{-8}, drawn_arc_hi_{-8};  ///< zone arc span angles (-8 unreachable)
+  int drawn_glow_{-2};                           ///< shown glow tint (-1: canvas hidden)
+  std::string drawn_ring_mode_;                  ///< target-handle ring color source
+  bool drawn_fan_enabled_{false};                ///< mode/fan card pairing layout
+  bool focus_drawn_{false};
+  Control drawn_focus_{Control::MODE};
+  UiState drawn_state_{UiState::IDLE};
+  std::string drawn_focus_mode_;  ///< render_focus_ also tints the mode icon
+  std::string drawn_action_, drawn_target_, drawn_temp_int_, drawn_temp_dec_;
+  std::string drawn_mode_label_, drawn_fan_label_, drawn_fan_icon_;
+  std::string drawn_mode_icon_, drawn_mode_icon2_;
 };
 
 }  // namespace esphome::climate_display

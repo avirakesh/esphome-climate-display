@@ -87,7 +87,16 @@ back to the same subscriptions.
   (one handle in normal modes, low and high handles in `heat_cool`) and a soft-edged
   current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above
   the zone arcs, below the handles), on a fixed dark
-  background (`#161616`, the track a darker `#0F0F0F`). The center stack (per the reference screenshot in
+  background (`#161616`, the track a darker `#0F0F0F`) carrying a **state glow**:
+  when the HVAC action is heating/cooling/drying, a round edge vignette tints the
+  panel border (heating red `#883F35`, cooling blue `#095677`, drying amber; hidden
+  for idle/off/fan/unknown). It is drawn as concentric solid-fill arc bands with
+  stacked opacities — a true full-panel radial gradient blows the task watchdog
+  ([troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md))
+  — and the whole background (panel fill + glow + dial track) is pre-baked into
+  one RGB565 image per glow variant, shown through a canvas: live full-panel
+  arcs make interaction sluggish (every partial refresh re-draws them).
+  The center stack (per the reference screenshot in
   `config/`): the HVAC action above the current temperature (large digits, with the smaller decimal
   digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
   and the target (or the low–high range, "22.0 · 26.0") below it in a row; the HVAC mode and the fan
@@ -178,8 +187,8 @@ components/
     `container_schema_value` does `base_schema.extend(widget_type.schema)`. Cross-field validation lives in
     the `validate(value)` override (called before defaults are applied — mirror defaults via `.get()`).
   - LVGL symbols the C++ side needs are compiled out unless enabled: `get_uses()` →
-    `("arc", "label", "button", "font")`, which LVGL maps to `LV_USE_*` in the generated `lv_conf.h` plus
-    `USE_LVGL_*` build defines.
+    `("arc", "label", "button", "flex", "canvas", "image", "font")`, which LVGL maps to `LV_USE_*` in the
+    generated `lv_conf.h` plus `USE_LVGL_*` build defines ("image" accompanies "canvas" — see section 4).
   - Codegen ordering: `to_code` runs **after** the widget variable's pstorage declaration is emitted, so the
     using-directive for the namespace needs `cg.add_global(ns.using, prepend=True)`. Setters
     (`set_entity_id`, `set_font`, …) are generated after `set_obj`, so font application and input wiring
@@ -194,10 +203,17 @@ components/
     holds the climate state (authoritative: only ever set from HA state pushes) and the interaction state
     machine, computes what the view should show (including live previews of uncommitted adjustments), and
     emits `Intent`s for the write path.
-  - **`DialView`** (owns all the LVGL objects) builds and positions the dial arc, the
+  - **`DialView`** (owns all the LVGL objects) builds and positions the
+    background canvas (first child, behind everything: panel fill, state-glow
+    bands and dial track, pre-baked at attach into one PSRAM RGB565 draw buf
+    per glow variant — plain + heat/cool/dry; an action change is a
+    `lv_canvas_set_draw_buf` pointer swap, the canvas itself never hides
+    because the track lives in the bake), the zone arcs, the
     current-temperature pip, setpoint handles, labels,
     the mode/fan cards (filled rounded rectangles in the dial's bottom gap) and the offline pill,
-    and renders the view-model state.
+    and renders the view-model state. `render()` gates every write against a
+    cached last-drawn value: LVGL's setters always refresh (see section 4), so
+    unchanged writes would repaint the whole dial on every encoder detent.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the debounced encoder commit, the idle timeout and the connection poll (1 s), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
@@ -361,6 +377,30 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   **point on the end circle**, not a radius — the radius is `|(to_x,to_y) − (cx,cy)|`; passing the
   center twice asserts `r_end != 0` and crash-loops the render pass.
   [troubleshooting/radial-gradient-zero-end-radius.md](troubleshooting/radial-gradient-zero-end-radius.md).
+- **A full-panel radial gradient trips the task watchdog** (ESP32-S3 SW renderer): the per-pixel
+  radial blend over 480×480 exceeds the 5 s loopTask budget and reboot-loops
+  (`CRASH DETECTED ON PREVIOUS BOOT / Reason: Task wdt`), even though the same gradient on the
+  18 px pip is fine. The state glow instead fakes the gradient with concentric solid-fill arc
+  draws (`GLOW_BANDS` in `dial_view.cpp`, rendered once into the baked background image).
+  [troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md).
+- **Arc/blend opacities below ~16 render as nothing on the RGB565 panel**: the per-layer blend is
+  quantized to 5–6-bit channels, so a sub-threshold tint over the dark background rounds back to
+  the destination and does not accumulate across stacked bands (no error, no crash — pure
+  background). Keep every glow band's `arc_opa` ≥ ~16 and ramp the composites, not one ultra-thin
+  layer per step. [troubleshooting/glow-bands-invisible-low-opa.md](troubleshooting/glow-bands-invisible-low-opa.md).
+- **`LV_USE_CANVAS` alone doesn't compile**: `lv_canvas_t` embeds an `lv_image_t` (guarded by
+  `LV_USE_IMAGE`), so the widget registers **both** "canvas" and "image" in `get_uses()` —
+  otherwise `lv_canvas_private.h` fails with `field 'img' has incomplete type`.
+- **LVGL setters always refresh, regardless of equality**: `lv_obj_set_style_*` (via
+  `lv_obj_refresh_style`) and `lv_label_set_text` invalidate their object even when the written
+  value is identical, and a partial refresh re-draws **every** object whose box intersects the
+  dirty rect. Combined with full-panel-spanning live objects (the original glow bands) this made
+  every small update a full-screen repaint — sluggish knob interaction on the ESP32-S3. The fix:
+  bake the static background into canvas images, and gate every `render()` write against a cached
+  last-drawn value (the cache owner must be the *only* writer of the object's state — a raw
+  `lv_obj_add_flag(HIDDEN)` beside a cached placement path desyncs it and a later re-show is
+  skipped, losing handles on a mode round trip). (`lv_obj_add/clear_flag` are internally
+  change-guarded and cheap; unguarded flag writes are fine.)
 - **`USE_LVGL_FONT` is only defined via `add_lv_use("font")`** — nothing defines it automatically. It guards
   `font::Font::get_lv_font()` and the `lv_font_` member in `font.h`, so the widget registers the "font" use
   unconditionally and the C++ calls `get_lv_font()` directly.

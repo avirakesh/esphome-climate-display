@@ -16,6 +16,7 @@ constexpr size_t TEXT_BUFFER_SIZE = 24;
 // Dial geometry. The dial is a 270-degree arc with the gap at the bottom:
 // 135 deg is bottom-left, 270 deg is the top, 405 deg (=45) bottom-right.
 // LVGL angles are 0 deg at 3 o'clock, increasing clockwise.
+constexpr int32_t PANEL_SIZE = 480;  // the round panel the dial fills
 constexpr int32_t DIAL_SIZE = 420;
 constexpr int32_t RING_WIDTH = 22;
 /// The arc is drawn inwards from the object's outer size (the ring spans
@@ -39,6 +40,8 @@ const lv_color_t BG_COLOR = lv_color_make(0x16, 0x16, 0x16);
 const lv_color_t TRACK_COLOR = lv_color_make(0x0F, 0x0F, 0x0F);
 const lv_color_t HEAT_COLOR = lv_color_make(0x88, 0x3F, 0x35);
 const lv_color_t COOL_COLOR = lv_color_make(0x09, 0x56, 0x77);
+/// The dry-mode glow tint (a muted amber; DRY_COLOR is for the sun icon).
+const lv_color_t DRY_GLOW_COLOR = lv_color_make(0x7A, 0x58, 0x1E);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
 const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
@@ -122,6 +125,22 @@ std::string card_label_(const std::string &value) {
   return text;
 }
 
+/// The index of the state-glow tint for an HVAC action into GLOW_TINTS / the
+/// pre-baked background bufs (0 heat, 1 cool, 2 dry), or -1 when the action
+/// is idle/off/fan/unknown (no glow).
+int glow_index_for_action_(const std::string &action) {
+  if (action == "heating" || action == "preheating")
+    return 0;
+  if (action == "cooling")
+    return 1;
+  if (action == "drying")
+    return 2;
+  return -1;
+}
+
+/// The glow tints, in the order of glow_index_for_action_().
+const lv_color_t GLOW_TINTS[] = {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR};
+
 /// The Material Symbols codepoints (as UTF-8) of the HVAC mode icon. The icon
 /// font (see the widget's font_mode_icon) carries these glyphs — the official
 /// Material Symbols codepoints, so any full Material Symbols font works;
@@ -178,28 +197,25 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_set_style_bg_color(parent, BG_COLOR, 0);
   lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
-  // --- dial: dark track + heat-zone arc + cool-zone arc ------------------------
-  // The track spans the full dial; the colored zone arcs are drawn on top of
-  // it (render() sets their spans). The comfort band between the setpoints
-  // shows the dark track.
-  this->track_ = lv_arc_create(parent);
-  lv_obj_set_size(this->track_, DIAL_SIZE, DIAL_SIZE);
-  lv_obj_center(this->track_);
-  lv_obj_clear_flag(this->track_, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(this->track_, LV_OBJ_FLAG_SCROLLABLE);
-  lv_arc_set_bg_angles(this->track_, DIAL_START_ANGLE, DIAL_START_ANGLE + DIAL_SWEEP);
-  // Keep the value-arc span empty: with a non-empty span, LVGL's draw-dsc
-  // init quirk would still draw a 1 px line for the transparent indicator.
-  lv_arc_set_angles(this->track_, DIAL_START_ANGLE, DIAL_START_ANGLE);
-  lv_obj_set_style_arc_width(this->track_, RING_WIDTH, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(this->track_, TRACK_COLOR, LV_PART_MAIN);
-  lv_obj_set_style_arc_rounded(this->track_, true, LV_PART_MAIN);
-  // No value arc on the track, no background rect; the arc's own knob is
-  // hidden (the setpoint handles are drawn separately).
-  lv_obj_set_style_arc_opa(this->track_, LV_OPA_TRANSP, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(this->track_, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(this->track_, LV_OPA_TRANSP, LV_PART_KNOB);
+  // --- state background (first child: draws behind everything) ------------------
+  // The dark panel fill, the state-glow edge vignette and the dial track are
+  // static per action tint, so they are baked once into one RGB565 draw buf
+  // per tint (PSRAM) and shown through a single canvas: live bands/track
+  // would be re-drawn by every partial refresh (their boxes intersect any
+  // dirty rect) and 480px circle masks are the SW renderer's most expensive
+  // primitive on this board. Variant 0 (no glow) covers idle/off: the canvas
+  // can never be hidden, because the dial track is part of the bake.
+  this->bg_canvas_ = lv_canvas_create(parent);
+  lv_obj_clear_flag(this->bg_canvas_, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(this->bg_canvas_, LV_OBJ_FLAG_SCROLLABLE);
+  for (int variant = 0; variant < BG_VARIANT_COUNT; ++variant)
+    this->bake_background_(variant);
+  if (this->bg_bufs_[0] != nullptr)
+    lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[0]);
 
+  // --- heat-zone arc + cool-zone arc (on top of the baked track) ---------------
+  // The colored zone arcs are drawn over the baked track (render() sets their
+  // spans). The comfort band between the setpoints shows the dark track.
   this->heat_arc_ = this->create_zone_arc_(HEAT_COLOR);
   this->cool_arc_ = this->create_zone_arc_(COOL_COLOR);
 
@@ -322,6 +338,79 @@ void DialView::attach(lv_obj_t *parent) {
   this->layout_temp_();
 }
 
+// --- background baking -----------------------------------------------------------------
+
+// The glow's concentric bands: inner radii 188, 195, ... 237 (188 = the ring's
+// inner edge), each spanning (GLOW_OUTER - width .. GLOW_OUTER). Solid arc
+// fills with stacked opacities read as a gradient; the per-band opa stays
+// >= ~16 because the RGB565 blend rounds smaller steps away
+// (troubleshooting/glow-bands-invisible-low-opa.md), and bands beat a true
+// full-panel radial gradient because that trips the task watchdog
+// (troubleshooting/full-panel-radial-gradient-watchdog.md).
+struct GlowBand {
+  int32_t width;
+  lv_opa_t opa;  // stacked across the bands
+};
+constexpr int32_t GLOW_OUTER = 241;  // just past the panel half-size
+static const GlowBand GLOW_BANDS[] = {
+    {53, 18},  {46, 24},  {39, 30},  {32, 36},
+    {25, 42},  {18, 48},  {11, 54},  {4, 60},
+};
+
+void DialView::bake_background_(int variant) {
+  // Variant index = glow tint index + 1; variant 0 is the plain (unglowed)
+  // panel. One opaque RGB565 image per variant (LVGL allocates draw bufs
+  // from PSRAM when the panel is large; the bake itself is a one-time cost
+  // at attach). A failed alloc leaves the slot null and render() keeps the
+  // previous variant (the panel stays usable, just with a stale glow).
+  lv_draw_buf_t *buf = lv_draw_buf_create(PANEL_SIZE, PANEL_SIZE, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+  if (buf == nullptr)
+    return;
+  this->bg_bufs_[variant] = buf;
+
+  // Draw the panel into it through a layer bound to the canvas:
+  // fill -> glow bands -> dark dial track (the zone arcs/handles/labels stay
+  // live objects drawn on top of the canvas).
+  lv_canvas_set_draw_buf(this->bg_canvas_, buf);
+  lv_layer_t layer;
+  lv_canvas_init_layer(this->bg_canvas_, &layer);
+
+  lv_area_t whole = {0, 0, PANEL_SIZE - 1, PANEL_SIZE - 1};
+  lv_draw_rect_dsc_t bg;
+  lv_draw_rect_dsc_init(&bg);
+  bg.bg_color = BG_COLOR;
+  bg.bg_opa = LV_OPA_COVER;
+  lv_draw_rect(&layer, &bg, &whole);
+
+  lv_draw_arc_dsc_t arc;
+  lv_draw_arc_dsc_init(&arc);
+  arc.center.x = PANEL_SIZE / 2;
+  arc.center.y = PANEL_SIZE / 2;
+  arc.start_angle = 0;
+  arc.end_angle = 360;  // full circle
+  arc.rounded = false;
+  if (variant > 0) {  // variant 0: plain, no glow bands
+    arc.color = GLOW_TINTS[variant - 1];
+    for (const GlowBand &band : GLOW_BANDS) {
+      arc.radius = GLOW_OUTER;
+      arc.width = band.width;
+      arc.opa = band.opa;
+      lv_draw_arc(&layer, &arc);
+    }
+  }
+  // The dark track (baked: it never changes).
+  arc.color = TRACK_COLOR;
+  arc.opa = LV_OPA_COVER;
+  arc.radius = DIAL_SIZE / 2;
+  arc.width = RING_WIDTH;
+  arc.start_angle = DIAL_START_ANGLE;
+  arc.end_angle = DIAL_START_ANGLE + DIAL_SWEEP;
+  arc.rounded = true;
+  lv_draw_arc(&layer, &arc);
+
+  lv_canvas_finish_layer(this->bg_canvas_, &layer);
+}
+
 // --- center-stack fonts -------------------------------------------------------------
 
 void DialView::apply_font(const font::Font *font) {
@@ -397,9 +486,21 @@ void DialView::set_offline(bool offline) {
 void DialView::render(const ClimateViewModel &vm) {
   this->vm_ = &vm;
   const bool heat_cool = vm.heat_cool();
+  const std::string mode = vm.displayed_mode();
+  // The state background: swap the pre-baked glow panel when the action's
+  // tint changes (canvas variants are baked in attach; swapping buffers is
+  // a pointer change, while live full-panel arcs would repaint on every
+  // partial refresh). The canvas is never hidden: the dial track lives in
+  // the bake, so variant 0 (plain) covers idle/off.
+  const int glow = glow_index_for_action_(vm.hvac_action());
+  if (glow != this->drawn_glow_) {
+    this->drawn_glow_ = glow;
+    if (this->bg_bufs_[glow + 1] != nullptr)
+      lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[glow + 1]);
+  }
   // The current-temperature pip sits on the ring wherever the current
   // temperature falls (hidden until the entity pushes one).
-  this->place_ring_dot_(this->pip_current_, vm.current_valid(), vm.current_temperature());
+  this->place_ring_dot_(RING_DOT_PIP, this->pip_current_, vm.current_valid(), vm.current_temperature());
   // The colored zone arcs follow the mode: in heat only the heat zone
   // (dial start .. setpoint), in cool only the cool zone (setpoint .. dial
   // end), in heat_cool both (the dark track between the setpoints is the
@@ -415,33 +516,45 @@ void DialView::render(const ClimateViewModel &vm) {
       heat_end = this->angle_for_(low);
     if (high_valid)
       cool_start = this->angle_for_(high);
-    this->place_ring_dot_(this->handle_low_, low_valid, low);
-    this->place_ring_dot_(this->handle_high_, high_valid, high);
-    lv_obj_add_flag(this->handle_target_, LV_OBJ_FLAG_HIDDEN);
+    this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, low_valid, low);
+    this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, high_valid, high);
+    this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, false, 0.0f);
   } else {
     const bool valid = vm.temperature_valid();
     const float target = vm.displayed_setpoint(Control::TARGET);
-    this->place_ring_dot_(this->handle_target_, valid, target);
-    lv_obj_add_flag(this->handle_low_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(this->handle_high_, LV_OBJ_FLAG_HIDDEN);
+    this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, valid, target);
+    this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, false, 0.0f);
+    this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, false, 0.0f);
     // The target handle's ring follows the zone the target belongs to (the
     // outline color too, so highlight/selection match the handle's zone).
-    const lv_color_t ring = vm.mode() == "heat" ? RING_HEAT_COLOR
-                             : vm.mode() == "cool" ? RING_COOL_COLOR
-                             : lv_color_white();
-    lv_obj_set_style_border_color(this->handle_target_, ring, 0);
-    lv_obj_set_style_outline_color(this->handle_target_, ring, 0);
+    if (mode != this->drawn_ring_mode_) {
+      this->drawn_ring_mode_ = mode;
+      const lv_color_t ring = mode == "heat" ? RING_HEAT_COLOR
+                              : mode == "cool" ? RING_COOL_COLOR
+                              : lv_color_white();
+      lv_obj_set_style_border_color(this->handle_target_, ring, 0);
+      lv_obj_set_style_outline_color(this->handle_target_, ring, 0);
+    }
     if (valid) {
-      if (vm.mode() == "heat")
+      if (mode == "heat")
         heat_end = this->angle_for_(target);
-      else if (vm.mode() == "cool")
+      else if (mode == "cool")
         cool_start = this->angle_for_(target);
       // other modes (off, auto, ...): plain track, no zone arc
     }
   }
-  lv_arc_set_angles(this->heat_arc_, static_cast<int32_t>(DIAL_START_ANGLE), static_cast<int32_t>(heat_end));
-  lv_arc_set_angles(this->cool_arc_, static_cast<int32_t>(cool_start),
-                    static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP));
+  // Zone arcs: only re-set the spans when they actually moved (each
+  // lv_arc_set_angles invalidates the full 420px arc box otherwise).
+  const int32_t heat_end_i = static_cast<int32_t>(heat_end);
+  const int32_t cool_start_i = static_cast<int32_t>(cool_start);
+  if (heat_end_i != this->drawn_arc_lo_) {
+    lv_arc_set_angles(this->heat_arc_, static_cast<int32_t>(DIAL_START_ANGLE), heat_end_i);
+    this->drawn_arc_lo_ = heat_end_i;
+  }
+  if (cool_start_i != this->drawn_arc_hi_) {
+    lv_arc_set_angles(this->cool_arc_, cool_start_i, static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP));
+    this->drawn_arc_hi_ = cool_start_i;
+  }
 
   char buf[TEXT_BUFFER_SIZE];
   // The target row: "low · high" in heat_cool, the single target otherwise
@@ -462,16 +575,15 @@ void DialView::render(const ClimateViewModel &vm) {
   } else {
     snprintf(buf, sizeof(buf), "--");
   }
-  lv_label_set_text(this->target_label_, buf);
+  set_text_if_changed_(this->target_label_, this->drawn_target_, buf);
   // The mode card: colored Material 3 icon(s) when the icon font is set and
   // the mode has a mapping, the text label otherwise.
-  const std::string mode = vm.displayed_mode();
   const auto icon =
       this->font_mode_icon_ != nullptr ? mode_icon_(mode) : std::pair<const char *, const char *>{nullptr, nullptr};
   if (icon.first != nullptr) {
-    lv_label_set_text(this->mode_card_icon_, icon.first);
+    set_text_if_changed_(this->mode_card_icon_, this->drawn_mode_icon_, icon.first);
     if (icon.second != nullptr) {
-      lv_label_set_text(this->mode_card_icon2_, icon.second);
+      set_text_if_changed_(this->mode_card_icon2_, this->drawn_mode_icon2_, icon.second);
       lv_obj_clear_flag(this->mode_card_icon2_, LV_OBJ_FLAG_HIDDEN);
     } else {
       lv_obj_add_flag(this->mode_card_icon2_, LV_OBJ_FLAG_HIDDEN);
@@ -479,54 +591,75 @@ void DialView::render(const ClimateViewModel &vm) {
     lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
   } else {
-    lv_label_set_text(this->mode_card_label_, card_label_(mode).c_str());
+    set_text_if_changed_(this->mode_card_label_, this->drawn_mode_label_, card_label_(mode).c_str());
     lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
   }
-  if (vm.fan_mode_enabled()) {
-    lv_label_set_text(this->fan_card_label_, card_label_(vm.displayed_fan_mode()).c_str());
+  // The card pair layout (mode/fan side by side, or the mode card centered
+  // alone): re-align only when the fan control's presence changes.
+  const bool fan_enabled = vm.fan_mode_enabled();
+  if (fan_enabled != this->drawn_fan_enabled_) {
+    this->drawn_fan_enabled_ = fan_enabled;
+    if (fan_enabled) {
+      // Symmetric pair: mode at the "−" position, fan at the "+" position.
+      lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -MODE_CARD_X_OFFSET, CARD_Y_OFFSET);
+      lv_obj_clear_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      // Center the mode card alone while the fan card is hidden.
+      lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, 0, CARD_Y_OFFSET);
+      lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  if (fan_enabled) {
+    set_text_if_changed_(this->fan_card_label_, this->drawn_fan_label_, card_label_(vm.displayed_fan_mode()).c_str());
     // The fan card's Material 3 glyph (font_mode_icon): a fan, or the
     // fan_off variant while the fan mode is off.
     if (this->font_mode_icon_ != nullptr) {
-      lv_label_set_text(this->fan_icon_, vm.displayed_fan_mode() == "off"
-                                            ? "\uEC17"   // mode_fan_off
-                                            : "\uF168");  // mode_fan
+      set_text_if_changed_(this->fan_icon_, this->drawn_fan_icon_,
+                           vm.displayed_fan_mode() == "off" ? "\uEC17"   // mode_fan_off
+                                                           : "\uF168");  // mode_fan
       lv_obj_clear_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
     }
-    lv_obj_clear_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
-    // Symmetric pair: mode at the "−" position, fan at the "+" position.
-    lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -MODE_CARD_X_OFFSET, CARD_Y_OFFSET);
-  } else {
-    lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
-    // Center the mode card alone while the fan card is hidden.
-    lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, 0, CARD_Y_OFFSET);
   }
 
   // The current temperature: the integer part in the large font, the decimal
   // (point + digit, per the reference) in the smaller font (hidden while no
   // current temperature is known).
+  bool temp_changed = false;
   if (vm.current_valid()) {
     this->format_(vm.current_temperature(), buf, sizeof(buf));
     char *dot = strchr(buf, '.');
     if (dot != nullptr)
       *dot = '\0';
-    lv_label_set_text(this->temp_int_label_, buf);
+    temp_changed = set_text_if_changed_(this->temp_int_label_, this->drawn_temp_int_, buf);
     if (dot != nullptr) {
       char dec[TEXT_BUFFER_SIZE];
       snprintf(dec, sizeof(dec), ".%s", dot + 1);
-      lv_label_set_text(this->temp_dec_label_, dec);
+      temp_changed |= set_text_if_changed_(this->temp_dec_label_, this->drawn_temp_dec_, dec);
       lv_obj_clear_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
     }
   } else {
-    lv_label_set_text(this->temp_int_label_, "--");
+    temp_changed = set_text_if_changed_(this->temp_int_label_, this->drawn_temp_int_, "--");
     lv_obj_add_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
   }
-  this->layout_temp_();
+  if (temp_changed)
+    this->layout_temp_();
   // The HVAC action, first letter capitalized (the reference shows "Idle").
-  lv_label_set_text(this->action_label_,
-                    vm.hvac_action().empty() ? "--" : capitalize_(vm.hvac_action()).c_str());
+  set_text_if_changed_(this->action_label_, this->drawn_action_,
+                       vm.hvac_action().empty() ? "--" : capitalize_(vm.hvac_action()).c_str());
 
-  this->render_focus_(vm);
+  // Focus/selection styling: rewrite only when the focus, UI state or mode
+  // (icon tint) moved.
+  const Control focus = vm.focus();
+  const UiState state = vm.ui_state();
+  if (!this->focus_drawn_ || focus != this->drawn_focus_ || state != this->drawn_state_ ||
+      mode != this->drawn_focus_mode_) {
+    this->focus_drawn_ = true;
+    this->drawn_focus_ = focus;
+    this->drawn_state_ = state;
+    this->drawn_focus_mode_ = mode;
+    this->render_focus_(vm);
+  }
 }
 
 void DialView::render_focus_(const ClimateViewModel &vm) const {
@@ -705,7 +838,21 @@ float DialView::angle_for_(float temp) const {
   return DIAL_START_ANGLE + t * DIAL_SWEEP;
 }
 
-void DialView::place_ring_dot_(lv_obj_t *dot, bool visible, float temp) const {
+void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float temp) {
+  // Skip unchanged placements: lv_obj_align invalidates the dot's box even
+  // for the same position, and any invalidation drags a re-draw of every
+  // object that intersects it. The dial range participates because it
+  // feeds angle_for_; the value fields only matter while visible (hidden
+  // callers pass a dummy), and this object is the only writer of the dot's
+  // hidden flag — a raw hide elsewhere would desync the cache and make a
+  // later re-show be skipped.
+  RingDotState &cache = this->ring_dots_[which];
+  const float vmin = this->vm_ != nullptr ? this->vm_->min_temperature() : 0.0f;
+  const float vmax = this->vm_ != nullptr ? this->vm_->max_temperature() : 0.0f;
+  if (cache.valid && cache.visible == visible &&
+      (!visible || (cache.temp == temp && cache.vmin == vmin && cache.vmax == vmax)))
+    return;
+  cache = RingDotState{true, visible, temp, vmin, vmax};
   if (!visible) {
     lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
     return;
@@ -717,6 +864,14 @@ void DialView::place_ring_dot_(lv_obj_t *dot, bool visible, float temp) const {
   const int32_t x = static_cast<int32_t>(lroundf(RING_RADIUS * cosf(rad)));
   const int32_t y = static_cast<int32_t>(lroundf(RING_RADIUS * sinf(rad)));
   lv_obj_align(dot, LV_ALIGN_CENTER, x, y);
+}
+
+bool DialView::set_text_if_changed_(lv_obj_t *label, std::string &cache, const char *text) {
+  if (text != nullptr && cache == text)
+    return false;
+  cache = text != nullptr ? text : "";
+  lv_label_set_text(label, text);
+  return true;
 }
 
 DialView::GlyphInk DialView::ink_for_(const lv_font_t *font, uint32_t letter) const {
