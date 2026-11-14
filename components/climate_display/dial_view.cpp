@@ -520,7 +520,10 @@ void DialView::render(const ClimateViewModel &vm) {
     this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, high_valid, high);
     this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, false, 0.0f);
   } else {
-    const bool valid = vm.temperature_valid();
+    // Only heat/cool carry a single setpoint (HA: auto/dry/fan_only/off have
+    // no target temperature), so the handle and its zone arc stay hidden in
+    // the other modes.
+    const bool valid = vm.temperature_valid() && vm.single_setpoint_mode();
     const float target = vm.displayed_setpoint(Control::TARGET);
     this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, valid, target);
     this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, false, 0.0f);
@@ -557,25 +560,32 @@ void DialView::render(const ClimateViewModel &vm) {
   }
 
   char buf[TEXT_BUFFER_SIZE];
-  // The target row: "low · high" in heat_cool, the single target otherwise
-  // (per the reference screenshot; no "target" prefix).
-  if (heat_cool) {
-    if (vm.target_low_valid() && vm.target_high_valid()) {
-      snprintf(buf, sizeof(buf), "%.1f \u00B7 %.1f", vm.displayed_setpoint(Control::LOW),
-               vm.displayed_setpoint(Control::HIGH));
-    } else if (vm.target_high_valid()) {
-      snprintf(buf, sizeof(buf), "\u00B7 %.1f", vm.displayed_setpoint(Control::HIGH));
-    } else if (vm.target_low_valid()) {
-      snprintf(buf, sizeof(buf), "%.1f \u00B7", vm.displayed_setpoint(Control::LOW));
+  // The target row: "low · high" in heat_cool, the single target in heat/cool
+  // (per the reference screenshot; no "target" prefix). Modes without a
+  // setpoint (auto, dry, fan_only, off) hide the row - showing a stale
+  // target would imply a setpoint the mode does not have.
+  if (!vm.setpoint_mode()) {
+    lv_obj_add_flag(this->target_row_, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_HIDDEN);
+    if (heat_cool) {
+      if (vm.target_low_valid() && vm.target_high_valid()) {
+        snprintf(buf, sizeof(buf), "%.1f \u00B7 %.1f", vm.displayed_setpoint(Control::LOW),
+                 vm.displayed_setpoint(Control::HIGH));
+      } else if (vm.target_high_valid()) {
+        snprintf(buf, sizeof(buf), "\u00B7 %.1f", vm.displayed_setpoint(Control::HIGH));
+      } else if (vm.target_low_valid()) {
+        snprintf(buf, sizeof(buf), "%.1f \u00B7", vm.displayed_setpoint(Control::LOW));
+      } else {
+        snprintf(buf, sizeof(buf), "--");
+      }
+    } else if (vm.temperature_valid()) {
+      snprintf(buf, sizeof(buf), "%.1f", vm.displayed_setpoint(Control::TARGET));
     } else {
       snprintf(buf, sizeof(buf), "--");
     }
-  } else if (vm.temperature_valid()) {
-    snprintf(buf, sizeof(buf), "%.1f", vm.displayed_setpoint(Control::TARGET));
-  } else {
-    snprintf(buf, sizeof(buf), "--");
+    set_text_if_changed_(this->target_label_, this->drawn_target_, buf);
   }
-  set_text_if_changed_(this->target_label_, this->drawn_target_, buf);
   // The mode card: colored Material 3 icon(s) when the icon font is set and
   // the mode has a mapping, the text label otherwise.
   const auto icon =

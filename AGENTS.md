@@ -61,8 +61,10 @@ back to the same subscriptions.
   attribute; the configured `hvac_modes` list is only the startup fallback), fan mode selection (the entity's
   `fan_modes` attribute; the fan control only exists when the entity exposes fan modes — the configured
   `fan_modes` list is the startup fallback, empty by default, and also the only source in mock mode) and
-  setpoint adjustment — a single target setpoint in normal modes, or the low/high pair in
-  `heat_cool`. These call HA climate actions via `CustomAPIDevice::call_homeassistant_service()`
+  setpoint adjustment — a single target setpoint in `heat`/`cool`, or the low/high pair in
+  `heat_cool` (per the HA climate docs no setpoint is settable in the other modes: `auto` "cannot
+  set a temperature", `dry` targets humidity, `fan_only`/`off` have none — those modes show no
+  setpoint control at all). These call HA climate actions via `CustomAPIDevice::call_homeassistant_service()`
   (`climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
   `temperature_low` / `temperature_high`), gated by `homeassistant_services: true` in `api:`. The round trip
   closes itself: HA executes the action, the entity changes, and HA pushes the new state back to the same
@@ -84,7 +86,8 @@ back to the same subscriptions.
   - Fallback if the widget registry proves awkward: plain component that builds LVGL objects in C++ and
     attaches them to the active screen via `LvglComponent::get_screen_active()`.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
-  (one handle in normal modes, low and high handles in `heat_cool`) and a soft-edged
+  (one handle in `heat`/`cool`, low and high handles in `heat_cool`, none in the setpoint-less
+  modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
   current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above
   the zone arcs, below the handles), on a fixed dark
   background (`#161616`, the track a darker `#0F0F0F`) carrying a **state glow**:
@@ -137,8 +140,10 @@ back to the same subscriptions.
     accumulated and committed after a 500 ms pause so fast turns don't spam HA, and the uncommitted change is
     shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
     uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
-  - The selectable controls depend on the HVAC mode: the mode card plus the single target handle, or the mode
-    card plus the low/high handles in `heat_cool` — plus the fan card when the entity exposes fan modes.
+  - The selectable controls depend on the HVAC mode: the mode card plus the single target handle in
+    `heat`/`cool`, or the mode card plus the low/high handles in `heat_cool` — no setpoint control in
+    the setpoint-less modes (`auto`/`dry`/`fan_only`/`off`, whose target row the view hides too) —
+    plus the fan card when the entity exposes fan modes.
     After 30 s without any input the display returns to `IDLE`.
 
   The C++ widget consumes the `rotary_encoder` sensor and the press `binary_sensor` directly (the pattern

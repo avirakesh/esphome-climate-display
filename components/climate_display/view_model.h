@@ -80,6 +80,14 @@ class ClimateViewModel {
   void set_max_temperature(float value);
 
   bool heat_cool() const;
+  /// True when the current HVAC mode exposes a single adjustable setpoint.
+  /// HA defines a target temperature only for heat and cool: auto states
+  /// "You cannot set a temperature in this mode", dry targets humidity, and
+  /// fan_only/off have none.
+  bool single_setpoint_mode() const;
+  /// True when the mode has any setpoint: the single one (heat/cool) or the
+  /// heat_cool range.
+  bool setpoint_mode() const;
   std::string mode() const { return this->mode_; }
   std::string fan_mode() const { return this->fan_mode_; }
   /// Whether the fan control exists: the entity exposes fan modes (the

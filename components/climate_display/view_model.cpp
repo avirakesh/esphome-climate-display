@@ -34,9 +34,16 @@ void ClimateViewModel::set_mode(const std::string &mode) {
     return;
   this->mode_ = mode;
   // The set of selectable controls changed with the mode; remap the focus if
-  // it is no longer active (TARGET <-> the heat_cool bounds).
-  if (!this->control_active(this->focus_))
-    this->focus_ = this->heat_cool() ? Control::HIGH : Control::TARGET;
+  // it is no longer active (the setpoint controls differ per mode, and modes
+  // without a setpoint fall back to the always-present mode card).
+  if (!this->control_active(this->focus_)) {
+    if (this->heat_cool())
+      this->focus_ = Control::HIGH;
+    else if (this->single_setpoint_mode())
+      this->focus_ = Control::TARGET;
+    else
+      this->focus_ = Control::MODE;
+  }
   this->touch_();
 }
 
@@ -104,6 +111,10 @@ void ClimateViewModel::set_max_temperature(float value) {
 
 bool ClimateViewModel::heat_cool() const { return this->mode_ == "heat_cool"; }
 
+bool ClimateViewModel::single_setpoint_mode() const { return this->mode_ == "heat" || this->mode_ == "cool"; }
+
+bool ClimateViewModel::setpoint_mode() const { return this->single_setpoint_mode() || this->heat_cool(); }
+
 // --- interaction input ---------------------------------------------------------
 
 void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
@@ -162,9 +173,11 @@ std::vector<Control> ClimateViewModel::control_order() const {
   if (this->heat_cool()) {
     order.push_back(Control::LOW);
     order.push_back(Control::HIGH);
-  } else {
+  } else if (this->single_setpoint_mode()) {
     order.push_back(Control::TARGET);
   }
+  // Modes without a setpoint (auto, dry, fan_only, off) offer no setpoint
+  // control at all - HA sets no target temperature in them.
   return order;
 }
 
@@ -176,9 +189,10 @@ bool ClimateViewModel::control_active(Control control) const {
       // The fan control only exists when the entity exposes fan modes.
       return this->fan_mode_enabled();
     case Control::TARGET:
-      // TARGET is the single-setpoint control; LOW/HIGH only exist in
-      // heat_cool.
-      return !this->heat_cool();
+      // TARGET is the single-setpoint control; it exists only in heat/cool
+      // (HA has no target temperature in auto/dry/fan_only/off). LOW/HIGH
+      // only exist in heat_cool.
+      return this->single_setpoint_mode();
     default:  // LOW / HIGH
       return this->heat_cool();
   }
