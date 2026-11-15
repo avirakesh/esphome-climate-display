@@ -413,61 +413,51 @@ void DialView::bake_background_(int variant) {
 
 // --- center-stack fonts -------------------------------------------------------------
 
+// get_lv_font() exists under USE_LVGL_FONT, which the widget registers
+// through its LVGL "font" use. (The font::Font* convenience overload in
+// lvgl_esphome.h lives in namespace esphome::lvgl and is not visible here.)
+void DialView::apply_font_(const font::Font *font, const font::Font **slot, lv_obj_t *label) {
+  *slot = font;
+  if (font != nullptr && label != nullptr)
+    lv_obj_set_style_text_font(label, font->get_lv_font(), 0);
+}
+
 void DialView::apply_font(const font::Font *font) {
-  this->font_large_ = font;
-  // get_lv_font() exists under USE_LVGL_FONT, which the widget registers
-  // through its LVGL "font" use. (The font::Font* convenience overload in
-  // lvgl_esphome.h lives in namespace esphome::lvgl and is not visible
-  // here.)
-  if (font != nullptr && this->temp_int_label_ != nullptr)
-    lv_obj_set_style_text_font(this->temp_int_label_, font->get_lv_font(), 0);
+  this->apply_font_(font, &this->font_large_, this->temp_int_label_);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
 
 void DialView::apply_decimal_font(const font::Font *font) {
-  this->font_decimal_ = font;
-  if (font != nullptr && this->temp_dec_label_ != nullptr)
-    lv_obj_set_style_text_font(this->temp_dec_label_, font->get_lv_font(), 0);
+  this->apply_font_(font, &this->font_decimal_, this->temp_dec_label_);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
 
 void DialView::apply_unit_font(const font::Font *font) {
-  this->font_unit_ = font;
-  if (font != nullptr && this->temp_unit_label_ != nullptr)
-    lv_obj_set_style_text_font(this->temp_unit_label_, font->get_lv_font(), 0);
+  this->apply_font_(font, &this->font_unit_, this->temp_unit_label_);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
 
 void DialView::apply_text_font(const font::Font *font) {
-  this->font_text_ = font;
-  if (font != nullptr && this->action_label_ != nullptr)
-    lv_obj_set_style_text_font(this->action_label_, font->get_lv_font(), 0);
-  if (font != nullptr && this->target_label_ != nullptr)
-    lv_obj_set_style_text_font(this->target_label_, font->get_lv_font(), 0);
+  this->apply_font_(font, &this->font_text_, this->action_label_);
+  this->apply_font_(font, &this->font_text_, this->target_label_);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
 
 void DialView::apply_chip_font(const font::Font *font) {
-  this->font_chip_ = font;
-  if (font != nullptr && this->mode_card_label_ != nullptr)
-    lv_obj_set_style_text_font(this->mode_card_label_, font->get_lv_font(), 0);
-  if (font != nullptr && this->fan_card_label_ != nullptr)
-    lv_obj_set_style_text_font(this->fan_card_label_, font->get_lv_font(), 0);
+  this->apply_font_(font, &this->font_chip_, this->mode_card_label_);
+  this->apply_font_(font, &this->font_chip_, this->fan_card_label_);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
 
 void DialView::apply_mode_icon_font(const font::Font *font) {
-  this->font_mode_icon_ = font;
-  if (font != nullptr && this->mode_card_icon_ != nullptr) {
-    lv_obj_set_style_text_font(this->mode_card_icon_, font->get_lv_font(), 0);
-    lv_obj_set_style_text_font(this->mode_card_icon2_, font->get_lv_font(), 0);
-    lv_obj_set_style_text_font(this->fan_icon_, font->get_lv_font(), 0);
-  }
+  this->apply_font_(font, &this->font_mode_icon_, this->mode_card_icon_);
+  this->apply_font_(font, &this->font_mode_icon_, this->mode_card_icon2_);
+  this->apply_font_(font, &this->font_mode_icon_, this->fan_icon_);
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }

@@ -245,18 +245,19 @@ class ClimateDisplayWidget(WidgetType):
         lv_add(var.set_max_temperature(config[CONF_MAX_TEMPERATURE]))
         lv_add(var.set_hvac_modes(config[CONF_HVAC_MODES]))
         lv_add(var.set_fan_modes(config[CONF_FAN_MODES]))
-        if (font := config.get(CONF_FONT)) is not None:
-            lv_add(var.set_font(await cg.get_variable(font)))
-        if (font := config.get(CONF_FONT_DECIMAL)) is not None:
-            lv_add(var.set_decimal_font(await cg.get_variable(font)))
-        if (font := config.get(CONF_FONT_UNIT)) is not None:
-            lv_add(var.set_unit_font(await cg.get_variable(font)))
-        if (font := config.get(CONF_FONT_TEXT)) is not None:
-            lv_add(var.set_text_font(await cg.get_variable(font)))
-        if (font := config.get(CONF_FONT_CHIP)) is not None:
-            lv_add(var.set_chip_font(await cg.get_variable(font)))
-        if (font := config.get(CONF_FONT_MODE_ICON)) is not None:
-            lv_add(var.set_mode_icon_font(await cg.get_variable(font)))
+        # Optional center-stack fonts: each maps a config key to the setter
+        # that forwards it to the DialView. w.var is a codegen MockObj, so
+        # getattr(var, name)(...) emits the call.
+        for conf_key, setter_name in (
+            (CONF_FONT, "set_font"),
+            (CONF_FONT_DECIMAL, "set_decimal_font"),
+            (CONF_FONT_UNIT, "set_unit_font"),
+            (CONF_FONT_TEXT, "set_text_font"),
+            (CONF_FONT_CHIP, "set_chip_font"),
+            (CONF_FONT_MODE_ICON, "set_mode_icon_font"),
+        ):
+            if (font := config.get(conf_key)) is not None:
+                lv_add(getattr(var, setter_name)(await cg.get_variable(font)))
         if (encoder := config.get(CONF_ENCODER)) is not None:
             lv_add(var.set_encoder(await cg.get_variable(encoder)))
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:

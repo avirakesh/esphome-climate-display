@@ -67,6 +67,10 @@ class DialView {
   /// Set a label's text only when it differs from ``cache`` (and update the
   /// cache); returns true when the label was written.
   static bool set_text_if_changed_(lv_obj_t *label, std::string &cache, const char *text);
+  /// Store a font in ``slot`` and set it on ``label`` when both are present.
+  /// The ``apply_*_font`` entry points call this once per label, then
+  /// re-render once.
+  static void apply_font_(const font::Font *font, const font::Font **slot, lv_obj_t *label);
   /// Bake one background variant into an RGB565 draw buffer: the dark panel
   /// fill, the state-glow bands (skipped for variant 0, the plain variant),
   /// and the dial track ring. Variant index = glow tint index + 1.
