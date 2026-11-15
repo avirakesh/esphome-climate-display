@@ -224,6 +224,11 @@ components/
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the debounced encoder commit, the idle timeout and the connection poll (1 s), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
+  - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
+    main-loop task — `LvglComponent::loop()` drives the LVGL timers, `APIServer::loop()` delivers HA state
+    pushes, and the encoder/press callbacks fire from the input components' loops — so the view model, the
+    view's caches and the LVGL object tree need no locking; any future code path that runs off that task
+    (another core, an ISR, a task-based driver) must add synchronization.
   - **Read:** `subscribe_()` (called from `set_entity_id()`) subscribes to the bare state (HVAC mode) and the
     attributes `current_temperature`, `temperature`, `target_temp_low`, `target_temp_high`, `hvac_action`,
     `hvac_modes`, `fan_mode`, `fan_modes` and `min_temp` / `max_temp`. Each callback receives the value as a

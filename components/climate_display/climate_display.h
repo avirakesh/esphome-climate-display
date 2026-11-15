@@ -61,6 +61,14 @@ namespace esphome::climate_display {
 /// The class is a thin wiring layer: the state and interaction logic live in
 /// the pure :class:`ClimateViewModel`, the LVGL objects and geometry in the
 /// :class:`DialView`.
+///
+/// Concurrency: everything here runs on ESPHome's single main-loop task -
+/// ``LvglComponent::loop()`` drives the LVGL timers, ``APIServer::loop()``
+/// delivers HA state pushes, and the encoder/press callbacks fire from the
+/// input components' loops - so the view model, the view's caches and the
+/// LVGL object tree need no locking. This holds only while nothing runs on
+/// another task: do not drive this component from an interrupt or a second
+/// task without adding synchronization.
 class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
  public:
   // --- configuration (called from generated code) -------------------------
