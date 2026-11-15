@@ -50,10 +50,10 @@ page:
 
 ## Open improvement (component side)
 
-This is currently a config-only fix; the component should be made robust:
+The config-time half is done: the widget's `validate()` hook now **fails the
+config** when `width` or `height` is not set, with a message naming the fix.
+Still open:
 
-- warn (or fail) in the Python `validate()` hook when neither `width` nor
-  `height` is given, since the dial geometry is fixed-size, and/or
 - make the dial **scale to the widget size** (recompute geometry from the
   parent's area, e.g. on `LV_EVENT_SIZE_CHANGED`) so the widget works in
   sub-page layouts too.

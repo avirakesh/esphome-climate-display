@@ -31,6 +31,10 @@ Usage (requires ``api:`` with ``homeassistant_states: true`` and
         - id: main_page
           widgets:
             - climate_display:
+                width: 100%             # required: the fixed-size dial is
+                height: 100%            # centered on the widget, which must
+                                        # fill the display (config validation
+                                        # rejects a widget without a size)
                 entity_id: climate.living_room_ac
                 encoder: knob             # optional: a rotary_encoder sensor
                 press_button: knob_press  # optional: a binary_sensor
@@ -53,7 +57,7 @@ from esphome.components.lvgl.lvcode import lv_add, lv_obj
 from esphome.components.lvgl.types import LvCompound, LvType
 from esphome.components.lvgl.widgets import Widget, WidgetType
 from esphome.components.rotary_encoder.sensor import RotaryEncoderSensor
-from esphome.const import CONF_ENTITY_ID
+from esphome.const import CONF_ENTITY_ID, CONF_HEIGHT, CONF_WIDTH
 
 # A bare top-level section is required in the user's YAML. It exists only to
 # make the loader import this module, which registers the widget type below
@@ -186,10 +190,19 @@ class ClimateDisplayWidget(WidgetType):
         return "api"
 
     def validate(self, value):
-        # Cross-field check that can't live in the (dict-only) schema.
+        # Cross-field checks that can't live in the (dict-only) schema.
         # Defaults mirror SCHEMA; validate() runs before they are applied.
         if value.get(CONF_MIN_TEMPERATURE, 10.0) >= value.get(CONF_MAX_TEMPERATURE, 30.0):
             raise cv.Invalid("min_temperature must be lower than max_temperature")
+        # The dial geometry is fixed-size (480x480 panel coordinates) and
+        # centered on the widget, so the widget must fill the display; without
+        # an explicit size LVGL's default 100x50 clips the dial (see the
+        # component's troubleshooting notes). Fail at config time instead.
+        if CONF_WIDTH not in value or CONF_HEIGHT not in value:
+            raise cv.Invalid(
+                "the dial is fixed-size and centered on the widget: it must fill "
+                "the display - set width: 100% and height: 100%"
+            )
         return value
 
     def get_uses(self) -> tuple:

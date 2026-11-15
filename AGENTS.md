@@ -154,8 +154,10 @@ back to the same subscriptions.
   command channel, **CST816**-family capacitive touch, rotary encoder, knob-press switch, PCF8574 I²C
   expander for panel control lines. The vendor ships [ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)
   (display init, touch, LVGL UI) — the example config builds on those.
-  - The component stays panel-agnostic (LVGL runs on any `display:` platform); the board details below drive
-    only the example config and the local test target.
+  - The component is *transport*-agnostic (LVGL runs on any `display:` platform) but **not yet geometry-
+    agnostic**: the dial is hardcoded for 480×480 (see the sizing gotcha in Troubleshooting), so the
+    widget must fill a panel that size; other sizes need the `dial_view.cpp` geometry derived from the
+    parent instead. The board details below drive only the example config and the local test target.
 
 **Still open:** none — all design items decided, and the component is implemented (see section 4 for the
 version-specific findings that shaped it). The UI can be exercised without a real HA server via the widget's
@@ -267,6 +269,10 @@ The consuming device needs:
   border, padding), so a full-dial page must set its `bg_color` to the dial's
   background and zero `border_width`/`pad_all`, or a light band frames the panel
   edge ([troubleshooting/light-band-at-panel-edges.md](troubleshooting/light-band-at-panel-edges.md))
+- the widget itself must set **`width: 100%` and `height: 100%`**: the dial geometry is fixed-size and
+  centered on the widget, so an unset widget size falls back to LVGL's 100×50 and clips the dial. The
+  widget's `validate()` now rejects a size-less config outright
+  ([troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md))
 - For the CrowPanel specifically: `psram: mode: octal`, the ESP-IDF sdkconfig options and the board
   boot-sequence `on_boot:` (LCD power → LCD reset pulse → backlight) from the
   [vendor's ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)
@@ -342,6 +348,8 @@ lvgl:
       pad_all: 0
       widgets:
         - climate_display:
+            width: 100%   # required: the fixed-size dial is centered on the
+            height: 100%  # widget, which must fill the display (enforced)
             entity_id: climate.living_room_ac
             encoder: knob             # optional: a rotary_encoder sensor
             press_button: knob_press  # optional: a binary_sensor
