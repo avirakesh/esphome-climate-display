@@ -277,8 +277,8 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
       case ClimateViewModel::Intent::Type::SET_FAN_MODE:
         this->vm_.set_fan_mode(intent.mode);
         break;
-      default:
-        break;
+      case ClimateViewModel::Intent::Type::NONE:
+        break;  // unreachable: the empty() guard above filtered it
     }
     this->maybe_render_();
     return;
@@ -313,8 +313,8 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
         this->call_homeassistant_service("climate.set_fan_mode", data);
       }
       break;
-    default:
-      break;
+    case ClimateViewModel::Intent::Type::NONE:
+      break;  // unreachable: the empty() guard above filtered it
   }
 }
 

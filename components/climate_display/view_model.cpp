@@ -195,12 +195,15 @@ bool ClimateViewModel::control_active(Control control) const {
       return this->fan_mode_enabled();
     case Control::TARGET:
       // TARGET is the single-setpoint control; it exists only in heat/cool
-      // (HA has no target temperature in auto/dry/fan_only/off). LOW/HIGH
-      // only exist in heat_cool.
+      // (HA has no target temperature in auto/dry/fan_only/off).
       return this->single_setpoint_mode();
-    default:  // LOW / HIGH
+    case Control::LOW:
+    case Control::HIGH:
       return this->heat_cool();
   }
+  // Exhaustive over Control: a new enumerator must add its case here (-Wswitch
+  // flags this function). Unknown values are not active.
+  return false;
 }
 
 void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
@@ -241,9 +244,13 @@ bool ClimateViewModel::focused_value_valid() const {
       return this->target_low_valid_;
     case Control::HIGH:
       return this->target_high_valid_;
-    default:  // MODE / FAN: string lists, always committable
+    case Control::MODE:
+    case Control::FAN:
+      // String lists, always committable.
       return true;
   }
+  // Exhaustive over Control: see control_active().
+  return false;
 }
 
 ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
@@ -290,9 +297,13 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
     case Control::HIGH:
       intent.type = Intent::Type::SET_TARGET_HIGH;
       break;
-    default:
-      return intent;
+    case Control::MODE:
+    case Control::FAN:
+      break;  // cycled as lists above; unreachable here
   }
+  // A Control with no setpoint write path sends nothing.
+  if (intent.type == Intent::Type::NONE)
+    return intent;
   intent.value = this->clamp_setpoint(this->focus_, this->control_value_(this->focus_) + delta);
   return intent;
 }
@@ -370,9 +381,13 @@ float ClimateViewModel::control_value_(Control control) const {
       return this->target_low_;
     case Control::HIGH:
       return this->target_high_;
-    default:  // MODE: not a setpoint; the view never asks for it meaningfully
+    case Control::MODE:
+    case Control::FAN:
+      // Not setpoints; the view never asks for them meaningfully.
       return this->min_temperature_;
   }
+  // Exhaustive over Control: see control_active().
+  return this->min_temperature_;
 }
 
 // --- mock mode (local HA simulation) -----------------------------------------------------
