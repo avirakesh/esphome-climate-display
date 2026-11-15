@@ -890,9 +890,11 @@ DialView::GlyphInk DialView::ink_for_(const lv_font_t *font, uint32_t letter) co
   if (font == nullptr || !lv_font_get_glyph_dsc(font, &dsc, letter, letter))
     return ink;
   const int32_t line_center = font->line_height / 2;
-  // base_line - ofs_y is the ink box's TOP in line-box coordinates, so the
-  // ink center is half a box height below it.
-  const int32_t ink_center = font->base_line - dsc.ofs_y + dsc.box_h / 2;
+  // The ink box's TOP in line-box coordinates, exactly as lv_draw_letter
+  // positions it (lv_draw_label.c: line_height - base_line - box_h - ofs_y);
+  // the ink center is half a box height below it. Mirroring the renderer
+  // keeps this consistent with whatever ofs_y convention a font uses.
+  const int32_t ink_center = font->line_height - font->base_line - dsc.ofs_y - dsc.box_h / 2;
   ink.height = dsc.box_h;
   ink.offset = line_center - ink_center;
   return ink;
