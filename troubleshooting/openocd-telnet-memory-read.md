@@ -62,11 +62,34 @@ Several independent quirks, each of which alone breaks a naive client:
   address.
 
 The working launch (Espressif fork, built-in USB-Serial-JTAG driver — brew's
-upstream 0.12.0 lacks it):
+upstream 0.12.0 lacks it). The fork is built, not installed, and its config
+tree sits at `<fork>/tcl` with nothing next to the `build/openocd` binary, so
+`-s` must point at it explicitly:
 
 ```sh
-openocd -s <tcl> -f interface/esp_usb_jtag.cfg -f target/esp32s3.cfg
+<fork>/build/openocd -s <fork>/tcl \
+    -f interface/esp_usb_jtag.cfg -f target/esp32s3.cfg
 ```
+
+End to end on the reference CrowPanel (verified 2026-11-15 against a fork built
+at `~/projects/openocd-esp32`):
+
+```sh
+OPENOCD="$HOME/projects/openocd-esp32/build/openocd \
+  -s $HOME/projects/openocd-esp32/tcl \
+  -f interface/esp_usb_jtag.cfg -f target/esp32s3.cfg"
+.venv/bin/python tools/screenshot.py /dev/cu.usbmodem1101 /tmp/shot.png \
+    --reset --openocd-cmd "$OPENOCD"
+```
+
+- `--reset` sends the DTR/RTS pulse, so the panel re-boots and re-arms its
+  `screenshot_after` capture — the run is self-contained (no hand-pressing RESET).
+- `--openocd-cmd` is split on whitespace, so the fork's path must contain no
+  spaces.
+- The capture point is reproducible: with `mock: true` the state at the
+  `screenshot_after` mark is the same across boots, so capturing before and
+  after a change and comparing the two buffers is a usable render regression
+  gate (two builds that should look alike diff to **0 differing pixels**).
 
 ## Prevention
 
