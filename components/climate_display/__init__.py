@@ -167,7 +167,10 @@ SCHEMA = {
     # screen into a buffer it keeps alive and logs its address/size; the host
     # reads that memory over JTAG and writes a PNG (tools/screenshot.py).
     # The supporting C++ module is compiled out entirely when this is unset.
-    cv.Optional(CONF_SCREENSHOT_AFTER): cv.positive_int,
+    # Bounded: the seconds value becomes a uint32_t ms timer period on the
+    # device (silent overflow past ~49.7 days), and a dev capture waiting
+    # longer than an hour is never intentional.
+    cv.Optional(CONF_SCREENSHOT_AFTER): cv.int_range(min=1, max=3600),
 }
 
 
