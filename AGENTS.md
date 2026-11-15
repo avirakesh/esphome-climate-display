@@ -401,6 +401,13 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   the destination and does not accumulate across stacked bands (no error, no crash — pure
   background). Keep every glow band's `arc_opa` ≥ ~16 and ramp the composites, not one ultra-thin
   layer per step. [troubleshooting/glow-bands-invisible-low-opa.md](troubleshooting/glow-bands-invisible-low-opa.md).
+- **The CrowPanel ST7701S init sequence must match the vendor command-for-command** (panel-specific, not
+  ESPHome-version-specific — re-verify when changing panel/driver): the page-10h timing registers
+  `0xC0 [3B,00]` (RTN gate non-display periods), `0xC1`, `0xC2` decide *where the image lands in the gate
+  window* — omitting them shifts the whole UI up on the glass while the framebuffer (and JTAG screenshots,
+  which capture pre-scanout) stay perfectly centered. Matching the RGB-parallel porches alone is not
+  enough. The one deliberate deviation: we set MADCTL `0x36` to `0x00` and use `color_order: RGB`
+  (vendor `0x08`) — color order, not position. [troubleshooting/image-shifted-up-on-panel.md](troubleshooting/image-shifted-up-on-panel.md).
 - **`LV_USE_CANVAS` alone doesn't compile**: `lv_canvas_t` embeds an `lv_image_t` (guarded by
   `LV_USE_IMAGE`), so the widget registers **both** "canvas" and "image" in `get_uses()` —
   otherwise `lv_canvas_private.h` fails with `field 'img' has incomplete type`.

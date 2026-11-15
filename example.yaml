@@ -241,6 +241,13 @@ display:
       - [0x01]
       - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]
 
+      # Vendor timing registers (page 10h): without 0xC0 (RTN1/RTN3 gate
+      # non-display periods) the scan places the image shifted up on the
+      # active area - see troubleshooting/image-shifted-up-on-panel.md.
+      - [0xC0, 0x3B, 0x00]
+      - [0xC1, 0x0B, 0x02]
+      - [0xC2, 0x00, 0x02]
+
       - [0xCC, 0x10]
       - [0xCD, 0x08]
 
