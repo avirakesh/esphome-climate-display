@@ -43,6 +43,11 @@ void ClimateViewModel::set_mode(const std::string &mode) {
       this->focus_ = Control::TARGET;
     else
       this->focus_ = Control::MODE;
+    // A state push is not user input (last_input_time_ stays untouched), but
+    // it must not leave uncommitted ticks behind either: they were dialed
+    // into the old control and would commit against the remapped focus.
+    this->pending_ticks_ = 0;
+    this->encoder_preview_active_ = false;
   }
   this->touch_();
 }
@@ -199,6 +204,12 @@ bool ClimateViewModel::control_active(Control control) const {
 }
 
 void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
+  if (focus != this->focus_) {
+    // Uncommitted encoder ticks belong to the control the user dialed; they
+    // must never be applied to a different one.
+    this->pending_ticks_ = 0;
+    this->encoder_preview_active_ = false;
+  }
   this->ui_state_ = state;
   this->focus_ = focus;
   this->last_input_time_ = now;
@@ -217,9 +228,9 @@ void ClimateViewModel::move_focus_(int dir, uint32_t now) {
   int next = (index + dir) % static_cast<int>(order.size());
   if (next < 0)
     next += static_cast<int>(order.size());
-  this->focus_ = order[static_cast<size_t>(next)];
-  this->last_input_time_ = now;
-  this->touch_();
+  // Same HIGHLIGHT state, different focus: routed through set_state_ so the
+  // focus change also drops any stale in-flight ticks.
+  this->set_state_(UiState::HIGHLIGHT, order[static_cast<size_t>(next)], now);
 }
 
 bool ClimateViewModel::focused_value_valid() const {

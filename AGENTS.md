@@ -534,7 +534,15 @@ Builder now. CLI remains the interface for component development.
    no `esphome flash` command in 2026.9.1). `compile --only-generate` is handy for checking the generated C++
    without a full build.
 
-3. Build artifacts land in `.esphome/` (next to the config) — already gitignored.
+3. The pure `ClimateViewModel` has host tests (`tests/`) — `view_model.cpp` has no ESPHome/LVGL includes, so
+   they compile and run natively:
+
+   ```sh
+   clang++ -std=c++17 -I components/climate_display tests/view_model_test.cpp \
+       components/climate_display/view_model.cpp -o /tmp/view_model_test && /tmp/view_model_test
+   ```
+
+4. Build artifacts land in `.esphome/` (next to the config) — already gitignored.
 
 ## Repository layout (target)
 
@@ -556,6 +564,8 @@ Builder now. CLI remains the interface for component development.
 │       └── screenshot.cpp
 ├── tools/
 │   └── screenshot.py        # dev-only host script: read the buffer over JTAG (OpenOCD) → PNG
+├── tests/
+│   └── view_model_test.cpp  # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
 ├── config/                  # local test configs (gitignored)
 ├── .venv/                   # local Python build env (gitignored)
