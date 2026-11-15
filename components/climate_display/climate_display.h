@@ -144,6 +144,9 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void subscribe_();
   /// Call ``climate.set_temperature`` with the given attribute and value.
   void call_set_temperature_(const char *attribute, float value);
+  /// Call a climate mode service (``climate.set_hvac_mode`` /
+  /// ``climate.set_fan_mode``) with the given attribute and mode.
+  void call_set_mode_(const char *service, const char *attribute, const std::string &mode);
 
   // --- HA state callbacks (read path) -----------------------------------------
 

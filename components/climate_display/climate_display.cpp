@@ -258,64 +258,58 @@ void ClimateDisplay::on_max_temp_(StringRef state) {
 void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
   if (intent.empty())
     return;
-  if (this->vm_.mock()) {
-    // Simulate the HA round trip: apply the change locally; the confirmed
-    // "state push" is the view model update itself.
-    switch (intent.type) {
-      case ClimateViewModel::Intent::Type::SET_TEMPERATURE:
-        this->vm_.set_temperature(intent.value);
-        break;
-      case ClimateViewModel::Intent::Type::SET_TARGET_LOW:
-        this->vm_.set_target_low(intent.value);
-        break;
-      case ClimateViewModel::Intent::Type::SET_TARGET_HIGH:
-        this->vm_.set_target_high(intent.value);
-        break;
-      case ClimateViewModel::Intent::Type::SET_HVAC_MODE:
-        this->vm_.set_mode(intent.mode);
-        break;
-      case ClimateViewModel::Intent::Type::SET_FAN_MODE:
-        this->vm_.set_fan_mode(intent.mode);
-        break;
-      case ClimateViewModel::Intent::Type::NONE:
-        break;  // unreachable: the empty() guard above filtered it
-    }
-    this->maybe_render_();
-    return;
-  }
+  // One switch for both paths (every case is exhaustive after A4): in mock
+  // mode the intent is applied to the local simulated state, where the
+  // view-model update itself stands in for HA's confirmed state push, so the
+  // render happens here; the real path calls the HA service and the panel
+  // refreshes from the state push that comes back.
+  const bool mock = this->vm_.mock();
   // Silently no-op while HA is unreachable: the confirmed state (which would
-  // refresh the panel) can't come back, so don't show optimistic changes. A
-  // setpoint commit also no-ops without a valid current value.
+  // refresh the panel) can't come back, so don't show optimistic changes.
+  if (!mock && !this->is_connected())
+    return;
   switch (intent.type) {
     case ClimateViewModel::Intent::Type::SET_TEMPERATURE:
-      if (this->is_connected() && this->vm_.temperature_valid())
+      // The real path also no-ops without a valid current value.
+      if (mock)
+        this->vm_.set_temperature(intent.value);
+      else if (this->vm_.temperature_valid())
         this->call_set_temperature_("temperature", intent.value);
       break;
     case ClimateViewModel::Intent::Type::SET_TARGET_LOW:
-      if (this->is_connected() && this->vm_.target_low_valid())
+      if (mock)
+        this->vm_.set_target_low(intent.value);
+      else if (this->vm_.target_low_valid())
         this->call_set_temperature_("temperature_low", intent.value);
       break;
     case ClimateViewModel::Intent::Type::SET_TARGET_HIGH:
-      if (this->is_connected() && this->vm_.target_high_valid())
+      if (mock)
+        this->vm_.set_target_high(intent.value);
+      else if (this->vm_.target_high_valid())
         this->call_set_temperature_("temperature_high", intent.value);
       break;
     case ClimateViewModel::Intent::Type::SET_HVAC_MODE:
-      if (this->is_connected() && !intent.mode.empty()) {
-        const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
-                                                             {"hvac_mode", intent.mode}};
-        this->call_homeassistant_service("climate.set_hvac_mode", data);
-      }
+      if (mock)
+        this->vm_.set_mode(intent.mode);
+      else if (!intent.mode.empty())
+        this->call_set_mode_("climate.set_hvac_mode", "hvac_mode", intent.mode);
       break;
     case ClimateViewModel::Intent::Type::SET_FAN_MODE:
-      if (this->is_connected() && !intent.mode.empty()) {
-        const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
-                                                             {"fan_mode", intent.mode}};
-        this->call_homeassistant_service("climate.set_fan_mode", data);
-      }
+      if (mock)
+        this->vm_.set_fan_mode(intent.mode);
+      else if (!intent.mode.empty())
+        this->call_set_mode_("climate.set_fan_mode", "fan_mode", intent.mode);
       break;
     case ClimateViewModel::Intent::Type::NONE:
       break;  // unreachable: the empty() guard above filtered it
   }
+  if (mock)
+    this->maybe_render_();
+}
+
+void ClimateDisplay::call_set_mode_(const char *service, const char *attribute, const std::string &mode) {
+  const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_}, {attribute, mode}};
+  this->call_homeassistant_service(service, data);
 }
 
 void ClimateDisplay::call_set_temperature_(const char *attribute, float value) {
