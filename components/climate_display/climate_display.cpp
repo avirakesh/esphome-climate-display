@@ -48,16 +48,8 @@ std::vector<std::string> parse_quoted_list(const std::string &text) {
 void ClimateDisplay::set_obj(lv_obj_t *obj) {
   this->LvCompound::set_obj(obj);
   this->dial_.attach(obj);
-  if (this->font_ != nullptr)
-    this->dial_.apply_font(this->font_);
-  if (this->font_decimal_ != nullptr)
-    this->dial_.apply_decimal_font(this->font_decimal_);
-  if (this->font_unit_ != nullptr)
-    this->dial_.apply_unit_font(this->font_unit_);
-  if (this->font_text_ != nullptr)
-    this->dial_.apply_text_font(this->font_text_);
-  if (this->font_chip_ != nullptr)
-    this->dial_.apply_chip_font(this->font_chip_);
+  // No fonts applied here: codegen emits the setters after set_obj(), and each
+  // one forwards to the view (see the header), so they arrive on their own.
   this->view_attached_ = true;
   this->housekeeping_timer_ = lv_timer_create(&ClimateDisplay::on_housekeeping_timer_, HOUSEKEEPING_PERIOD_MS, this);
   this->maybe_render_();
@@ -66,42 +58,6 @@ void ClimateDisplay::set_obj(lv_obj_t *obj) {
 void ClimateDisplay::set_entity_id(const std::string &entity_id) {
   this->entity_id_ = entity_id;
   this->subscribe_();
-}
-
-void ClimateDisplay::set_font(const font::Font *font) {
-  this->font_ = font;
-  if (this->view_attached_)
-    this->dial_.apply_font(font);
-}
-
-void ClimateDisplay::set_decimal_font(const font::Font *font) {
-  this->font_decimal_ = font;
-  if (this->view_attached_)
-    this->dial_.apply_decimal_font(font);
-}
-
-void ClimateDisplay::set_unit_font(const font::Font *font) {
-  this->font_unit_ = font;
-  if (this->view_attached_)
-    this->dial_.apply_unit_font(font);
-}
-
-void ClimateDisplay::set_text_font(const font::Font *font) {
-  this->font_text_ = font;
-  if (this->view_attached_)
-    this->dial_.apply_text_font(font);
-}
-
-void ClimateDisplay::set_chip_font(const font::Font *font) {
-  this->font_chip_ = font;
-  if (this->view_attached_)
-    this->dial_.apply_chip_font(font);
-}
-
-void ClimateDisplay::set_mode_icon_font(const font::Font *font) {
-  this->font_mode_icon_ = font;
-  if (this->view_attached_)
-    this->dial_.apply_mode_icon_font(font);
 }
 
 void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {

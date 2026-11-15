@@ -65,9 +65,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
  public:
   // --- configuration (called from generated code) -------------------------
 
-  /// The entity to watch. Also registers the state subscriptions: the
-  /// generated code emits this setter before ``set_obj()``, and the API
-  /// server sends them to Home Assistant on (re)connect.
+  /// The entity to watch. Also registers the state subscriptions, which the
+  /// API server sends to Home Assistant on (re)connect. Codegen emits the
+  /// setters *after* ``set_obj()`` (see the implementation findings in
+  /// ``AGENTS.md``), so anything a setter configures must already be built.
   void set_entity_id(const std::string &entity_id);
   void set_temp_step(float step) {
     this->config_.temp_step = step;
@@ -92,16 +93,18 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
 
   /// Center-stack fonts (optional): the large temperature digits, the
   /// smaller decimal digit, the °C unit, the text (HVAC action + target
-  /// row), and the mode/fan card labels.
-  void set_font(const font::Font *font);
-  void set_decimal_font(const font::Font *font);
-  void set_unit_font(const font::Font *font);
-  void set_text_font(const font::Font *font);
-  void set_chip_font(const font::Font *font);
+  /// row), and the mode/fan card labels. Forwarded straight to the view,
+  /// which owns them: it only writes a font whose label exists and
+  /// re-renders once it has a view model, so these are order-independent.
+  void set_font(const font::Font *font) { this->dial_.apply_font(font); }
+  void set_decimal_font(const font::Font *font) { this->dial_.apply_decimal_font(font); }
+  void set_unit_font(const font::Font *font) { this->dial_.apply_unit_font(font); }
+  void set_text_font(const font::Font *font) { this->dial_.apply_text_font(font); }
+  void set_chip_font(const font::Font *font) { this->dial_.apply_chip_font(font); }
   /// The mode card's Material 3 icon font (optional): an icon font carrying
   /// the Material Symbols codepoints the HVAC modes map to; without it the
   /// mode card shows its text label.
-  void set_mode_icon_font(const font::Font *font);
+  void set_mode_icon_font(const font::Font *font) { this->dial_.apply_mode_icon_font(font); }
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
   void set_press_button(binary_sensor::BinarySensor *button);
 
@@ -163,12 +166,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   ClimateViewModel::Config config_{};
   ClimateViewModel vm_{};
   DialView dial_{};
-  const font::Font *font_{nullptr};
-  const font::Font *font_decimal_{nullptr};
-  const font::Font *font_unit_{nullptr};
-  const font::Font *font_text_{nullptr};
-  const font::Font *font_chip_{nullptr};
-  const font::Font *font_mode_icon_{nullptr};
+  /// The view has been built by ``set_obj()``; nothing may render before it.
   bool view_attached_{false};
   /// The view model version last rendered (initial value forces the first
   /// render).
