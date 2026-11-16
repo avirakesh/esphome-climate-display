@@ -394,8 +394,8 @@ lvgl:
       pad_all: 0
       widgets:
         - climate_display:
-            width: 100%   # required: the fixed-size dial is centered on the
-            height: 100%  # widget, which must fill the display (enforced)
+            width: 100%   # required: the dial scales to the widget's box
+            height: 100%  # (enforced; px sizes make a sub-panel dial)
             entity_id: climate.living_room_ac
             encoder: knob             # optional: a rotary_encoder sensor
             press_button: knob_press  # optional: a binary_sensor

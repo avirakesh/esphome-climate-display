@@ -48,12 +48,18 @@ page:
 
 (`align: CENTER` is then redundant: a full-size widget has nothing to align.)
 
-## Open improvement (component side)
+## Component-side follow-up (done)
 
-The config-time half is done: the widget's `validate()` hook now **fails the
+The config-time half landed first: the widget's `validate()` hook **fails the
 config** when `width` or `height` is not set, with a message naming the fix.
-Still open:
+The scaling half is done too: `DialGeometry` now scales every dimension to
+the widget's box — seeded from the panel at build time and corrected at
+runtime from `LV_EVENT_SIZE_CHANGED` (deferred and debounced; see
+[resize-rebuild-inside-layout-crash.md](resize-rebuild-inside-layout-crash.md))
+— so a px-sized widget renders a working sub-panel dial.
 
-- make the dial **scale to the widget size** (recompute geometry from the
-  parent's area, e.g. on `LV_EVENT_SIZE_CHANGED`) so the widget works in
-  sub-page layouts too.
+The explicit-size requirement stays: without it the 100×50 fallback would
+just draw a tiny dial, which is never what was meant. Fonts are
+compile-time sizes and must be scaled with the widget (ratio table in
+`example.yaml`'s font section); when they were not, the device logs a
+`text does not fit` warning naming what overflows.

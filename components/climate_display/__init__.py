@@ -31,10 +31,10 @@ Usage (requires ``api:`` with ``homeassistant_states: true`` and
         - id: main_page
           widgets:
             - climate_display:
-                width: 100%             # required: the fixed-size dial is
-                height: 100%            # centered on the widget, which must
-                                        # fill the display (config validation
-                                        # rejects a widget without a size)
+                width: 100%             # required: the dial scales to the
+                height: 100%            # widget's box (px sizes make a
+                                        # sub-panel dial; an unset size
+                                        # falls back to LVGL's 100x50)
                 entity_id: climate.living_room_ac
                 encoder: knob             # optional: a rotary_encoder sensor
                 press_button: knob_press  # optional: a binary_sensor
@@ -265,14 +265,16 @@ class ClimateDisplayWidget(WidgetType):
         # Defaults mirror SCHEMA; validate() runs before they are applied.
         if value.get(CONF_MIN_TEMPERATURE, 10.0) >= value.get(CONF_MAX_TEMPERATURE, 30.0):
             raise cv.Invalid("min_temperature must be lower than max_temperature")
-        # The dial geometry is fixed-size (480x480 panel coordinates) and
-        # centered on the widget, so the widget must fill the display; without
-        # an explicit size LVGL's default 100x50 clips the dial (see the
-        # component's troubleshooting notes). Fail at config time instead.
+        # The dial scales to the widget's resolved box, but the box must be
+        # explicit: without width/height LVGL's default 100x50 applies and
+        # the dial renders at that tiny size (see the component's
+        # troubleshooting notes). Fail at config time instead.
         if CONF_WIDTH not in value or CONF_HEIGHT not in value:
             raise cv.Invalid(
-                "the dial is fixed-size and centered on the widget: it must fill "
-                "the display - set width: 100% and height: 100%"
+                "the dial scales to the widget's box, so the size must be "
+                "explicit: set width/height to 100% for the full panel, or to "
+                "px sizes for a sub-panel dial (unset falls back to LVGL's "
+                "100x50)"
             )
         return value
 
