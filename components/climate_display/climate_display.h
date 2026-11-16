@@ -191,6 +191,8 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   lv_timer_t *housekeeping_timer_{nullptr};
   lv_timer_t *mock_timer_{nullptr};
   uint32_t last_connection_poll_{0};
+  /// Housekeeping tick counter gating the ~2 s text-fit warn poll.
+  uint8_t fit_warn_div_{0};
 
 #ifdef CLIMATE_DISPLAY_SCREENSHOT
   Screenshot screenshot_{};

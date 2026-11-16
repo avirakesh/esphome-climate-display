@@ -47,8 +47,10 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   g.pip_size = std::max<int32_t>(1, g.ring_width - scaled(4, base));
   g.pip_core_radius = scaled_min_one(3, base);
 
-  g.action_y = -scaled(87, base);
-  g.target_y = scaled(89, base);
+  g.action_y = -scaled(87, base);  // fallbacks: used only without font ink
+  g.target_y = scaled(89, base);   // metrics (see action_ink_gap below)
+  g.action_ink_gap = scaled(41, base);
+  g.target_ink_gap = scaled(45, base);
   g.digit_letter_space = scaled(5, base);
 
   g.card_w = scaled(92, base);

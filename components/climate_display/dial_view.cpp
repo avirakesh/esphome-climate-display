@@ -1,8 +1,10 @@
 #include "dial_view.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -215,7 +217,7 @@ void DialView::attach(lv_obj_t *parent) {
   this->action_label_ = lv_label_create(parent);
   lv_label_set_text(this->action_label_, "--");
   lv_obj_set_style_text_color(this->action_label_, TEXT_COLOR, 0);
-  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, this->geom_.action_y);
+  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, this->action_y_());
 
   // The current temperature: large digits, with the °C unit (ink top at the
   // digits' ink top) and the smaller decimal digit (ink bottom at the digits'
@@ -247,7 +249,7 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_flex_flow(this->target_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->target_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->geom_.target_y);
+  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->target_y_());
 
   this->target_label_ = lv_label_create(this->target_row_);
   lv_label_set_text(this->target_label_, "--");
@@ -300,9 +302,9 @@ void DialView::attach(lv_obj_t *parent) {
 
   // --- offline pill ----------------------------------------------------------------
   this->offline_pill_ = lv_obj_create(parent);
-  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, this->geom_.pill_h);
+  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, this->pill_h_());
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
-  lv_obj_set_style_radius(this->offline_pill_, this->geom_.pill_radius, 0);
+  lv_obj_set_style_radius(this->offline_pill_, this->pill_h_() / 2, 0);
   lv_obj_set_style_bg_color(this->offline_pill_, lv_palette_main(LV_PALETTE_RED), 0);
   lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
   lv_obj_clear_flag(this->offline_pill_, LV_OBJ_FLAG_SCROLLABLE);
@@ -449,8 +451,7 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_set_style_bg_grad(this->pip_current_, &this->pip_grad_, 0);
 
   lv_obj_set_style_text_letter_space(this->temp_int_label_, this->geom_.digit_letter_space, 0);
-  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, this->geom_.action_y);
-  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->geom_.target_y);
+  this->relayout_stack_();  // action/target/pill placement is font-metric-derived
 
   lv_obj_set_size(this->mode_card_, this->geom_.card_w, this->geom_.card_h);
   lv_obj_set_style_radius(this->mode_card_, this->geom_.card_radius, 0);
@@ -462,8 +463,6 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, mode_x, this->geom_.card_y);
   lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, this->geom_.fan_card_x, this->geom_.card_y);
 
-  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, this->geom_.pill_h);
-  lv_obj_set_style_radius(this->offline_pill_, this->geom_.pill_radius, 0);
   lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
 
@@ -495,7 +494,7 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   this->drawn_arc_lo_ = this->drawn_arc_hi_ = -8;
   this->focus_drawn_ = false;
 
-  this->layout_temp_();
+  this->relayout_stack_();
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
@@ -513,6 +512,7 @@ void DialView::apply_font_(const font::Font *font, const font::Font **slot, lv_o
 
 void DialView::apply_font(const font::Font *font) {
   this->apply_font_(font, &this->font_large_, this->temp_int_label_);
+  this->relayout_stack_();  // the digits' ink metrics feed the derived offsets
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
@@ -532,6 +532,7 @@ void DialView::apply_unit_font(const font::Font *font) {
 void DialView::apply_text_font(const font::Font *font) {
   this->apply_font_(font, &this->font_text_, this->action_label_);
   this->apply_font_(font, &this->font_text_, this->target_label_);
+  this->relayout_stack_();  // the cap/digit ink metrics feed the derived offsets
   if (this->vm_ != nullptr)
     this->render(*this->vm_);
 }
@@ -1041,6 +1042,122 @@ DialView::GlyphInk DialView::ink_for_(const lv_font_t *font, uint32_t letter) co
   ink.height = dsc.box_h;
   ink.offset = line_center - ink_center;
   return ink;
+}
+
+// --- font-metric-derived center-stack placement -----------------------------------
+//
+// The action label and target row sit at fixed geometry offsets only as a
+// fallback: the real placement derives from the fonts' ink metrics so the
+// vertical rhythm (ink gaps) holds when the user scales the fonts without an
+// exactly proportional line height - fonts' ascent/descent ratios differ
+// across sizes and families, and the geometry constants encode one font
+// family's metrics at 480. At the design pairing (the reference fonts at
+// 480) the derivation reproduces the design constants exactly.
+
+int32_t DialView::action_y_() const {
+  const lv_font_t *large = this->font_large_ == nullptr ? nullptr : this->font_large_->get_lv_font();
+  const lv_font_t *text = this->font_text_ == nullptr ? nullptr : this->font_text_->get_lv_font();
+  const GlyphInk digits = this->ink_for_(large, '2');
+  const GlyphInk cap = this->ink_for_(text, 'H');  // cap height: the action's stable top
+  if (digits.height == 0 || cap.height == 0)
+    return this->geom_.action_y;
+  // The digits are ink-centered on the dial center, their ink top at
+  // -(h/2); lift the action by the ink gap and center its cap box there.
+  const int32_t digits_ink_top = -(digits.height / 2);
+  const int32_t cap_center = digits_ink_top - this->geom_.action_ink_gap - (cap.height - cap.height / 2);
+  return cap_center + cap.offset;  // label box center from the ink center (ink_for_ sign)
+}
+
+int32_t DialView::target_y_() const {
+  const lv_font_t *large = this->font_large_ == nullptr ? nullptr : this->font_large_->get_lv_font();
+  const lv_font_t *text = this->font_text_ == nullptr ? nullptr : this->font_text_->get_lv_font();
+  const GlyphInk digits = this->ink_for_(large, '2');
+  const GlyphInk digit = this->ink_for_(text, '2');  // the row shows digits ("22.0 · 26.0")
+  if (digits.height == 0 || digit.height == 0)
+    return this->geom_.target_y;
+  const int32_t digits_ink_bottom = -(digits.height / 2) + digits.height;
+  const int32_t target_ink_top = digits_ink_bottom + this->geom_.target_ink_gap;
+  const int32_t digit_center = target_ink_top + digit.height / 2;
+  return digit_center + digit.offset;
+}
+
+int32_t DialView::pill_h_() const {
+  // The pill's label carries the (fixed-size) LVGL default font: a shrunk
+  // pill must never clip it. Design height wins whenever it clears the text
+  // (at 480: 28 >= 17 + 4, pixels unchanged).
+  const lv_font_t *lf = lv_obj_get_style_text_font(this->offline_pill_, LV_PART_MAIN);
+  const int32_t min_h = (lf == nullptr ? 0 : lf->line_height) + 4;
+  return std::max(this->geom_.pill_h, min_h);
+}
+
+void DialView::relayout_stack_() {
+  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, this->action_y_());
+  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->target_y_());
+  const int32_t ph = this->pill_h_();
+  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, ph);
+  lv_obj_set_style_radius(this->offline_pill_, ph / 2, 0);
+  this->layout_temp_();
+}
+
+// --- fit warnings -------------------------------------------------------------------
+//
+// The dial geometry scales with the box, the fonts are user-supplied
+// compile-time sizes: a consumer that resizes the widget without scaling the
+// fonts gets text that no longer fits. Geometry can't fix that (the fonts are
+// fixed), so say so once - the fix is the font sizes (roughly scale them with
+// the widget, e.g. x0.75 for a 360 box on a 480 panel).
+
+void DialView::warn_fit_() {
+  // A text box is inside the ring when its worst corner clears the circle of
+  // inner_r around the dial center (the center stack is centered at x=0).
+  const int32_t inner_r = this->geom_.dial_size / 2 - this->geom_.ring_width;
+  auto outside_ring = [inner_r](int32_t w, int32_t h, int32_t cy) {
+    const int32_t hw = w / 2;
+    const int32_t top = std::abs(cy - h / 2), bottom = std::abs(cy + h / 2);
+    const int32_t vy = top > bottom ? top : bottom;
+    return hw * hw + vy * vy > inner_r * inner_r;
+  };
+  std::string report;
+  if (outside_ring(lv_obj_get_width(this->action_label_), lv_obj_get_height(this->action_label_),
+                   this->action_y_()))
+    report += "action text overflows the dial ring; ";
+  const GlyphInk digits =
+      this->ink_for_(this->font_large_ == nullptr ? nullptr : this->font_large_->get_lv_font(), '2');
+  if (digits.height > 0) {
+    const int32_t w_col = std::max(lv_obj_get_width(this->temp_unit_label_),
+                                   lv_obj_is_visible(this->temp_dec_label_)
+                                       ? lv_obj_get_width(this->temp_dec_label_)
+                                       : 0);
+    // The unit/decimal column is ink-aligned inside the digits' span, so the
+    // group's box is (digits + column) wide, one digit-height tall, centered.
+    if (outside_ring(lv_obj_get_width(this->temp_int_label_) + w_col, digits.height, 0))
+      report += "temperature group overflows the dial ring; ";
+  }
+  if (outside_ring(lv_obj_get_width(this->target_row_), lv_obj_get_height(this->target_row_), this->target_y_()))
+    report += "target row overflows the dial ring; ";
+  // Cards have fixed sizes: their content (icon row or text, for the mode
+  // card) overflows past a card's edge when wider or taller than it. The
+  // fan card's text is entity-driven ("Medium", "Sleep", ... - any length),
+  // and icon fonts are fixed px sizes like the text fonts, so height
+  // overflows are as common as width ones on a shrunken dial. Checked only
+  // while actually shown.
+  lv_obj_t *mode_content = nullptr;
+  if (lv_obj_is_visible(this->mode_icon_row_))
+    mode_content = this->mode_icon_row_;
+  else if (lv_obj_is_visible(this->mode_card_label_))
+    mode_content = this->mode_card_label_;
+  if (mode_content != nullptr && (lv_obj_get_width(mode_content) > this->geom_.card_w ||
+                                  lv_obj_get_height(mode_content) > this->geom_.card_h))
+    report += "mode card content exceeds the card; ";
+  if (lv_obj_is_visible(this->fan_card_) && (lv_obj_get_width(this->fan_row_) > this->geom_.fan_card_w ||
+                                             lv_obj_get_height(this->fan_row_) > this->geom_.card_h))
+    report += "fan card content exceeds the card; ";
+  if (report == this->warned_fit_)
+    return;
+  this->warned_fit_ = std::move(report);
+  if (!this->warned_fit_.empty())
+    ESP_LOGW(TAG, "text does not fit: %s(scale the fonts - icon font included - with the widget size)",
+             this->warned_fit_.c_str());
 }
 
 void DialView::layout_temp_() {

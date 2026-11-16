@@ -19,6 +19,9 @@ constexpr const char *TAG = "climate_display";
 constexpr uint32_t HOUSEKEEPING_PERIOD_MS = 100;
 /// How often the HA connection state is checked for the offline indicator.
 constexpr uint32_t CONNECTION_POLL_PERIOD_MS = 1000;
+/// Text-fit check cadence: every 20 housekeeping ticks (2 s). Overflow is a
+/// static sizing mistake, so a short lag before the warning is fine.
+constexpr uint8_t FIT_WARN_PERIOD_POLLS = 20;
 /// How often the simulated current temperature changes in mock mode.
 constexpr uint32_t MOCK_PERIOD_MS = 1000;
 
@@ -183,6 +186,12 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
   // pending_*_ fields in DialView): runs here, on the main-loop task,
   // outside LVGL's layout pass.
   self->dial_.poll_pending_box_();
+  // Text-fit check every ~2 s: catches a font choice that no longer fits a
+  // resized dial (the warnings are diff-gated in DialView, cheap to poll).
+  if (++self->fit_warn_div_ >= FIT_WARN_PERIOD_POLLS) {
+    self->fit_warn_div_ = 0;
+    self->dial_.warn_fit_();
+  }
   self->maybe_render_();
 }
 

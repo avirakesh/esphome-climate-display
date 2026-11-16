@@ -239,6 +239,16 @@ components/
     reset — `apply_box_`) is deferred to the housekeeping poll until the box
     settles, never run inside the event
     ([troubleshooting/resize-rebuild-inside-layout-crash.md](troubleshooting/resize-rebuild-inside-layout-crash.md)).
+    Center-stack placement is font-metric-derived: `action_y_()`/`target_y_()`
+    place the action label and target row from the fonts' ink metrics plus two
+    geometry ink-gap constants, so the vertical rhythm holds when the user's
+    font sizes scale without proportional line heights (at the reference
+    pairing the derivation reproduces the design offsets exactly; the geometry
+    offsets are the no-metrics fallback). `pill_h_()` never shrinks the pill
+    below its fixed-size default font. `warn_fit_()` (2 s poll) warns once per
+    distinct state when text or icons overflow the ring's inner circle or a
+    mode/fan card — the fonts are compile-time constants, so the only fix is
+    the YAML's `size:`s.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the debounced encoder commit, the idle timeout, the connection poll (1 s) and the deferred dial
     rebuild (`DialView::poll_pending_box_`), and a separate mock timer
@@ -307,7 +317,8 @@ The consuming device needs:
   `100%`/`100%` is the full-panel dial; a px size makes a sub-panel dial (the geometry seeds from the
   display config and corrects to the resolved box; a non-square box in-scribes the dial). The five text
   fonts are compile-time sizes — scale them with the widget (e.g. ×0.75 for 360 on 480) so the center
-  stack keeps fitting the dial
+  stack keeps fitting the dial; when something overflows, the device logs
+  `text does not fit: … (scale the fonts - icon font included - with the widget size)`
 - For the CrowPanel specifically: `psram: mode: octal`, the ESP-IDF sdkconfig options and the board
   boot-sequence `on_boot:` (LCD power → LCD reset pulse → backlight) from the
   [vendor's ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)

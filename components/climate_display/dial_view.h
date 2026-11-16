@@ -36,6 +36,9 @@ class DialView {
   /// across one call. Driven from the housekeeping timer (never from the
   /// LVGL event itself - see the pending_*_ fields).
   void poll_pending_box_();
+  /// Periodic text-fit check (driven from the housekeeping timer): warns
+  /// once per distinct overflow about fonts that do not scale with the box.
+  void warn_fit_();
 
  private:
   /// The ink (glyph box) metrics of one letter, used to align label text by
@@ -89,6 +92,22 @@ class DialView {
   /// The ink metrics of ``letter`` in ``font`` (all zeros when the font or
   /// the glyph is unavailable).
   GlyphInk ink_for_(const lv_font_t *font, uint32_t letter) const;
+  /// The action label's y offset: derived from the fonts' ink metrics and
+  /// geom_.action_ink_gap (action ink bottom -> digits ink top), so the
+  /// vertical rhythm of the center stack holds when the user's font sizes do
+  /// not scale exactly with the dial. Falls back to geom_.action_y without
+  /// usable ink metrics.
+  int32_t action_y_() const;
+  /// The target row's y offset, the same derivation below the digits
+  /// (digits ink bottom -> target ink top).
+  int32_t target_y_() const;
+  /// The offline pill's height: at least geom_.pill_h, but never smaller
+  /// than its (unscaled, LVGL-default) label font's line height plus a
+  /// breathing gap - a scaled-down pill must still fit its fixed text.
+  int32_t pill_h_() const;
+  /// Re-align the objects whose placement is font-metric-derived (after
+  /// attach, a font change, or a box rebuild).
+  void relayout_stack_();
   /// Center the temperature group (digits + unit/decimal column) on the
   /// dial, ink-aligned.
   void layout_temp_();
@@ -248,6 +267,9 @@ class DialView {
   /// when it changed, and "--" for the empty initial state is the label's
   /// creation text):
   std::string drawn_action_;
+  /// warn_fit_ (the last report logged; the warning re-fires only when the
+  /// text/box/font combination changes again):
+  std::string warned_fit_;
   /// render_focus_if_changed_ (the gate; render_focus_ itself stays uncached
   /// as a unit — it only runs when the gate fires):
   bool focus_drawn_{false};

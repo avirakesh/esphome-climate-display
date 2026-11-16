@@ -40,6 +40,7 @@ static void test_design_base_exact() {
   CHECK(g.pip_core_radius == 3);
   CHECK(g.action_y == -87);
   CHECK(g.target_y == 89);
+  CHECK(g.action_ink_gap == 41 && g.target_ink_gap == 45);  // center-stack rhythm
   CHECK(g.digit_letter_space == 5);
   CHECK(g.card_w == 92);
   CHECK(g.fan_card_w == 134);
@@ -88,6 +89,7 @@ static void test_half_scale() {
   CHECK(g.card_y == 82);  // ring_radius - 34/2
   CHECK(g.action_y == -43);  // -87 / 2 truncates toward zero
   CHECK(g.target_y == 44);
+  CHECK(g.action_ink_gap == 20 && g.target_ink_gap == 22);
   CHECK(g.glow_outer == 121);  // (240 + 2) / 2
   // Bands: track inner edge 94, span 27, min width 2, step (27-2)/7 = 3.
   const int32_t expected[ecd::DialGeometry::GLOW_BAND_COUNT] = {27, 24, 21, 18, 15, 12, 9, 6};
@@ -126,6 +128,8 @@ static void test_monotone() {
   CHECK(small.card_w <= big.card_w);
   CHECK(small.fan_card_w <= big.fan_card_w);
   CHECK(small.pill_h <= big.pill_h);
+  CHECK(small.action_ink_gap <= big.action_ink_gap);
+  CHECK(small.target_ink_gap <= big.target_ink_gap);
   CHECK(small.glow_outer <= big.glow_outer);
   CHECK(small.handle_grow_highlight <= big.handle_grow_highlight);
 }

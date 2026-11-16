@@ -44,8 +44,16 @@ struct DialGeometry {
   /// Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
   /// the HVAC action above the current temperature, the target row below it
   /// (the temperature group is centered on the dial).
-  int32_t action_y;
-  int32_t target_y;
+  int32_t action_y;   ///< fallback for DialView::action_y_ (no font metrics)
+  int32_t target_y;   ///< fallback for DialView::target_y_ (no font metrics)
+  /// Center-stack ink gaps (design constants, measured from the reference):
+  /// action ink bottom -> digits ink top, and digits ink bottom -> target ink
+  /// top. The label positions derive from these plus the fonts' actual ink
+  /// metrics (DialView::action_y_ / target_y_), so the vertical rhythm holds
+  /// when the user's font sizes do not scale exactly with the dial (fonts'
+  /// line-height-to-size ratios are not equal across sizes and families).
+  int32_t action_ink_gap;
+  int32_t target_ink_gap;
   /// The inter-digit gap of the large temperature digits (the reference's
   /// digits sit looser than the font's natural tracking).
   int32_t digit_letter_space;
