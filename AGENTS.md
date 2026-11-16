@@ -175,6 +175,7 @@ components/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction state + intents
+    ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
     ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
     └── screenshot.h/.cpp       # dev-only: one-shot capture of the screen to a kept-alive buffer (compile-switched)
 ```
@@ -536,12 +537,14 @@ Builder now. CLI remains the interface for component development.
    no `esphome flash` command in 2026.9.1). `compile --only-generate` is handy for checking the generated C++
    without a full build.
 
-3. The pure `ClimateViewModel` has host tests (`tests/`) — `view_model.cpp` has no ESPHome/LVGL includes, so
-   they compile and run natively:
+3. The pure modules (`ClimateViewModel`, `DialGeometry`) have host tests (`tests/`) — their `.cpp`
+   files have no ESPHome/LVGL includes, so they compile and run natively:
 
    ```sh
    clang++ -std=c++17 -I components/climate_display tests/view_model_test.cpp \
        components/climate_display/view_model.cpp -o /tmp/view_model_test && /tmp/view_model_test
+   clang++ -std=c++17 -I components/climate_display tests/dial_geometry_test.cpp \
+       components/climate_display/dial_geometry.cpp -o /tmp/dial_geometry_test && /tmp/dial_geometry_test
    ```
 
 4. Build artifacts land in `.esphome/` (next to the config) — already gitignored.
@@ -560,6 +563,8 @@ Builder now. CLI remains the interface for component development.
 │       ├── climate_display.cpp
 │       ├── view_model.h
 │       ├── view_model.cpp
+│       ├── dial_geometry.h
+│       ├── dial_geometry.cpp
 │       ├── dial_view.h
 │       ├── dial_view.cpp
 │       ├── screenshot.h
@@ -567,7 +572,8 @@ Builder now. CLI remains the interface for component development.
 ├── tools/
 │   └── screenshot.py        # dev-only host script: read the buffer over JTAG (OpenOCD) → PNG
 ├── tests/
-│   └── view_model_test.cpp  # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
+│   ├── view_model_test.cpp     # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
+│   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
 ├── config/                  # local test configs (gitignored)
 ├── .venv/                   # local Python build env (gitignored)

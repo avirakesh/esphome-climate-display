@@ -17,22 +17,10 @@ constexpr const char *TAG = "climate_display.dial";
 /// Size of the scratch buffers used to format label text.
 constexpr size_t TEXT_BUFFER_SIZE = 24;
 
-// Dial geometry. The dial is a 270-degree arc with the gap at the bottom:
-// 135 deg is bottom-left, 270 deg is the top, 405 deg (=45) bottom-right.
-// LVGL angles are 0 deg at 3 o'clock, increasing clockwise.
-constexpr int32_t PANEL_SIZE = 480;  // the round panel the dial fills
-constexpr int32_t DIAL_SIZE = 420;
-constexpr int32_t RING_WIDTH = 22;
-/// The arc is drawn inwards from the object's outer size (the ring spans
-/// half_size - width .. half_size), so the ring path — and the setpoint
-/// handles — sit at half_size - width/2.
-constexpr int32_t RING_RADIUS = (DIAL_SIZE - RING_WIDTH) / 2;
-constexpr int32_t HANDLE_SIZE = 34;
-constexpr int32_t HANDLE_RING_WIDTH = 5;
-/// The current-temperature pip: a soft-edged dot on the ring (radial
-/// gradient: opaque core, transparent edge), slightly smaller than the
-/// track width (drawn above the zone arcs, below the setpoint handles).
-constexpr int32_t PIP_SIZE = RING_WIDTH - 4;
+// Dial angles; all pixel dimensions live in the geometry (dial_geometry.h).
+// The dial is a 270-degree arc with the gap at the bottom: 135 deg is
+// bottom-left, 270 deg is the top, 405 deg (=45) bottom-right. LVGL angles
+// are 0 deg at 3 o'clock, increasing clockwise.
 constexpr float DIAL_START_ANGLE = 135.0f;
 constexpr float DIAL_SWEEP = 270.0f;
 constexpr float PI = 3.14159265f;
@@ -65,36 +53,6 @@ const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
 const lv_color_t PIP_STOP_COLORS[] = {lv_color_white(), lv_color_white()};
 const lv_opa_t PIP_STOP_OPAS[] = {LV_OPA_COVER, LV_OPA_TRANSP};
 const uint8_t PIP_STOP_FRACS[] = {0, 255};
-/// Radius (px) of the fully-opaque core; the falloff runs from here to the
-/// pip's edge.
-constexpr int32_t PIP_CORE_RADIUS = 3;
-
-// Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
-// the HVAC action above the current temperature, the target row below it
-// (the temperature group is centered on the dial).
-constexpr int32_t ACTION_Y_OFFSET = -87;
-constexpr int32_t TARGET_Y_OFFSET = 89;
-
-// Mode/fan cards in the dial's bottom gap: rounded rectangles with a filled
-// surface (a lighter tone than the panel background), no border. The fan
-// card is wider than the mode card: it holds the fan glyph plus the mode
-// word ("Medium" at chip size is the longest), while the mode card is icon-
-// only (or short words like "Heat Cool"). The offsets center the unequal
-// pair as a block, and keep the cards' outer top corners clear of the dial
-// ring's end caps (the closest point sits ~13 px from the cap center).
-constexpr int32_t CARD_WIDTH = 92;
-constexpr int32_t FAN_CARD_WIDTH = 134;
-constexpr int32_t CARD_HEIGHT = 52;
-constexpr int32_t CARD_RADIUS = 14;
-// The offsets center the unequal pair as a block (pair block spans ±119).
-constexpr int32_t MODE_CARD_X_OFFSET = 73;  // mode at −X (the "−" position)
-constexpr int32_t FAN_CARD_X_OFFSET = 52;   // fan at +X (the "+" position)
-constexpr int32_t CARD_Y_OFFSET = RING_RADIUS - 34;  // in the dial's bottom gap
-/// Size pop (px added to width and height) for a setpoint handle while its
-/// control is HIGHLIGHTED (+4) or SELECTED (+8) — a stepped pop so the two
-/// focus states are easy to tell apart.
-constexpr int32_t HANDLE_HIGHLIGHT_GROW = 4;
-constexpr int32_t HANDLE_SELECTED_GROW = 8;
 
 /// First letter capitalized for display (the reference shows "Idle"); the
 /// view model keeps the raw value HA pushed.
@@ -248,7 +206,7 @@ void DialView::attach(lv_obj_t *parent) {
   this->action_label_ = lv_label_create(parent);
   lv_label_set_text(this->action_label_, "--");
   lv_obj_set_style_text_color(this->action_label_, TEXT_COLOR, 0);
-  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, ACTION_Y_OFFSET);
+  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, this->geom_.action_y);
 
   // The current temperature: large digits, with the °C unit (ink top at the
   // digits' ink top) and the smaller decimal digit (ink bottom at the digits'
@@ -259,7 +217,7 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_set_style_text_color(this->temp_int_label_, TEXT_COLOR, 0);
   // The reference's digits sit looser than Montserrat's natural tracking;
   // widen the inter-digit gap to match.
-  lv_obj_set_style_text_letter_space(this->temp_int_label_, 5, 0);
+  lv_obj_set_style_text_letter_space(this->temp_int_label_, this->geom_.digit_letter_space, 0);
 
   this->temp_dec_label_ = lv_label_create(parent);
   lv_label_set_text(this->temp_dec_label_, "");
@@ -280,7 +238,7 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_flex_flow(this->target_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->target_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, TARGET_Y_OFFSET);
+  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->geom_.target_y);
 
   this->target_label_ = lv_label_create(this->target_row_);
   lv_label_set_text(this->target_label_, "--");
@@ -291,7 +249,7 @@ void DialView::attach(lv_obj_t *parent) {
   // position (right); render() re-centers the mode card while the fan card
   // is hidden.
   this->mode_card_ = this->create_card_(parent, &this->mode_card_label_);
-  lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -MODE_CARD_X_OFFSET, CARD_Y_OFFSET);
+  lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -this->geom_.mode_card_x, this->geom_.card_y);
   // The mode card's icon(s): a centered flex row of one or two icon labels
   // (heat_cool needs a label per glyph for the two-color pair; the 6 px
   // column gap separates them — visible only with two labels). render()
@@ -303,7 +261,7 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_flex_flow(this->mode_icon_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->mode_icon_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(this->mode_icon_row_, 6, 0);
+  lv_obj_set_style_pad_column(this->mode_icon_row_, this->geom_.card_pad_column, 0);
   lv_obj_center(this->mode_icon_row_);
   lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
   this->mode_card_icon_ = lv_label_create(this->mode_icon_row_);
@@ -311,8 +269,8 @@ void DialView::attach(lv_obj_t *parent) {
   lv_label_set_text(this->mode_card_icon_, "");
   lv_label_set_text(this->mode_card_icon2_, "");
   this->fan_card_ = this->create_card_(parent, &this->fan_card_label_);
-  lv_obj_set_size(this->fan_card_, FAN_CARD_WIDTH, CARD_HEIGHT);
-  lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, FAN_CARD_X_OFFSET, CARD_Y_OFFSET);
+  lv_obj_set_size(this->fan_card_, this->geom_.fan_card_w, this->geom_.card_h);
+  lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, this->geom_.fan_card_x, this->geom_.card_y);
   // Fan card contents in a centered flex row: fan glyph + mode text (the
   // icon shows when the icon font is set; render() picks the glyph).
   this->fan_row_ = lv_obj_create(this->fan_card_);
@@ -322,7 +280,7 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_clear_flag(this->fan_row_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_flex_flow(this->fan_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->fan_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(this->fan_row_, 6, 0);
+  lv_obj_set_style_pad_column(this->fan_row_, this->geom_.card_pad_column, 0);
   lv_obj_center(this->fan_row_);
   this->fan_icon_ = lv_label_create(this->fan_row_);
   lv_label_set_text(this->fan_icon_, "");
@@ -333,11 +291,11 @@ void DialView::attach(lv_obj_t *parent) {
 
   // --- offline pill ----------------------------------------------------------------
   this->offline_pill_ = lv_obj_create(parent);
-  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, 28);
-  lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, 8);
-  lv_obj_set_style_radius(this->offline_pill_, 14, 0);
+  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, this->geom_.pill_h);
+  lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
+  lv_obj_set_style_radius(this->offline_pill_, this->geom_.pill_radius, 0);
   lv_obj_set_style_bg_color(this->offline_pill_, lv_palette_main(LV_PALETTE_RED), 0);
-  lv_obj_set_style_pad_all(this->offline_pill_, 6, 0);
+  lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
   lv_obj_clear_flag(this->offline_pill_, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_clear_flag(this->offline_pill_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t *offline_text = lv_label_create(this->offline_pill_);
@@ -352,22 +310,15 @@ void DialView::attach(lv_obj_t *parent) {
 
 // --- background baking -----------------------------------------------------------------
 
-// The glow's concentric bands: inner radii 188, 195, ... 237 (188 = the ring's
-// inner edge), each spanning (GLOW_OUTER - width .. GLOW_OUTER). Solid arc
-// fills with stacked opacities read as a gradient; the per-band opa stays
-// >= ~16 because the RGB565 blend rounds smaller steps away
-// (troubleshooting/glow-bands-invisible-low-opa.md), and bands beat a true
-// full-panel radial gradient because that trips the task watchdog
-// (troubleshooting/full-panel-radial-gradient-watchdog.md).
-struct GlowBand {
-  int32_t width;
-  lv_opa_t opa;  // stacked across the bands
-};
-constexpr int32_t GLOW_OUTER = 241;  // just past the panel half-size
-static const GlowBand GLOW_BANDS[] = {
-    {53, 18},  {46, 24},  {39, 30},  {32, 36},
-    {25, 42},  {18, 48},  {11, 54},  {4, 60},
-};
+// The glow's stacked band opacities: the widths are geometry
+// (geom_.glow_band_width - the bands span from the track's inner edge out to
+// geom_.glow_outer, each ending at glow_outer), and stacked opacities read
+// as a gradient. The opacities are not a pixel dimension, so they live
+// here; each stays >= ~16 because the RGB565 blend rounds smaller steps
+// away (troubleshooting/glow-bands-invisible-low-opa.md), and stacked bands
+// beat a true full-panel radial gradient because that trips the task
+// watchdog (troubleshooting/full-panel-radial-gradient-watchdog.md).
+static const lv_opa_t GLOW_BAND_OPAS[DialGeometry::GLOW_BAND_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
 
 void DialView::bake_background_(int variant) {
   // Variant index = glow tint index + 1; variant 0 is the plain (unglowed)
@@ -377,10 +328,11 @@ void DialView::bake_background_(int variant) {
   // leave the slot null: the canvas is only repointed after a successful
   // allocation, so a failed bake can never leave the panel on a half-
   // baked or unintended variant.
-  lv_draw_buf_t *buf = lv_draw_buf_create(PANEL_SIZE, PANEL_SIZE, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+  lv_draw_buf_t *buf =
+      lv_draw_buf_create(this->geom_.panel_w, this->geom_.panel_h, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
   if (buf == nullptr) {
     ESP_LOGE(TAG, "background bake failed: no PSRAM for variant %d (%d bytes needed)", variant,
-             static_cast<int>(PANEL_SIZE * PANEL_SIZE * 2));
+             static_cast<int>(this->geom_.panel_w * this->geom_.panel_h * 2));
     return;
   }
   this->bg_bufs_[variant] = buf;
@@ -392,7 +344,7 @@ void DialView::bake_background_(int variant) {
   lv_layer_t layer;
   lv_canvas_init_layer(this->bg_canvas_, &layer);
 
-  lv_area_t whole = {0, 0, PANEL_SIZE - 1, PANEL_SIZE - 1};
+  lv_area_t whole = {0, 0, this->geom_.panel_w - 1, this->geom_.panel_h - 1};
   lv_draw_rect_dsc_t bg;
   lv_draw_rect_dsc_init(&bg);
   bg.bg_color = BG_COLOR;
@@ -401,25 +353,25 @@ void DialView::bake_background_(int variant) {
 
   lv_draw_arc_dsc_t arc;
   lv_draw_arc_dsc_init(&arc);
-  arc.center.x = PANEL_SIZE / 2;
-  arc.center.y = PANEL_SIZE / 2;
+  arc.center.x = this->geom_.panel_w / 2;
+  arc.center.y = this->geom_.panel_h / 2;
   arc.start_angle = 0;
   arc.end_angle = 360;  // full circle
   arc.rounded = false;
   if (variant > 0) {  // variant 0: plain, no glow bands
     arc.color = GLOW_TINTS[variant - 1];
-    for (const GlowBand &band : GLOW_BANDS) {
-      arc.radius = GLOW_OUTER;
-      arc.width = band.width;
-      arc.opa = band.opa;
+    for (int i = 0; i < DialGeometry::GLOW_BAND_COUNT; i++) {
+      arc.radius = this->geom_.glow_outer;
+      arc.width = this->geom_.glow_band_width[i];
+      arc.opa = GLOW_BAND_OPAS[i];
       lv_draw_arc(&layer, &arc);
     }
   }
   // The dark track (baked: it never changes).
   arc.color = TRACK_COLOR;
   arc.opa = LV_OPA_COVER;
-  arc.radius = DIAL_SIZE / 2;
-  arc.width = RING_WIDTH;
+  arc.radius = this->geom_.dial_size / 2;
+  arc.width = this->geom_.ring_width;
   arc.start_angle = DIAL_START_ANGLE;
   arc.end_angle = DIAL_START_ANGLE + DIAL_SWEEP;
   arc.rounded = true;
@@ -661,11 +613,11 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     this->drawn_fan_enabled_ = fan_enabled;
     if (fan_enabled) {
       // Symmetric pair: mode at the "−" position, fan at the "+" position.
-      lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -MODE_CARD_X_OFFSET, CARD_Y_OFFSET);
+      lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -this->geom_.mode_card_x, this->geom_.card_y);
       lv_obj_clear_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
     } else {
       // Center the mode card alone while the fan card is hidden.
-      lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, 0, CARD_Y_OFFSET);
+      lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, 0, this->geom_.card_y);
       lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
     }
   }
@@ -790,9 +742,9 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
   if (vm.ui_state() == UiState::SELECTED) {
     // A clear, distinct look versus the HIGHLIGHT outline: a white outline
     // plus a brighter card fill (cards) or a size pop (handles).
-    lv_obj_set_style_outline_width(focus_obj, 3, 0);
+    lv_obj_set_style_outline_width(focus_obj, this->geom_.outline_selected_w, 0);
     lv_obj_set_style_outline_opa(focus_obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_outline_pad(focus_obj, 3, 0);
+    lv_obj_set_style_outline_pad(focus_obj, this->geom_.outline_selected_pad, 0);
     if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
       lv_obj_set_style_bg_color(focus_obj, CARD_BG_ACTIVE_COLOR, 0);
       // Selection feedback on the label tone only for text (the icon's zone
@@ -803,23 +755,23 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
       } else if (!mode_icon_shown)
         lv_obj_set_style_text_color(this->mode_card_label_, TEXT_COLOR, 0);
     } else {
-      lv_obj_set_style_transform_width(focus_obj, HANDLE_SELECTED_GROW, 0);
-      lv_obj_set_style_transform_height(focus_obj, HANDLE_SELECTED_GROW, 0);
+      lv_obj_set_style_transform_width(focus_obj, this->geom_.handle_grow_selected, 0);
+      lv_obj_set_style_transform_height(focus_obj, this->geom_.handle_grow_selected, 0);
     }
   } else if (vm.ui_state() == UiState::HIGHLIGHT) {
     if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
-      lv_obj_set_style_outline_width(focus_obj, 2, 0);
+      lv_obj_set_style_outline_width(focus_obj, this->geom_.outline_highlight_card_w, 0);
       lv_obj_set_style_outline_opa(focus_obj, 160, 0);
-      lv_obj_set_style_outline_pad(focus_obj, 2, 0);
+      lv_obj_set_style_outline_pad(focus_obj, this->geom_.outline_highlight_card_pad, 0);
     } else {
       // Handles read as small marks on the dark ring: a 2 px 63% outline is
       // nearly invisible there, so highlight them with a full-opacity ring
       // plus a first step of the size pop.
-      lv_obj_set_style_outline_width(focus_obj, 3, 0);
+      lv_obj_set_style_outline_width(focus_obj, this->geom_.outline_highlight_handle_w, 0);
       lv_obj_set_style_outline_opa(focus_obj, LV_OPA_COVER, 0);
-      lv_obj_set_style_outline_pad(focus_obj, 2, 0);
-      lv_obj_set_style_transform_width(focus_obj, HANDLE_HIGHLIGHT_GROW, 0);
-      lv_obj_set_style_transform_height(focus_obj, HANDLE_HIGHLIGHT_GROW, 0);
+      lv_obj_set_style_outline_pad(focus_obj, this->geom_.outline_highlight_handle_pad, 0);
+      lv_obj_set_style_transform_width(focus_obj, this->geom_.handle_grow_highlight, 0);
+      lv_obj_set_style_transform_height(focus_obj, this->geom_.handle_grow_highlight, 0);
     }
   }
 }
@@ -828,8 +780,8 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
 
 lv_obj_t *DialView::create_card_(lv_obj_t *parent, lv_obj_t **label) {
   lv_obj_t *card = lv_button_create(parent);
-  lv_obj_set_size(card, CARD_WIDTH, CARD_HEIGHT);
-  lv_obj_set_style_radius(card, CARD_RADIUS, 0);
+  lv_obj_set_size(card, this->geom_.card_w, this->geom_.card_h);
+  lv_obj_set_style_radius(card, this->geom_.card_radius, 0);
   // Filled card surface (a lighter tone than the panel background), no border,
   // and no theme shadow (the default gray shadow reads as a smudge on dark).
   lv_obj_set_style_bg_color(card, CARD_BG_COLOR, 0);
@@ -848,7 +800,7 @@ lv_obj_t *DialView::create_card_(lv_obj_t *parent, lv_obj_t **label) {
 
 lv_obj_t *DialView::create_zone_arc_(const lv_color_t &color) {
   lv_obj_t *arc = lv_arc_create(this->parent_);
-  lv_obj_set_size(arc, DIAL_SIZE, DIAL_SIZE);
+  lv_obj_set_size(arc, this->geom_.dial_size, this->geom_.dial_size);
   lv_obj_center(arc);
   lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(arc, LV_OBJ_FLAG_SCROLLABLE);
@@ -859,7 +811,7 @@ lv_obj_t *DialView::create_zone_arc_(const lv_color_t &color) {
   lv_arc_set_bg_angles(arc, DIAL_START_ANGLE, DIAL_START_ANGLE);
   // The visible span is the INDICATOR part, and in this LVGL build the arc
   // styles are not inherited from MAIN — set them explicitly there.
-  lv_obj_set_style_arc_width(arc, RING_WIDTH, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_width(arc, this->geom_.ring_width, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(arc, color, LV_PART_INDICATOR);
   lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
@@ -871,11 +823,11 @@ lv_obj_t *DialView::create_zone_arc_(const lv_color_t &color) {
 lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
   lv_obj_t *handle = lv_obj_create(this->parent_);
   lv_obj_remove_style_all(handle);
-  lv_obj_set_size(handle, HANDLE_SIZE, HANDLE_SIZE);
+  lv_obj_set_size(handle, this->geom_.handle_size, this->geom_.handle_size);
   lv_obj_set_style_radius(handle, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_color(handle, lv_color_white(), 0);
   lv_obj_set_style_bg_opa(handle, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(handle, HANDLE_RING_WIDTH, 0);
+  lv_obj_set_style_border_width(handle, this->geom_.handle_ring_width, 0);
   lv_obj_set_style_border_color(handle, ring, 0);
   lv_obj_set_style_outline_color(handle, ring, 0);
   lv_obj_clear_flag(handle, LV_OBJ_FLAG_SCROLLABLE);
@@ -886,7 +838,7 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
 lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
   lv_obj_t *pip = lv_obj_create(parent);
   lv_obj_remove_style_all(pip);
-  lv_obj_set_size(pip, PIP_SIZE, PIP_SIZE);
+  lv_obj_set_size(pip, this->geom_.pip_size, this->geom_.pip_size);
   lv_obj_set_style_radius(pip, LV_RADIUS_CIRCLE, 0);
   // Soft-edged dot: a radial gradient from an opaque core to fully
   // transparent at the pip's edge (percent coordinates: end circle centered
@@ -899,7 +851,7 @@ lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
   // stores the pointer, so it must outlive this function.
   lv_grad_radial_init(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100), LV_GRAD_CENTER,
                       LV_GRAD_EXTEND_PAD);
-  lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, PIP_CORE_RADIUS);
+  lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, this->geom_.pip_core_radius);
   lv_grad_init_stops(&this->pip_grad_, PIP_STOP_COLORS, PIP_STOP_OPAS, PIP_STOP_FRACS, 2);
   lv_obj_set_style_bg_grad(pip, &this->pip_grad_, 0);
   lv_obj_set_style_bg_opa(pip, LV_OPA_COVER, 0);
@@ -942,8 +894,8 @@ void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float
   const float rad = this->angle_for_(temp) * PI / 180.0f;
   // Aligned to the widget center (the dial is centered in the widget);
   // LV_ALIGN_CENTER offsets the object's center, so no half-size correction.
-  const int32_t x = static_cast<int32_t>(lroundf(RING_RADIUS * cosf(rad)));
-  const int32_t y = static_cast<int32_t>(lroundf(RING_RADIUS * sinf(rad)));
+  const int32_t x = static_cast<int32_t>(lroundf(this->geom_.ring_radius * cosf(rad)));
+  const int32_t y = static_cast<int32_t>(lroundf(this->geom_.ring_radius * sinf(rad)));
   lv_obj_align(dot, LV_ALIGN_CENTER, x, y);
 }
 

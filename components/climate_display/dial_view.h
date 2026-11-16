@@ -5,6 +5,7 @@
 #include "esphome/components/font/font.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
 
+#include "dial_geometry.h"
 #include "view_model.h"
 
 namespace esphome::climate_display {
@@ -104,6 +105,10 @@ class DialView {
   static void format_(float value, char *buf, size_t size);
 
   lv_obj_t *parent_{nullptr};
+  /// All pixel dimensions, scaled from the 480 px design constants to
+  /// CLIMATE_DISPLAY_BASE_SIZE (the reference panel today; the build-time
+  /// panel base once codegen emits it).
+  DialGeometry geom_{DialGeometry::from_base(CLIMATE_DISPLAY_BASE_SIZE)};
   /// Pre-baked background: the dark panel fill, the state glow (concentric
   /// solid-fill annuli — a real full-panel radial gradient blows the task
   /// watchdog) and the dial track, baked into an RGB565 draw buffer (PSRAM)
