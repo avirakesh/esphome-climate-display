@@ -129,6 +129,11 @@ class DialView {
   /// Current-temperature pip on the ring (translucent, above the zone arcs,
   /// below the setpoint handles). Hidden until a current temperature exists.
   lv_obj_t *pip_current_{nullptr};
+  /// The pip's radial-gradient descriptor. A member because LVGL stores the
+  /// pointer (the style keeps ``&grad``, it does not copy the struct): a
+  /// function-local static would be aliased by every DialView instance, so
+  /// two widgets would share one descriptor.
+  lv_grad_dsc_t pip_grad_{};
   lv_obj_t *handle_target_{nullptr};
   lv_obj_t *handle_low_{nullptr};
   lv_obj_t *handle_high_{nullptr};

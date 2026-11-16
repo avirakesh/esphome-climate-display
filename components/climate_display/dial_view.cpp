@@ -895,11 +895,13 @@ lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
   // lv_grad_radial_init's end radius is the distance from the end center
   // (center_x, center_y) to (to_x, to_y) - passing the center twice gives a
   // zero radius and trips LVGL's assert (crash-loop on the render pass).
-  static lv_grad_dsc_t grad;
-  lv_grad_radial_init(&grad, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100), LV_GRAD_CENTER, LV_GRAD_EXTEND_PAD);
-  lv_grad_radial_set_focal(&grad, LV_GRAD_CENTER, LV_GRAD_CENTER, PIP_CORE_RADIUS);
-  lv_grad_init_stops(&grad, PIP_STOP_COLORS, PIP_STOP_OPAS, PIP_STOP_FRACS, 2);
-  lv_obj_set_style_bg_grad(pip, &grad, 0);
+  // The descriptor lives in pip_grad_ (see the header note): the style
+  // stores the pointer, so it must outlive this function.
+  lv_grad_radial_init(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100), LV_GRAD_CENTER,
+                      LV_GRAD_EXTEND_PAD);
+  lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, PIP_CORE_RADIUS);
+  lv_grad_init_stops(&this->pip_grad_, PIP_STOP_COLORS, PIP_STOP_OPAS, PIP_STOP_FRACS, 2);
+  lv_obj_set_style_bg_grad(pip, &this->pip_grad_, 0);
   lv_obj_set_style_bg_opa(pip, LV_OPA_COVER, 0);
   lv_obj_clear_flag(pip, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(pip, LV_OBJ_FLAG_HIDDEN);

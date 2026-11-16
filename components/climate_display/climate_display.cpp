@@ -90,6 +90,8 @@ void ClimateDisplay::set_obj(lv_obj_t *obj) {
   // No fonts applied here: codegen emits the setters after set_obj(), and each
   // one forwards to the view (see the header), so they arrive on their own.
   this->view_attached_ = true;
+  // Never deleted: user_data is `this`, and the object lives until reboot
+  // (see the Lifetime note on the class) - teardown must delete the timers.
   this->housekeeping_timer_ = lv_timer_create(&ClimateDisplay::on_housekeeping_timer_, HOUSEKEEPING_PERIOD_MS, this);
   this->maybe_render_();
 }
@@ -362,6 +364,8 @@ void ClimateDisplay::poll_connection_() {
 void ClimateDisplay::set_mock() {
   this->vm_.start_mock();
   this->dial_.set_offline(false);
+  // Never deleted: like the housekeeping timer (and the one-shot capture
+  // timer), it holds `this`/the view as user_data and runs until reboot.
   this->mock_timer_ = lv_timer_create(&ClimateDisplay::on_mock_timer_, MOCK_PERIOD_MS, this);
   this->maybe_render_();
 }

@@ -69,6 +69,14 @@ namespace esphome::climate_display {
 /// LVGL object tree need no locking. This holds only while nothing runs on
 /// another task: do not drive this component from an interrupt or a second
 /// task without adding synchronization.
+///
+/// Lifetime: the object is created by the generated ``setup()`` from
+/// ``pstorage`` and lives until reboot - ESPHome never destroys widget
+/// objects. That is what makes the never-deleted LVGL timers (housekeeping,
+/// mock, screenshot) safe: their ``user_data`` is ``this``, so deleting the
+/// widget without deleting the timers first would leave a dangling pointer.
+/// Any future teardown or widget-recreation feature (e.g. page swapping)
+/// must delete the timers before destroying the object.
 class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
  public:
   // --- configuration (called from generated code) -------------------------

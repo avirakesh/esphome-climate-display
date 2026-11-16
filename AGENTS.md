@@ -231,6 +231,10 @@ components/
     pushes, and the encoder/press callbacks fire from the input components' loops — so the view model, the
     view's caches and the LVGL object tree need no locking; any future code path that runs off that task
     (another core, an ISR, a task-based driver) must add synchronization.
+  - **Lifetime invariant (load-bearing):** the widget object is built from `pstorage` in the generated
+    `setup()` and lives until reboot — ESPHome never destroys widget objects — which is what makes the
+    never-deleted LVGL timers (housekeeping, mock, screenshot; `user_data` is the object) safe. Any
+    future teardown or widget recreation (e.g. page swapping) must delete the timers first.
   - **Read:** `subscribe_()` (called from `set_entity_id()`) subscribes to the bare state (HVAC mode) and the
     attributes `current_temperature`, `temperature`, `target_temp_low`, `target_temp_high`, `hvac_action`,
     `hvac_modes`, `fan_mode`, `fan_modes` and `min_temp` / `max_temp`. Each callback receives the value as a
