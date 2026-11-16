@@ -375,126 +375,91 @@ lvgl:
 
 ### 4. Implementation findings (ESPHome 2026.9.1)
 
-Version-specific gotchas hit while building the scaffold — re-check each when upgrading ESPHome:
+The gotchas hit while building fall in two kinds — **re-check every one when upgrading ESPHome**.
+Field reports of on-device/build symptoms (symptom → cause → fix) live in
+[`troubleshooting/`](troubleshooting/); one line each here, do not restate them. ESPHome/LVGL
+codegen/API facts, which don't fit that file shape, stay as terse bullets.
 
-- **External-components loading is purely lazy.** A component module is only imported when its domain is a
-  top-level config key, and the import is what registers the widget in `WIDGET_TYPES`. The loader installs a
-  lazy finder and **silently swallows import errors** — a missing bare `climate_display:` section (or a bad
-  `source.path`) surfaces later as `Unknown widget type: climate_display`, not at import time.
-  [troubleshooting/external-components-local-path.md](troubleshooting/external-components-local-path.md) has
-  the field report.
-- **Widget `schema` must be a plain dict.** LVGL's `container_schema_value` does
-  `base_schema.extend(widget_type.schema)`, which only works on plain dicts (`cv.Schema`/`cv.All` break).
-  Cross-field validation goes in the `WidgetType.validate(value)` hook, which runs **before** defaults are
-  applied (mirror them via `.get()`).
+**Documented in `troubleshooting/`** (index: [its README](troubleshooting/README.md)):
+
+- External-components imports are lazy and **errors are silently swallowed** — a missing bare
+  `climate_display:` section surfaces much later as `Unknown widget type: climate_display`, not at
+  import time. → [external-components-local-path.md](troubleshooting/external-components-local-path.md)
+- `lv_grad_radial_init` takes a **point on the end circle**, not a radius — passing the center twice
+  asserts `r_end != 0` and crash-loops the render pass.
+  → [radial-gradient-zero-end-radius.md](troubleshooting/radial-gradient-zero-end-radius.md)
+- A **full-panel radial gradient trips the task watchdog** (per-pixel blend over 480×480 exceeds the
+  5 s loopTask budget) — the state glow is concentric solid-fill bands baked into the background
+  image instead. → [full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md)
+- **Arc/blend opacities below ~16 render as nothing** on the RGB565 panel (5–6-bit channel
+  quantization; no accumulation across stacked bands) — glow bands keep `arc_opa` ≥ ~16.
+  → [glow-bands-invisible-low-opa.md](troubleshooting/glow-bands-invisible-low-opa.md)
+- **The ST7701S init must match the vendor command-for-command** — the page-10h timing registers
+  (`0xC0`/`0xC1`/`0xC2`) place the image in the gate window; omit them and the UI shifts up on the
+  glass while the framebuffer (and JTAG screenshots) stay centered. Deliberate deviation kept:
+  MADCTL `0x36` = `0x00` + `color_order: RGB` (vendor `0x08`).
+  → [image-shifted-up-on-panel.md](troubleshooting/image-shifted-up-on-panel.md)
+- **The screenshot buffer is read off the device over JTAG (OpenOCD telnet), not serial** — the
+  Espressif OpenOCD fork is required (upstream lacks `esp_usb_jtag`), its telnet console has client-
+  breaking quirks (prompt `> `, drain-until-quiet, `dump_image` filename-first and silent, never
+  `init`), and the snapshot buffer lives in PSRAM (`0x3C…`), with the RGB565 decode honoring
+  `LV_COLOR_16_SWAP`. → [openocd-telnet-memory-read.md](troubleshooting/openocd-telnet-memory-read.md)
+- **A fixed-delay screenshot capture shifts one mock tick** when boot work before the mock/screenshot
+  timers' creation changes — cross-build pixel diffs must be state-aligned.
+  → [screenshot-capture-mock-tick-skew.md](troubleshooting/screenshot-capture-mock-tick-skew.md)
+
+**Codegen / API facts (ESPHome 2026.9.1, LVGL 9.5):**
+
+- The widget `schema` must be a **plain dict** — LVGL's `container_schema_value` does
+  `base_schema.extend(widget_type.schema)` (`cv.Schema`/`cv.All` break); cross-field validation goes
+  in `WidgetType.validate(value)`, which runs **before** defaults are applied (mirror them via
+  `.get()`).
 - **`cv.range` does not exist** — use `cv.positive_float` / `cv.float_range`.
-- **LVGL feature flags are opt-in per build.** LVGL symbols (arc/label/button) are compiled out unless
-  `LV_USE_*` is set in the generated `lv_conf.h`. The supported mechanism for a widget is
-  `WidgetType.get_uses()` → `add_lv_use(name)` per name → `df.add_define("LV_USE_<NAME>")` +
-  `cg.add_define("USE_LVGL_<NAME>")` (done in LVGL's own to_code, after all widgets are created — calling
-  `add_lv_use` from a widget's own `to_code` is still in time).
-  - `LV_USE_FLEX` / `LV_USE_GRID` are in LVGL's standard define list but are emitted as `0` in the
-    generated `lv_conf.h` unless a widget registers them (the widget registers "flex" in `get_uses()`
-    for the target row) — the flex API is not available by default.
-- **Radial gradients need `LV_USE_DRAW_SW_COMPLEX_GRADIENTS`** (the widget's `to_code` calls
-  `lvgl.defines.add_define` for it; `LV_USE_GRADIENT` alone only draws linear gradients — radial
-  silently render as horizontal). And `lv_grad_radial_init(dsc, cx, cy, to_x, to_y, extend)` takes a
-  **point on the end circle**, not a radius — the radius is `|(to_x,to_y) − (cx,cy)|`; passing the
-  center twice asserts `r_end != 0` and crash-loops the render pass.
-  [troubleshooting/radial-gradient-zero-end-radius.md](troubleshooting/radial-gradient-zero-end-radius.md).
-- **A full-panel radial gradient trips the task watchdog** (ESP32-S3 SW renderer): the per-pixel
-  radial blend over 480×480 exceeds the 5 s loopTask budget and reboot-loops
-  (`CRASH DETECTED ON PREVIOUS BOOT / Reason: Task wdt`), even though the same gradient on the
-  18 px pip is fine. The state glow instead fakes the gradient with concentric solid-fill arc
-  draws (`GLOW_BANDS` in `dial_view.cpp`, rendered once into the baked background image).
-  [troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md).
-- **Arc/blend opacities below ~16 render as nothing on the RGB565 panel**: the per-layer blend is
-  quantized to 5–6-bit channels, so a sub-threshold tint over the dark background rounds back to
-  the destination and does not accumulate across stacked bands (no error, no crash — pure
-  background). Keep every glow band's `arc_opa` ≥ ~16 and ramp the composites, not one ultra-thin
-  layer per step. [troubleshooting/glow-bands-invisible-low-opa.md](troubleshooting/glow-bands-invisible-low-opa.md).
-- **The CrowPanel ST7701S init sequence must match the vendor command-for-command** (panel-specific, not
-  ESPHome-version-specific — re-verify when changing panel/driver): the page-10h timing registers
-  `0xC0 [3B,00]` (RTN gate non-display periods), `0xC1`, `0xC2` decide *where the image lands in the gate
-  window* — omitting them shifts the whole UI up on the glass while the framebuffer (and JTAG screenshots,
-  which capture pre-scanout) stay perfectly centered. Matching the RGB-parallel porches alone is not
-  enough. The one deliberate deviation: we set MADCTL `0x36` to `0x00` and use `color_order: RGB`
-  (vendor `0x08`) — color order, not position. [troubleshooting/image-shifted-up-on-panel.md](troubleshooting/image-shifted-up-on-panel.md).
-- **`LV_USE_CANVAS` alone doesn't compile**: `lv_canvas_t` embeds an `lv_image_t` (guarded by
-  `LV_USE_IMAGE`), so the widget registers **both** "canvas" and "image" in `get_uses()` —
-  otherwise `lv_canvas_private.h` fails with `field 'img' has incomplete type`.
+- **LVGL feature flags are opt-in per build**: `WidgetType.get_uses()` → `add_lv_use(name)` per name
+  → `LV_USE_<NAME>` in the generated `lv_conf.h` + `USE_LVGL_<NAME>` build defines (done in LVGL's
+  own to_code after all widgets are created; calling `add_lv_use` from a widget's own `to_code` is
+  still in time). Details: `LV_USE_FLEX`/`LV_USE_GRID` emit as `0` unless a widget registers them
+  (the flex API is off by default); radial gradients need `LV_USE_DRAW_SW_COMPLEX_GRADIENTS` on top
+  of `LV_USE_GRADIENT` (otherwise radial silently renders as horizontal); `LV_USE_CANVAS` alone
+  doesn't compile — `lv_canvas_t` embeds an `LV_USE_IMAGE`-guarded `lv_image_t`, so register **both**
+  "canvas" and "image"; `USE_LVGL_FONT` is defined only by `add_lv_use("font")` (it guards
+  `font::Font::get_lv_font()` and the `lv_font_` member in `font.h`).
 - **LVGL setters always refresh, regardless of equality**: `lv_obj_set_style_*` (via
-  `lv_obj_refresh_style`) and `lv_label_set_text` invalidate their object even when the written
-  value is identical, and a partial refresh re-draws **every** object whose box intersects the
-  dirty rect. Combined with full-panel-spanning live objects (the original glow bands) this made
-  every small update a full-screen repaint — sluggish knob interaction on the ESP32-S3. The fix:
-  bake the static background into canvas images, and gate every `render()` write against a cached
-  last-drawn value (the cache owner must be the *only* writer of the object's state — a raw
-  `lv_obj_add_flag(HIDDEN)` beside a cached placement path desyncs it and a later re-show is
-  skipped, losing handles on a mode round trip). (`lv_obj_add/clear_flag` are internally
-  change-guarded and cheap; unguarded flag writes are fine.)
-- **`USE_LVGL_FONT` is only defined via `add_lv_use("font")`** — nothing defines it automatically. It guards
-  `font::Font::get_lv_font()` and the `lv_font_` member in `font.h`, so the widget registers the "font" use
-  unconditionally and the C++ calls `get_lv_font()` directly.
-- **The `font::Font*` convenience overloads in `lvgl_esphome.h` live in `namespace esphome::lvgl`** — they
-  are invisible from `esphome::climate_display` (sibling namespace: neither ordinary name lookup nor ADL
-  reaches it). ESPHome's own generated code only works because `main.cpp` contains
-  `using namespace esphome::lvgl;`.
-- **There is no `USE_ROTARY_ENCODER` define** (2026.9.1). Don't guard encoder code with it. Guard-less
-  includes are safe: `rotary_encoder.h`, `binary_sensor.h` and `font.h` are self-contained, and every method
-  the widget calls (`register_listener`, `add_on_state_callback`, `get_lv_font`) is inline/template — no
+  `lv_obj_refresh_style`) and `lv_label_set_text` invalidate their object even for an identical
+  value, and a partial refresh re-draws **every** object whose box intersects the dirty rect —
+  full-panel-spanning live objects turn every knob detent into a full-screen repaint. The fix: bake
+  static backgrounds into canvas images, and gate every `render()` write against a cached last-drawn
+  value — the cache owner must be the object's *only* writer (a raw `lv_obj_add_flag(HIDDEN)` beside
+  a cached placement path desyncs it and a later re-show is skipped). `lv_obj_add/clear_flag` are
+  internally change-guarded and cheap; unguarded flag writes are fine.
+- **The `font::Font*` convenience overloads in `lvgl_esphome.h` live in `namespace esphome::lvgl`** —
+  invisible from `esphome::climate_display` (sibling namespace: neither ordinary lookup nor ADL
+  reaches it; ESPHome's own generated code works only because `main.cpp` has
+  `using namespace esphome::lvgl;`).
+- **There is no `USE_ROTARY_ENCODER` define** (2026.9.1). Guard-less includes are safe:
+  `rotary_encoder.h`, `binary_sensor.h` and `font.h` are self-contained, and every method the widget
+  calls (`register_listener`, `add_on_state_callback`, `get_lv_font`) is inline/template — no
   link-time dependency on those components' `.cpp`.
-- **Codegen ordering:** the widget variable's pstorage declaration (`alignas(ClimateDisplay) static ...`)
-  is emitted **before** the widget's `to_code` runs, so the using-directive needs
-  `cg.add_global(ns.using, prepend=True)`. Note it renders unqualified
-  (`using namespace climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
-- **Attribute values arrive as Python `str()` of the value.** The HA-side integration
-  (`homeassistant/components/esphome/manager.py`, `_send_home_assistant_state`) serializes every
-  attribute with `str(...)`, so non-scalar attributes are pushed as a **Python repr, not JSON**: a
-  climate entity's `hvac_modes` (a list) arrives as `['off', 'heat', 'cool']` (single quotes).
-  The widget parses it by collecting the quoted items (`parse_quoted_list` in
-  `climate_display.cpp`) and ignores empty parses.
-- **Pushed state is null-terminated only when non-empty** (2026.9.1):
-  `APIConnection::on_home_assistant_state_response` null-terminates `msg.state` in place *only if
-  non-empty*, so an **empty** `StringRef` payload's `c_str()` may read past the field — convert
-  payloads with `StringRef::str()` (length-based) when handing them to `std::string` APIs. Also:
-  `strtof` parses `str(nan)`/`str(inf)`, so a `pos != 0` parse check does not reject non-finite
-  payloads — add `std::isfinite`.
-- **`subscribe_homeassistant_state(entity_id, callback)` (2-arg) is correct for the bare state:** the 3-arg
-  overload defaults to `attribute = ""`, and an empty (non-null) attribute matches raw-state messages only
-  (`api_connection.cpp` state-push matching). Attribute subscriptions use the 3-arg form.
-- **`api::StringRef` does not exist** — the callback value type is `esphome::StringRef` (core).
-- **LVGL 9.5 `lv_timer_create` signature is `(cb, period, user_data)`** — the callback is the first
-  argument (not the last, as in LVGL 8).
-- **Screenshot capture uses `lv_snapshot_take` + a one-shot `lv_timer`.** This LVGL 9.5 build has no
-  `LV_TIMER_ONCE` flag and no `lv_timer_set_flag`, so the one-shot idiom is
-  `lv_timer_set_repeat_count(timer, 1)` (fires once, then stops). `add_lv_use("snapshot")` is required to
-  compile `lv_snapshot_take` in (`LV_USE_SNAPSHOT 1` in the generated `lv_conf.h`).
-- **The snapshot buffer lives in PSRAM (`0x3C000000+`), not internal SRAM.** With PSRAM enabled, the
-  `lv_draw_buf_t` data for a 480×480 RGB565 snapshot is allocated in PSRAM; the logged `addr` is a `0x3C…`
-  value. Reading an internal-SRAM address (`0x3fc80000`) over JTAG returns nothing on this board.
-- **Reading the buffer off the device is over JTAG (OpenOCD telnet), not serial.** A serial pixel
-  transfer was tried first and abandoned (the device hung at startup with it compiled in; the console
-  produced 0 bytes). The working path halts the CPU and reads the kept-alive buffer over the
-  USB-Serial-JTAG. The host tooling quirks that cost real time:
-  - Use the **Espressif OpenOCD fork**, not brew's upstream 0.12.0 — the upstream build lacks the built-in
-    `esp_usb_jtag` (USB-Serial-JTAG) interface driver. Build: `cmake -B build -DCMAKE_BUILD_TYPE=Release
-    -Duse_internal_jimtcl=ON -DGCC_WERROR=OFF` then `cmake --build build -j` (the `GCC_WERROR=OFF` is
-    needed for an AppleClang VLA-folding warning in `src/target/xtensa/xtensa.c`; re-clone the `jimtcl`
-    submodule if a stale dir blocks `git submodule update`).
-  - Drive it over the **telnet console** (port 4444), not `-c "cmd"` chaining (which exits early after
-    `init` in this build).
-  - The telnet prompt is **`> `**, not `-> `; the console also emits telnet IAC negotiation bytes on
-    connect (harmless to skip) and **prints a `> ` after every line** of multi-line output — so a client
-    must drain until a **quiet period**, not match the first prompt.
-  - `dump_image` is **`dump_image <filename> <address> <size>`** (filename first), and it is **silent for
-    the whole read** — detect completion by polling the file size, not the console.
-  - **Do not call `init`** — it performs a hardware reset and would wipe the kept-alive buffer. The target
-    is already examined at OpenOCD startup, so `halt` → `dump_image` → `resume` is the whole sequence.
-  - The RGB565→RGB888 decode must honour `LV_COLOR_16_SWAP`: when it is 1 the pixel is stored
-    **low-byte-first** (`p = data[i] | (data[i+1] << 8)`); getting the swap backwards renders a magenta
-    background instead of the dark theme.
-  Full symptom/cause/fix: [troubleshooting/openocd-telnet-memory-read.md](troubleshooting/openocd-telnet-memory-read.md).
+- **Codegen ordering:** the widget variable's pstorage declaration (`alignas(ClimateDisplay) static
+  ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
+  `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace
+  climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
+- **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
+  so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
+  comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` in `climate_display.cpp`
+  collects the quoted items and ignores empty parses.
+- **Pushed state is null-terminated only when non-empty** (2026.9.1): an **empty** `StringRef`
+  payload's `c_str()` may read past the field — convert with `StringRef::str()` (length-based) when
+  handing payloads to `std::string` APIs. And `strtof` parses `str(nan)`/`str(inf)`, so a
+  `pos != 0` parse check must also test `std::isfinite`.
+- **`subscribe_homeassistant_state(entity_id, callback)` (2-arg) is correct for the bare state** —
+  the 3-arg overload defaults to `attribute = ""`, and an empty (non-null) attribute matches
+  raw-state messages only; attribute subscriptions use the 3-arg form. The callback value type is
+  **`esphome::StringRef`** (core) — `api::StringRef` does not exist.
+- **LVGL 9.5 `lv_timer_create` takes `(cb, period, user_data)`** — callback first, not last as in
+  LVGL 8. There is no `LV_TIMER_ONCE` flag and no `lv_timer_set_flag`, so the one-shot idiom is
+  `lv_timer_set_repeat_count(timer, 1)`; `lv_snapshot_take` (the screenshot path) needs
+  `add_lv_use("snapshot")` to compile it in.
 
 ## Build environment
 

@@ -16,7 +16,10 @@ So the framebuffer read in `tools/screenshot.py` comes back empty.
 
 ## Root cause
 
-Several independent quirks, each of which alone breaks a naive client:
+Several independent quirks, each of which alone breaks a naive client (for
+context: an earlier on-device **serial pixel transfer** was tried and
+abandoned — the device hung at startup with it compiled in and the console
+produced 0 bytes, so the read is over JTAG):
 
 1. **The prompt is `> `**, not `-> `. (Upstream OpenOCD docs and many examples
    assume `-> `; the telnet server in this build sends `> ` — see
@@ -62,9 +65,18 @@ Several independent quirks, each of which alone breaks a naive client:
   address.
 
 The working launch (Espressif fork, built-in USB-Serial-JTAG driver — brew's
-upstream 0.12.0 lacks it). The fork is built, not installed, and its config
-tree sits at `<fork>/tcl` with nothing next to the `build/openocd` binary, so
-`-s` must point at it explicitly:
+upstream 0.12.0 lacks it). Build the fork once:
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release -Duse_internal_jimtcl=ON -DGCC_WERROR=OFF
+cmake --build build -j
+```
+
+(`GCC_WERROR=OFF` silences an AppleClang VLA-folding warning in
+`src/target/xtensa/xtensa.c`; if a stale directory blocks
+`git submodule update`, re-clone `jimtcl`.) The fork is built, not installed,
+and its config tree sits at `<fork>/tcl` with nothing next to the
+`build/openocd` binary, so `-s` must point at it explicitly:
 
 ```sh
 <fork>/build/openocd -s <fork>/tcl \
@@ -86,10 +98,16 @@ OPENOCD="$HOME/projects/openocd-esp32/build/openocd \
   `screenshot_after` capture — the run is self-contained (no hand-pressing RESET).
 - `--openocd-cmd` is split on whitespace, so the fork's path must contain no
   spaces.
-- The capture point is reproducible: with `mock: true` the state at the
-  `screenshot_after` mark is the same across boots, so capturing before and
-  after a change and comparing the two buffers is a usable render regression
-  gate (two builds that should look alike diff to **0 differing pixels**).
+- The RGB565→RGB888 decode must honour `LV_COLOR_16_SWAP`: the device logs
+  `swap=` in the capture line, and when it is 1 the pixel is stored
+  **low-byte-first** (`p = data[i] | (data[i + 1] << 8)`). Getting the swap
+  backwards renders a magenta background instead of the dark theme.
+- The capture point is reproducible *within a build*: with `mock: true` the
+  state at the `screenshot_after` mark is the same across boots, so capturing
+  before and after a change and comparing the two buffers is a usable render
+  regression gate (two builds that should look alike diff to **0 differing
+  pixels**). Cross-build comparisons need care — see
+  [screenshot-capture-mock-tick-skew.md](screenshot-capture-mock-tick-skew.md).
 
 ## Prevention
 
