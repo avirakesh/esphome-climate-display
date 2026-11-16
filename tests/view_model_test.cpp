@@ -44,8 +44,8 @@ static ecd::ClimateViewModel make_heat() {
 static void select(ecd::ClimateViewModel &vm, ecd::Control control, uint32_t now) {
   const auto order = vm.control_order();
   size_t target_index = 0;
-  for (size_t i = 0; i < order.size(); i++) {
-    if (order[i] == control)
+  for (uint8_t i = 0; i < order.count; i++) {
+    if (order.items[i] == control)
       target_index = i;
   }
   vm.encoder_tick(1, now);  // IDLE -> HIGHLIGHT on the first control
@@ -172,8 +172,8 @@ static ecd::ClimateViewModel make_heat_cool() {
 static void test_heat_cool_pair_clamps_below_high() {
   auto vm = make_heat_cool();
   const auto order = vm.control_order();  // the heat_cool control set
-  CHECK(order.size() == 3 && order[0] == ecd::Control::MODE && order[1] == ecd::Control::LOW &&
-        order[2] == ecd::Control::HIGH);
+  CHECK(order.count == 3 && order.items[0] == ecd::Control::MODE && order.items[1] == ecd::Control::LOW &&
+        order.items[2] == ecd::Control::HIGH);
   select(vm, ecd::Control::LOW, 0);
   vm.encoder_tick(20, 30);  // +10.0 from 18.0: range max is 30, pair max is high - step
   CHECK(nearly(vm.displayed_setpoint(ecd::Control::LOW), 25.5f));
@@ -203,7 +203,7 @@ static ecd::ClimateViewModel make_with_fan() {
 static void test_fan_card_commit_cycles_and_previews_fan_modes() {
   auto vm = make_with_fan();
   const auto order = vm.control_order();
-  CHECK(order.size() == 3 && order[1] == ecd::Control::FAN);  // the fan card joins the cycle
+  CHECK(order.count == 3 && order.items[1] == ecd::Control::FAN);  // the fan card joins the cycle
   select(vm, ecd::Control::FAN, 0);
   vm.encoder_tick(1, 30);
   CHECK(vm.displayed_fan_mode() == "low");  // live preview of the mode to be sent

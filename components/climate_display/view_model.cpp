@@ -141,8 +141,8 @@ void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
   const int dir = delta > 0 ? 1 : -1;
   if (this->ui_state_ == UiState::IDLE) {
     // First rotation starts highlighting; each further detent cycles it.
-    auto order = this->control_order();
-    this->set_state_(UiState::HIGHLIGHT, dir > 0 ? order.front() : order.back(), now);
+    const auto order = this->control_order();
+    this->set_state_(UiState::HIGHLIGHT, dir > 0 ? order.items[0] : order.items[order.count - 1], now);
     return;
   }
   if (this->ui_state_ == UiState::HIGHLIGHT) {
@@ -185,15 +185,16 @@ ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
 
 // --- interaction state -----------------------------------------------------------
 
-std::vector<Control> ClimateViewModel::control_order() const {
-  std::vector<Control> order{Control::MODE};
+ControlOrder ClimateViewModel::control_order() const {
+  ControlOrder order;
+  order.items[order.count++] = Control::MODE;
   if (this->fan_mode_enabled())
-    order.push_back(Control::FAN);
+    order.items[order.count++] = Control::FAN;
   if (this->heat_cool()) {
-    order.push_back(Control::LOW);
-    order.push_back(Control::HIGH);
+    order.items[order.count++] = Control::LOW;
+    order.items[order.count++] = Control::HIGH;
   } else if (this->single_setpoint_mode()) {
-    order.push_back(Control::TARGET);
+    order.items[order.count++] = Control::TARGET;
   }
   // Modes without a setpoint (auto, dry, fan_only, off) offer no setpoint
   // control at all - HA sets no target temperature in them.
@@ -234,20 +235,20 @@ void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
 }
 
 void ClimateViewModel::move_focus_(int dir, uint32_t now) {
-  auto order = this->control_order();
-  int index = 0;
-  for (size_t i = 0; i < order.size(); i++) {
-    if (order[i] == this->focus_) {
-      index = static_cast<int>(i);
+  const auto order = this->control_order();
+  uint8_t index = 0;
+  for (uint8_t i = 0; i < order.count; i++) {
+    if (order.items[i] == this->focus_) {
+      index = i;
       break;
     }
   }
-  int next = (index + dir) % static_cast<int>(order.size());
+  int next = (static_cast<int>(index) + dir) % static_cast<int>(order.count);
   if (next < 0)
-    next += static_cast<int>(order.size());
+    next += static_cast<int>(order.count);
   // Same HIGHLIGHT state, different focus: routed through set_state_ so the
   // focus change also drops any stale in-flight ticks.
-  this->set_state_(UiState::HIGHLIGHT, order[static_cast<size_t>(next)], now);
+  this->set_state_(UiState::HIGHLIGHT, order.items[static_cast<uint8_t>(next)], now);
 }
 
 bool ClimateViewModel::focused_value_valid() const {

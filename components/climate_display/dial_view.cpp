@@ -98,10 +98,12 @@ constexpr int32_t HANDLE_SELECTED_GROW = 8;
 
 /// First letter capitalized for display (the reference shows "Idle"); the
 /// view model keeps the raw value HA pushed.
-std::string capitalize_(std::string text) {
-  if (!text.empty() && islower(static_cast<unsigned char>(text[0])))
-    text[0] = static_cast<char>(toupper(static_cast<unsigned char>(text[0])));
-  return text;
+std::string capitalize_(const std::string &text) {
+  if (text.empty() || !islower(static_cast<unsigned char>(text[0])))
+    return text;
+  std::string out = text;
+  out[0] = static_cast<char>(toupper(static_cast<unsigned char>(text[0])));
+  return out;
 }
 
 /// Card label text: every word capitalized (the reference shows "Idle"), and
@@ -641,7 +643,14 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
   } else {
-    set_text_if_changed_(this->mode_card_label_, this->drawn_mode_label_, card_label_(mode).c_str());
+    // The cache stores the RAW mode, not the formatted text: card_label_
+    // only runs when the mode actually changed. The label text is a pure
+    // function of the raw mode, so unchanged raw means unchanged text — the
+    // gate can only ever skip redundant formatting.
+    if (mode != this->drawn_mode_label_) {
+      this->drawn_mode_label_ = mode;
+      lv_label_set_text(this->mode_card_label_, card_label_(mode).c_str());
+    }
     lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
   }
@@ -661,15 +670,19 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     }
   }
   if (fan_enabled) {
-    set_text_if_changed_(this->fan_card_label_, this->drawn_fan_label_, card_label_(vm.displayed_fan_mode()).c_str());
-    // The fan card's Material 3 glyph (font_mode_icon): a fan, or the
-    // fan_off variant while the fan mode is off.
-    if (this->font_mode_icon_ != nullptr) {
-      set_text_if_changed_(this->fan_icon_, this->drawn_fan_icon_,
-                           vm.displayed_fan_mode() == "off" ? "\uEC17"   // mode_fan_off
-                                                           : "\uF168");  // mode_fan
-      lv_obj_clear_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
+    // displayed_fan_mode() returns by value (it may be a preview): take it
+    // once. The label cache stores the raw mode (formatting only runs on a
+    // real change). The fan glyph is a function of the fan mode alone
+    // (off vs. not), so it refreshes in the same gate — no second cache.
+    const std::string fan = vm.displayed_fan_mode();
+    if (fan != this->drawn_fan_label_) {
+      this->drawn_fan_label_ = fan;
+      lv_label_set_text(this->fan_card_label_, card_label_(fan).c_str());
+      if (this->font_mode_icon_ != nullptr)
+        lv_label_set_text(this->fan_icon_, fan == "off" ? "\uEC17" : "\uF168");  // mode_fan_off / mode_fan
     }
+    if (this->font_mode_icon_ != nullptr)
+      lv_obj_clear_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -701,8 +714,17 @@ void DialView::render_temperature_(const ClimateViewModel &vm) {
 
 void DialView::render_action_(const ClimateViewModel &vm) {
   // The HVAC action, first letter capitalized (the reference shows "Idle").
-  set_text_if_changed_(this->action_label_, this->drawn_action_,
-                       vm.hvac_action().empty() ? "--" : capitalize_(vm.hvac_action()).c_str());
+  // The cache stores the raw pushed value (capitalize_ would allocate on
+  // every render otherwise); the empty-action "--" is also the label's
+  // creation text, so the initial "" state needs no write.
+  const std::string &action = vm.hvac_action();
+  if (action == this->drawn_action_)
+    return;
+  this->drawn_action_ = action;
+  if (action.empty())
+    lv_label_set_text(this->action_label_, "--");
+  else
+    lv_label_set_text(this->action_label_, capitalize_(action).c_str());
 }
 
 void DialView::render_focus_if_changed_(const ClimateViewModel &vm, const std::string &mode) {
@@ -716,11 +738,11 @@ void DialView::render_focus_if_changed_(const ClimateViewModel &vm, const std::s
     this->drawn_focus_ = focus;
     this->drawn_state_ = state;
     this->drawn_focus_mode_ = mode;
-    this->render_focus_(vm);
+    this->render_focus_(vm, mode);
   }
 }
 
-void DialView::render_focus_(const ClimateViewModel &vm) const {
+void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode) const {
   lv_obj_t *objects[] = {
       this->mode_card_, this->fan_card_, this->handle_target_, this->handle_low_, this->handle_high_};
   for (lv_obj_t *obj : objects) {
@@ -735,9 +757,8 @@ void DialView::render_focus_(const ClimateViewModel &vm) const {
   // The mode card's icon is always tinted by the mode (heat red, cool blue,
   // heat_cool the red-flame + blue-snowflake pair); its text label rests at
   // the dim tone.
-  const bool mode_icon_shown =
-      this->font_mode_icon_ != nullptr && mode_icon_(vm.displayed_mode()).first != nullptr;
-  const auto icon_colors = mode_icon_colors_(vm.displayed_mode());
+  const bool mode_icon_shown = this->font_mode_icon_ != nullptr && mode_icon_(mode).first != nullptr;
+  const auto icon_colors = mode_icon_colors_(mode);
   lv_obj_set_style_text_color(this->mode_card_label_, TEXT_DIM_COLOR, 0);
   lv_obj_set_style_text_color(this->mode_card_icon_, icon_colors.first, 0);
   lv_obj_set_style_text_color(this->mode_card_icon2_, icon_colors.second, 0);

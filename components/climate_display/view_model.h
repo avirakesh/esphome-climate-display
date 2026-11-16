@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -8,6 +9,15 @@ namespace esphome::climate_display {
 
 /// One of the selectable controls on the thermostat dial.
 enum class Control : uint8_t { MODE, FAN, TARGET, LOW, HIGH };
+
+/// The selectable controls for the current HVAC mode, in cycle order.
+/// Fixed-size (the most any mode offers is mode + fan + low + high = 4):
+/// rotation calls control_order() (the IDLE start and every HIGHLIGHT focus
+/// cycle), and a std::vector there would heap-allocate on the target.
+struct ControlOrder {
+  std::array<Control, 5> items{};
+  uint8_t count{0};
+};
 
 /// The interaction state machine:
 ///   IDLE      - nothing highlighted; rotation starts highlighting.
@@ -88,12 +98,12 @@ class ClimateViewModel {
   /// True when the mode has any setpoint: the single one (heat/cool) or the
   /// heat_cool range.
   bool setpoint_mode() const;
-  std::string mode() const { return this->mode_; }
-  std::string fan_mode() const { return this->fan_mode_; }
+  const std::string &mode() const { return this->mode_; }
+  const std::string &fan_mode() const { return this->fan_mode_; }
   /// Whether the fan control exists: the entity exposes fan modes (the
   /// configured fallback or a ``fan_modes`` attribute push).
   bool fan_mode_enabled() const { return !this->fan_modes_.empty(); }
-  std::string hvac_action() const { return this->action_; }
+  const std::string &hvac_action() const { return this->action_; }
   bool current_valid() const { return this->current_valid_; }
   float current_temperature() const { return this->current_temperature_; }
   bool temperature_valid() const { return this->temperature_valid_; }
@@ -129,7 +139,7 @@ class ClimateViewModel {
   UiState ui_state() const { return this->ui_state_; }
   Control focus() const { return this->focus_; }
   /// The selectable controls for the current HVAC mode, in cycle order.
-  std::vector<Control> control_order() const;
+  ControlOrder control_order() const;
   /// True if ``control`` is selectable in the current HVAC mode.
   bool control_active(Control control) const;
 

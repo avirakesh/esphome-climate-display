@@ -97,8 +97,9 @@ class DialView {
   void render_action_(const ClimateViewModel &vm);
   /// The focus gate: calls render_focus_ only when focus/state/mode moved.
   void render_focus_if_changed_(const ClimateViewModel &vm, const std::string &mode);
-  /// Apply or clear the focus outline from the view model state.
-  void render_focus_(const ClimateViewModel &vm) const;
+  /// Apply or clear the focus outline from the view model state. ``mode`` is
+  /// the shared displayed_mode() value (it also tints the mode icon).
+  void render_focus_(const ClimateViewModel &vm, const std::string &mode) const;
   /// Format a temperature with one decimal into ``buf``.
   static void format_(float value, char *buf, size_t size);
 
@@ -203,11 +204,19 @@ class DialView {
   std::string drawn_target_;
   /// render_cards_:
   bool drawn_fan_enabled_{false};  ///< mode/fan card pairing layout
-  std::string drawn_mode_label_, drawn_fan_label_, drawn_fan_icon_;
+  /// drawn_mode_label_/drawn_fan_label_ cache the RAW mode/fan value, not
+  /// the formatted text: card_label_ would allocate per render otherwise,
+  /// and the text is a pure function of the raw value. (The fan glyph is
+  /// derived from the fan mode in the same gate — no separate cache.)
+  /// drawn_fan_label_ starts at a sentinel no fan mode can equal so the
+  /// first render writes the label and glyph whatever the state is.
+  std::string drawn_mode_label_, drawn_fan_label_{"\x01"};
   std::string drawn_mode_icon_, drawn_mode_icon2_;
   /// render_temperature_:
   std::string drawn_temp_int_, drawn_temp_dec_;
-  /// render_action_:
+  /// render_action_ (caches the RAW pushed action; capitalize_ runs only
+  /// when it changed, and "--" for the empty initial state is the label's
+  /// creation text):
   std::string drawn_action_;
   /// render_focus_if_changed_ (the gate; render_focus_ itself stays uncached
   /// as a unit — it only runs when the gate fires):
