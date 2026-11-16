@@ -122,6 +122,7 @@ class ClimateViewModel {
   /// effect when connected (or in mock mode), which gates the encoder
   /// preview.
   void set_connected(bool connected) { this->connected_ = connected; }
+  bool connected() const { return this->connected_; }
 
   // --- interaction state (queried by the view) --------------------------------
 

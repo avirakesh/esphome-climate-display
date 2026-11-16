@@ -7,10 +7,13 @@
 
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
+#include "esphome/core/log.h"
 
 namespace esphome::climate_display {
 
 namespace {
+
+constexpr const char *TAG = "climate_display";
 
 /// Housekeeping period: encoder commit check, idle timeout, connection poll.
 constexpr uint32_t HOUSEKEEPING_PERIOD_MS = 100;
@@ -58,6 +61,25 @@ float parse_or_nan_(StringRef state) {
   if (pos == 0 || !std::isfinite(value))
     return NAN;
   return value;
+}
+
+/// The intent type's HA-service-style name, for the log lines.
+const char *intent_name(const ClimateViewModel::Intent &intent) {
+  switch (intent.type) {
+    case ClimateViewModel::Intent::Type::SET_TEMPERATURE:
+      return "set_temperature";
+    case ClimateViewModel::Intent::Type::SET_TARGET_LOW:
+      return "set_target_low";
+    case ClimateViewModel::Intent::Type::SET_TARGET_HIGH:
+      return "set_target_high";
+    case ClimateViewModel::Intent::Type::SET_HVAC_MODE:
+      return "set_hvac_mode";
+    case ClimateViewModel::Intent::Type::SET_FAN_MODE:
+      return "set_fan_mode";
+    case ClimateViewModel::Intent::Type::NONE:
+      return "none";
+  }
+  return "unknown";
 }
 
 }  // namespace
@@ -133,6 +155,7 @@ void ClimateDisplay::subscribe_() {
   this->subscribe_homeassistant_state(&ClimateDisplay::on_fan_modes_, this->entity_id_, "fan_modes");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_min_temp_, this->entity_id_, "min_temp");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_max_temp_, this->entity_id_, "max_temp");
+  ESP_LOGD(TAG, "watching %s: 11 state/attribute subscriptions", this->entity_id_.c_str());
 }
 
 void ClimateDisplay::maybe_render_() {
@@ -201,7 +224,14 @@ void ClimateDisplay::on_hvac_action_(StringRef state) {
 void ClimateDisplay::on_hvac_modes_(StringRef state) {
   // The entity's mode list replaces the configured fallback; an empty parse
   // is ignored (the setter keeps the current list).
-  this->vm_.set_hvac_modes(parse_quoted_list(state.str()));
+  const auto modes = parse_quoted_list(state.str());
+  if (modes.empty()) {
+    if (!state.empty())
+      ESP_LOGW(TAG, "unparsable hvac_modes payload: '%s'", state.c_str());
+    return;
+  }
+  ESP_LOGD(TAG, "hvac_modes replaced with %u entries", static_cast<unsigned>(modes.size()));
+  this->vm_.set_hvac_modes(modes);
   this->maybe_render_();
 }
 
@@ -213,7 +243,14 @@ void ClimateDisplay::on_fan_mode_(StringRef state) {
 void ClimateDisplay::on_fan_modes_(StringRef state) {
   // The entity's fan mode list replaces the configured fallback; an empty
   // parse is ignored (the setter keeps the current list).
-  this->vm_.set_fan_modes(parse_quoted_list(state.str()));
+  const auto modes = parse_quoted_list(state.str());
+  if (modes.empty()) {
+    if (!state.empty())
+      ESP_LOGW(TAG, "unparsable fan_modes payload: '%s'", state.c_str());
+    return;
+  }
+  ESP_LOGD(TAG, "fan_modes replaced with %u entries", static_cast<unsigned>(modes.size()));
+  this->vm_.set_fan_modes(modes);
   this->maybe_render_();
 }
 
@@ -240,8 +277,10 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
   const bool mock = this->vm_.mock();
   // Silently no-op while HA is unreachable: the confirmed state (which would
   // refresh the panel) can't come back, so don't show optimistic changes.
-  if (!mock && !this->is_connected())
+  if (!mock && !this->is_connected()) {
+    ESP_LOGW(TAG, "%s dropped: HA unreachable", intent_name(intent));
     return;
+  }
   switch (intent.type) {
     case ClimateViewModel::Intent::Type::SET_TEMPERATURE:
       // The real path also no-ops without a valid current value.
@@ -249,30 +288,40 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
         this->vm_.set_temperature(intent.value);
       else if (this->vm_.temperature_valid())
         this->call_set_temperature_("temperature", intent.value);
+      else
+        ESP_LOGW(TAG, "set_temperature dropped: %s never pushed one", this->entity_id_.c_str());
       break;
     case ClimateViewModel::Intent::Type::SET_TARGET_LOW:
       if (mock)
         this->vm_.set_target_low(intent.value);
       else if (this->vm_.target_low_valid())
         this->call_set_temperature_("temperature_low", intent.value);
+      else
+        ESP_LOGW(TAG, "set_target_low dropped: %s never pushed one", this->entity_id_.c_str());
       break;
     case ClimateViewModel::Intent::Type::SET_TARGET_HIGH:
       if (mock)
         this->vm_.set_target_high(intent.value);
       else if (this->vm_.target_high_valid())
         this->call_set_temperature_("temperature_high", intent.value);
+      else
+        ESP_LOGW(TAG, "set_target_high dropped: %s never pushed one", this->entity_id_.c_str());
       break;
     case ClimateViewModel::Intent::Type::SET_HVAC_MODE:
       if (mock)
         this->vm_.set_mode(intent.mode);
       else if (!intent.mode.empty())
         this->call_set_mode_("climate.set_hvac_mode", "hvac_mode", intent.mode);
+      else
+        ESP_LOGW(TAG, "set_hvac_mode dropped: empty mode");
       break;
     case ClimateViewModel::Intent::Type::SET_FAN_MODE:
       if (mock)
         this->vm_.set_fan_mode(intent.mode);
       else if (!intent.mode.empty())
         this->call_set_mode_("climate.set_fan_mode", "fan_mode", intent.mode);
+      else
+        ESP_LOGW(TAG, "set_fan_mode dropped: empty mode");
       break;
     case ClimateViewModel::Intent::Type::NONE:
       break;  // unreachable: the empty() guard above filtered it
@@ -282,6 +331,7 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
 }
 
 void ClimateDisplay::call_set_mode_(const char *service, const char *attribute, const std::string &mode) {
+  ESP_LOGD(TAG, "call %s: %s=%s", service, attribute, mode.c_str());
   const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_}, {attribute, mode}};
   this->call_homeassistant_service(service, data);
 }
@@ -289,6 +339,7 @@ void ClimateDisplay::call_set_mode_(const char *service, const char *attribute, 
 void ClimateDisplay::call_set_temperature_(const char *attribute, float value) {
   char buf[16];
   snprintf(buf, sizeof(buf), "%.1f", value);
+  ESP_LOGD(TAG, "call climate.set_temperature: %s=%s", attribute, buf);
   const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
                                                        {attribute, buf}};
   this->call_homeassistant_service("climate.set_temperature", data);
@@ -297,10 +348,13 @@ void ClimateDisplay::call_set_temperature_(const char *attribute, float value) {
 // --- "HA offline" indicator ----------------------------------------------------------------------
 
 void ClimateDisplay::poll_connection_() {
-  this->vm_.set_connected(this->is_connected());
+  const bool connected = this->is_connected();
+  if (connected != this->vm_.connected())
+    ESP_LOGI(TAG, "HA connection %s", connected ? "established" : "lost");
+  this->vm_.set_connected(connected);
   if (this->vm_.mock())
     return;  // mock mode: the offline indicator stays hidden
-  this->dial_.set_offline(!this->is_connected());
+  this->dial_.set_offline(!connected);
 }
 
 // --- mock mode (local HA simulation) -------------------------------------------------------------------
