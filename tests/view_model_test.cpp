@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace ecd = esphome::climate_display;
 
@@ -28,8 +29,7 @@ static bool nearly(float a, float b) { return std::fabs(a - b) < 0.01f; }
 /// A heat-mode view model: 21.0 current, target 22.0, connected, no fan modes.
 /// Controls in cycle order: [MODE, TARGET].
 static ecd::ClimateViewModel make_heat() {
-  ecd::ClimateViewModel vm;
-  vm.set_config({});  // step 0.5, range [10, 30]
+  ecd::ClimateViewModel vm;  // defaults: step 0.5, range [10, 30]
   vm.set_hvac_modes({"off", "heat", "cool"});
   vm.set_mode("heat");
   vm.set_current_temperature(21.0f);
@@ -40,20 +40,27 @@ static ecd::ClimateViewModel make_heat() {
   return vm;
 }
 
+/// The selection cycle's control order, walked through the public input
+/// (control_order() is private to the model): the first rotation highlights
+/// the first control, further rotations cycle until the cycle closes.
+static std::vector<ecd::Control> cycled_controls(ecd::ClimateViewModel &vm, uint32_t now) {
+  std::vector<ecd::Control> seen;
+  vm.encoder_tick(1, now);  // IDLE -> HIGHLIGHT on the first control
+  do {
+    seen.push_back(vm.focus());
+    vm.encoder_tick(1, ++now);
+  } while (vm.focus() != seen.front() && seen.size() < 5);
+  return seen;
+}
+
 /// Drive an interaction: rotate from IDLE to a control, then press to select.
 static void select(ecd::ClimateViewModel &vm, ecd::Control control, uint32_t now) {
-  const auto order = vm.control_order();
-  size_t target_index = 0;
-  for (uint8_t i = 0; i < order.count; i++) {
-    if (order.items[i] == control)
-      target_index = i;
-  }
   vm.encoder_tick(1, now);  // IDLE -> HIGHLIGHT on the first control
-  for (size_t i = 0; i < target_index; i++)
+  for (int i = 0; i < 4 && vm.focus() != control; i++)
     vm.encoder_tick(1, now + 1);  // cycle the highlight
   vm.press(now + 10);
   CHECK(vm.ui_state() == ecd::UiState::SELECTED);
-  CHECK(vm.focus() == control);
+  CHECK(vm.focus() == control);  // a control missing from the cycle fails here
 }
 
 // --- A2: a mode push remapping the focus must drop in-flight encoder ticks ---
@@ -170,10 +177,10 @@ static ecd::ClimateViewModel make_heat_cool() {
 }
 
 static void test_heat_cool_pair_clamps_below_high() {
+  auto cycle_vm = make_heat_cool();
+  const auto cycle = cycled_controls(cycle_vm, 0);  // the heat_cool control set
+  CHECK((cycle == std::vector<ecd::Control>{ecd::Control::MODE, ecd::Control::LOW, ecd::Control::HIGH}));
   auto vm = make_heat_cool();
-  const auto order = vm.control_order();  // the heat_cool control set
-  CHECK(order.count == 3 && order.items[0] == ecd::Control::MODE && order.items[1] == ecd::Control::LOW &&
-        order.items[2] == ecd::Control::HIGH);
   select(vm, ecd::Control::LOW, 0);
   vm.encoder_tick(20, 30);  // +10.0 from 18.0: range max is 30, pair max is high - step
   CHECK(nearly(vm.displayed_setpoint(ecd::Control::LOW), 25.5f));
@@ -201,9 +208,10 @@ static ecd::ClimateViewModel make_with_fan() {
 }
 
 static void test_fan_card_commit_cycles_and_previews_fan_modes() {
+  auto cycle_vm = make_with_fan();
+  const auto cycle = cycled_controls(cycle_vm, 0);
+  CHECK(cycle.size() == 3 && cycle[1] == ecd::Control::FAN);  // the fan card joins the cycle
   auto vm = make_with_fan();
-  const auto order = vm.control_order();
-  CHECK(order.count == 3 && order.items[1] == ecd::Control::FAN);  // the fan card joins the cycle
   select(vm, ecd::Control::FAN, 0);
   vm.encoder_tick(1, 30);
   CHECK(vm.displayed_fan_mode() == "low");  // live preview of the mode to be sent
@@ -279,7 +287,6 @@ static void test_press_in_idle_does_nothing() {
 
 static void test_mock_seeds_a_heating_state_and_drifts_toward_target() {
   ecd::ClimateViewModel vm;
-  vm.set_config({});
   vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
   vm.start_mock();
   CHECK(nearly(vm.current_temperature(), 21.5f));
@@ -293,7 +300,6 @@ static void test_mock_seeds_a_heating_state_and_drifts_toward_target() {
 
 static void test_mock_cool_mode_chills_and_reports_cooling() {
   ecd::ClimateViewModel vm;
-  vm.set_config({});
   vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
   vm.start_mock();
   vm.set_mode("cool");
@@ -305,7 +311,6 @@ static void test_mock_cool_mode_chills_and_reports_cooling() {
 
 static void test_mock_heat_cool_inside_band_is_idle() {
   ecd::ClimateViewModel vm;
-  vm.set_config({});
   vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
   vm.start_mock();  // low 18.0, high 26.0, current 21.5: inside the band
   vm.set_mode("heat_cool");

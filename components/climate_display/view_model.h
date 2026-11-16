@@ -37,12 +37,6 @@ enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
 /// parameter.
 class ClimateViewModel {
  public:
-  struct Config {
-    float temp_step{0.5f};
-    float min_temperature{10.0f};
-    float max_temperature{30.0f};
-  };
-
   /// A change to apply to the climate entity (the write path).
   struct Intent {
     enum class Type : uint8_t {
@@ -59,13 +53,10 @@ class ClimateViewModel {
     bool empty() const { return type == Type::NONE; }
   };
 
-  /// Apply the widget configuration. Resets the allowed range to the
-  /// configured values (Home Assistant pushes override it later).
-  void set_config(const Config &config) {
-    this->config_ = config;
-    this->min_temperature_ = config.min_temperature;
-    this->max_temperature_ = config.max_temperature;
-  }
+  // --- widget configuration (from the generated setters) ---------------------
+
+  /// How far one encoder tick moves a setpoint.
+  void set_temp_step(float step) { this->temp_step_ = step; }
 
   // --- climate state (set from HA state pushes / the mock) -----------------
 
@@ -86,6 +77,9 @@ class ClimateViewModel {
   void set_target_low(float value);
   void set_target_high(float value);
   void set_hvac_action(const std::string &action);
+  /// The allowed range. The widget configuration seeds it (the setters run
+  /// in setup, before any HA push can arrive); the entity's ``min_temp`` /
+  /// ``max_temp`` attributes then override it.
   void set_min_temperature(float value);
   void set_max_temperature(float value);
 
@@ -138,8 +132,6 @@ class ClimateViewModel {
 
   UiState ui_state() const { return this->ui_state_; }
   Control focus() const { return this->focus_; }
-  /// The selectable controls for the current HVAC mode, in cycle order.
-  ControlOrder control_order() const;
   /// True if ``control`` is selectable in the current HVAC mode.
   bool control_active(Control control) const;
 
@@ -164,11 +156,15 @@ class ClimateViewModel {
   /// Bumped by every state change; the widget re-renders only when it moves.
   uint32_t version() const { return this->version_; }
 
+ private:
+  /// The selectable controls for the current HVAC mode, in cycle order —
+  /// model-internal: rotation enters/cycles through it (host tests walk the
+  /// cycle through the public input instead of calling this).
+  ControlOrder control_order() const;
   /// Clamp a setpoint to the allowed range and (in heat_cool) keep the
   /// low/high pair at least one step apart.
   float clamp_setpoint(Control control, float value) const;
 
- private:
   void set_state_(UiState state, Control focus, uint32_t now);
   void move_focus_(int dir, uint32_t now);
   /// Whether a commit of the focused control would take effect (a valid
@@ -178,7 +174,9 @@ class ClimateViewModel {
   float control_value_(Control control) const;
   void touch_() { ++this->version_; }
 
-  Config config_{};
+  // Widget configuration (defaults match the schema defaults the generated
+  // setters always re-apply).
+  float temp_step_{0.5f};
 
   // Climate state (authoritative: only ever set from HA state pushes)
   std::string mode_{};
@@ -200,8 +198,8 @@ class ClimateViewModel {
   float target_low_{0.0f};
   bool target_high_valid_{false};
   float target_high_{0.0f};
-  float min_temperature_{0.0f};
-  float max_temperature_{0.0f};
+  float min_temperature_{10.0f};
+  float max_temperature_{30.0f};
 
   // Interaction state
   UiState ui_state_{UiState::IDLE};

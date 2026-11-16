@@ -301,7 +301,7 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
     intent.mode = modes[static_cast<size_t>(next)];
     return intent;
   }
-  const float delta = static_cast<float>(ticks) * this->config_.temp_step;
+  const float delta = static_cast<float>(ticks) * this->temp_step_;
   switch (this->focus_) {
     case Control::TARGET:
       intent.type = Intent::Type::SET_TEMPERATURE;
@@ -329,7 +329,7 @@ float ClimateViewModel::displayed_setpoint(Control control) const {
   float base = this->control_value_(control);
   if (this->ui_state_ == UiState::SELECTED && control == this->focus_ && this->pending_ticks_ != 0 &&
       this->encoder_preview_active_)
-    base += static_cast<float>(this->pending_ticks_) * this->config_.temp_step;
+    base += static_cast<float>(this->pending_ticks_) * this->temp_step_;
   return this->clamp_setpoint(control, base);
 }
 
@@ -381,9 +381,9 @@ float ClimateViewModel::clamp_setpoint(Control control, float value) const {
   if (this->heat_cool()) {
     // Keep the heat_cool bounds at least one step apart.
     if (control == Control::LOW && this->target_high_valid_)
-      value = clampf(value, this->min_temperature_, this->target_high_ - this->config_.temp_step);
+      value = clampf(value, this->min_temperature_, this->target_high_ - this->temp_step_);
     if (control == Control::HIGH && this->target_low_valid_)
-      value = clampf(value, this->target_low_ + this->config_.temp_step, this->max_temperature_);
+      value = clampf(value, this->target_low_ + this->temp_step_, this->max_temperature_);
   }
   return value;
 }

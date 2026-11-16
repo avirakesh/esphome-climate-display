@@ -78,18 +78,13 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// setters *after* ``set_obj()`` (see the implementation findings in
   /// ``AGENTS.md``), so anything a setter configures must already be built.
   void set_entity_id(const std::string &entity_id);
-  void set_temp_step(float step) {
-    this->config_.temp_step = step;
-    this->vm_.set_config(this->config_);
-  }
-  void set_min_temperature(float value) {
-    this->config_.min_temperature = value;
-    this->vm_.set_config(this->config_);
-  }
-  void set_max_temperature(float value) {
-    this->config_.max_temperature = value;
-    this->vm_.set_config(this->config_);
-  }
+  /// Configuration is forwarded straight to the view model, which owns it;
+  /// the generated setters all run in setup, before any HA state push can
+  /// arrive, so the range setters just seed it (a later ``min_temp`` /
+  /// ``max_temp`` push overrides).
+  void set_temp_step(float step) { this->vm_.set_temp_step(step); }
+  void set_min_temperature(float value) { this->vm_.set_min_temperature(value); }
+  void set_max_temperature(float value) { this->vm_.set_max_temperature(value); }
   /// The configured mode list is only the startup fallback: the entity's
   /// ``hvac_modes`` attribute replaces it once Home Assistant pushes it.
   void set_hvac_modes(std::vector<std::string> modes) { this->vm_.set_hvac_modes(std::move(modes)); }
@@ -174,7 +169,6 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   // --- state ------------------------------------------------------------------------
 
   std::string entity_id_{};
-  ClimateViewModel::Config config_{};
   ClimateViewModel vm_{};
   DialView dial_{};
   /// The view has been built by ``set_obj()``; nothing may render before it.
