@@ -160,6 +160,160 @@ static void test_idle_timeout() {
   CHECK(vm.ui_state() == ecd::UiState::IDLE);
 }
 
+// --- heat_cool: the LOW/HIGH pair clamps to one step apart (the other half
+// of the clamp matrix; make_heat seeds low 18 / high 26, step 0.5) ---
+
+static ecd::ClimateViewModel make_heat_cool() {
+  auto vm = make_heat();
+  vm.set_mode("heat_cool");
+  return vm;
+}
+
+static void test_heat_cool_pair_clamps_below_high() {
+  auto vm = make_heat_cool();
+  const auto order = vm.control_order();  // the heat_cool control set
+  CHECK(order.size() == 3 && order[0] == ecd::Control::MODE && order[1] == ecd::Control::LOW &&
+        order[2] == ecd::Control::HIGH);
+  select(vm, ecd::Control::LOW, 0);
+  vm.encoder_tick(20, 30);  // +10.0 from 18.0: range max is 30, pair max is high - step
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::LOW), 25.5f));
+  const auto intent = vm.tick(540);
+  CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TARGET_LOW);
+  CHECK(nearly(intent.value, 25.5f));
+}
+
+static void test_heat_cool_pair_clamps_above_low() {
+  auto vm = make_heat_cool();
+  select(vm, ecd::Control::HIGH, 0);
+  vm.encoder_tick(-20, 30);  // -10.0 from 26.0: pair min is low + step
+  const auto intent = vm.tick(540);
+  CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TARGET_HIGH);
+  CHECK(nearly(intent.value, 18.5f));
+}
+
+// --- the fan control: exists only with fan modes, cycles fan_modes, wraps ---
+
+static ecd::ClimateViewModel make_with_fan() {
+  auto vm = make_heat();
+  vm.set_fan_modes({"off", "low", "high"});
+  vm.set_fan_mode("off");
+  return vm;
+}
+
+static void test_fan_card_commit_cycles_and_previews_fan_modes() {
+  auto vm = make_with_fan();
+  const auto order = vm.control_order();
+  CHECK(order.size() == 3 && order[1] == ecd::Control::FAN);  // the fan card joins the cycle
+  select(vm, ecd::Control::FAN, 0);
+  vm.encoder_tick(1, 30);
+  CHECK(vm.displayed_fan_mode() == "low");  // live preview of the mode to be sent
+  const auto intent = vm.tick(540);
+  CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_FAN_MODE);
+  CHECK(intent.mode == "low");
+}
+
+static void test_fan_mode_cycle_wraps_both_ways() {
+  {
+    auto vm = make_with_fan();
+    vm.set_fan_mode("high");
+    select(vm, ecd::Control::FAN, 0);
+    vm.encoder_tick(1, 30);
+    CHECK(vm.displayed_fan_mode() == "off");  // forward wrap
+    const auto intent = vm.tick(540);
+    CHECK(intent.mode == "off");
+  }
+  {
+    auto vm = make_with_fan();  // fan_mode "off"
+    select(vm, ecd::Control::FAN, 0);
+    vm.encoder_tick(-1, 30);
+    CHECK(vm.displayed_fan_mode() == "high");  // backward wrap
+    const auto intent = vm.tick(540);
+    CHECK(intent.mode == "high");
+  }
+}
+
+static void test_mode_cycle_wraps_and_previews() {
+  {
+    auto vm = make_heat();  // modes {off, heat, cool}, current heat
+    select(vm, ecd::Control::MODE, 0);
+    vm.encoder_tick(2, 30);  // heat -> cool -> off
+    CHECK(vm.displayed_mode() == "off");  // preview advances by the pending ticks
+    const auto intent = vm.tick(540);
+    CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_HVAC_MODE);
+    CHECK(intent.mode == "off");
+  }
+  {
+    auto vm = make_heat();
+    vm.set_mode("off");
+    select(vm, ecd::Control::MODE, 0);
+    vm.encoder_tick(-1, 30);  // off -> cool (backward wrap)
+    const auto intent = vm.tick(540);
+    CHECK(intent.mode == "cool");
+  }
+}
+
+// --- rotation directions: IDLE starts on the first/last control, cycling
+// wraps both ways ---
+
+static void test_reverse_rotation_highlights_last_control() {
+  auto vm = make_heat();  // order [MODE, TARGET]
+  vm.encoder_tick(-1, 0);
+  CHECK(vm.ui_state() == ecd::UiState::HIGHLIGHT);
+  CHECK(vm.focus() == ecd::Control::TARGET);  // order.back()
+  vm.encoder_tick(-1, 5);
+  CHECK(vm.focus() == ecd::Control::MODE);
+  vm.encoder_tick(-1, 10);
+  CHECK(vm.focus() == ecd::Control::TARGET);  // wrapped
+}
+
+static void test_press_in_idle_does_nothing() {
+  auto vm = make_heat();
+  const auto intent = vm.press(0);
+  CHECK(intent.empty());
+  CHECK(vm.ui_state() == ecd::UiState::IDLE);
+}
+
+// --- the mock simulation (mock: true): it is what the panel test configs and
+// the screenshot regression gate run, so pin its seed and its drift/action
+// derivation ---
+
+static void test_mock_seeds_a_heating_state_and_drifts_toward_target() {
+  ecd::ClimateViewModel vm;
+  vm.set_config({});
+  vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
+  vm.start_mock();
+  CHECK(nearly(vm.current_temperature(), 21.5f));
+  CHECK(vm.displayed_mode() == "heat");
+  CHECK(nearly(vm.temperature(), 24.0f));
+  CHECK(vm.hvac_action() == "heating");
+  vm.mock_tick();  // below target (24.0) -> warms by MOCK_STEP
+  CHECK(nearly(vm.current_temperature(), 21.6f));
+  CHECK(vm.hvac_action() == "heating");
+}
+
+static void test_mock_cool_mode_chills_and_reports_cooling() {
+  ecd::ClimateViewModel vm;
+  vm.set_config({});
+  vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
+  vm.start_mock();
+  vm.set_mode("cool");
+  vm.set_temperature(18.0f);  // above target -> chills
+  vm.mock_tick();
+  CHECK(nearly(vm.current_temperature(), 21.4f));
+  CHECK(vm.hvac_action() == "cooling");
+}
+
+static void test_mock_heat_cool_inside_band_is_idle() {
+  ecd::ClimateViewModel vm;
+  vm.set_config({});
+  vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
+  vm.start_mock();  // low 18.0, high 26.0, current 21.5: inside the band
+  vm.set_mode("heat_cool");
+  vm.mock_tick();
+  CHECK(nearly(vm.current_temperature(), 21.5f));  // no movement inside the band
+  CHECK(vm.hvac_action() == "idle");               // pins the glow-hidden variant
+}
+
 // --- A12: NaN payloads (HA serializes a NaN float attribute as "nan",
 // which strtof parses) must not poison the climate state ---
 
@@ -194,6 +348,16 @@ int main() {
   test_setpoint_clamped_to_range();
   test_unconnected_still_commits_without_preview();
   test_idle_timeout();
+  test_heat_cool_pair_clamps_below_high();
+  test_heat_cool_pair_clamps_above_low();
+  test_fan_card_commit_cycles_and_previews_fan_modes();
+  test_fan_mode_cycle_wraps_both_ways();
+  test_mode_cycle_wraps_and_previews();
+  test_reverse_rotation_highlights_last_control();
+  test_press_in_idle_does_nothing();
+  test_mock_seeds_a_heating_state_and_drifts_toward_target();
+  test_mock_cool_mode_chills_and_reports_cooling();
+  test_mock_heat_cool_inside_band_is_idle();
   test_nan_pushes_are_ignored();
   if (failures == 0) {
     std::printf("all view model tests passed\n");
