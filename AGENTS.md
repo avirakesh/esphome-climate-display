@@ -212,8 +212,10 @@ components/
     emits `Intent`s for the write path.
   - **`DialView`** (owns all the LVGL objects) builds and positions the
     background canvas (first child, behind everything: panel fill, state-glow
-    bands and dial track, pre-baked at attach into one PSRAM RGB565 draw buf
-    per glow variant — plain + heat/cool/dry; an action change is a
+    bands and dial track, pre-baked into one PSRAM RGB565 draw buf per glow
+    variant — the plain variant bakes at attach as the guaranteed base, the
+    heat/cool/dry bakes are lazy on first use so the eager PSRAM cost stays
+    one buffer instead of four; an action change is a
     `lv_canvas_set_draw_buf` pointer swap, the canvas itself never hides
     because the track lives in the bake), the zone arcs, the
     current-temperature pip, setpoint handles, labels,
@@ -266,6 +268,11 @@ The consuming device needs:
   integration's config page (required for the control side)
 - `display:` component for the panel — `auto_clear_enabled: false` and `update_interval: never` per the LVGL
   docs (CrowPanel: `st7701s`, 480×480 RGB-parallel + SPI command channel, vendor init sequence)
+- **PSRAM budget:** the widget bakes the full-panel background as one RGB565 image per glow tint
+  (2·W·H bytes each — 4 variants at 480×480 ≈ 1.76 MB worst case, allocated from PSRAM; the plain
+  variant bakes at attach and each glow variant lazily on first use, so a typical session holds ~2
+  live ≈ 0.9 MB, on top of the LVGL draw buffers). Enable `psram:` on 480-class panels; a failed bake
+  is logged (`climate_display.dial`) and degrades to the previous background.
 - (Optional) the two input components the widget can consume: a `rotary_encoder` sensor (CrowPanel:
   A=GPIO42, B=GPIO4) and a press `binary_sensor` (CrowPanel: PCF8574 P5, inverted, debounced) — together
   they provide the remote control; the display still renders state if neither is set

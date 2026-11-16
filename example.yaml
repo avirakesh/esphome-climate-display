@@ -67,6 +67,10 @@ esp32:
 psram:
   mode: octal
   speed: 80MHz
+  # The widget bakes its full-panel background (panel fill + state glow + dial
+  # track) as RGB565 images in PSRAM - one per glow tint, the plain one at
+  # attach and each glow variant lazily on first use (~0.9 MB live at 480x480,
+  # on top of the LVGL draw buffers), so PSRAM is required on panels this size.
 
 logger:
   level: INFO

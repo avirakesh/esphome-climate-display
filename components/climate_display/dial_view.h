@@ -105,16 +105,18 @@ class DialView {
   lv_obj_t *parent_{nullptr};
   /// Pre-baked background: the dark panel fill, the state glow (concentric
   /// solid-fill annuli — a real full-panel radial gradient blows the task
-  /// watchdog) and the dial track, baked once per glow tint into an RGB565
-  /// draw buffer (PSRAM) and shown through one canvas object. Live bands
-  /// would be re-drawn by every partial refresh (any dirty rect intersects
-  /// an object spanning the panel, and full-circle masks are the software
-  /// renderer's most expensive primitive on this board); a canvas swap on an
-  /// action change is a pointer assignment and its per-refresh blit is a
-  /// memcpy-class copy. The canvas is always visible — the track lives in
-  /// the bake too, and the parent's plain bg fill can't show it — so there
-  /// is one extra variant without glow (index 0; glow tint index + 1 is the
-  /// buffer index).
+  /// watchdog) and the dial track, baked into an RGB565 draw buffer (PSRAM)
+  /// per glow tint and shown through one canvas object. The plain variant
+  /// (index 0; glow tint index + 1 is the buffer index) bakes at attach —
+  /// the guaranteed base every session shows — and each glow variant bakes
+  /// lazily on first use, keeping the eager PSRAM cost at one buffer
+  /// instead of BG_VARIANT_COUNT. Live bands would be re-drawn by every
+  /// partial refresh (any dirty rect intersects an object spanning the
+  /// panel, and full-circle masks are the software renderer's most
+  /// expensive primitive on this board); a canvas swap on an action change
+  /// is a pointer assignment and its per-refresh blit is a memcpy-class
+  /// copy. The canvas is always visible — the track lives in the bake too,
+  /// and the parent's plain bg fill can't show it.
   static constexpr int GLOW_TINT_COUNT = 3;  // heat, cool, dry
   static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;
   lv_obj_t *bg_canvas_{nullptr};

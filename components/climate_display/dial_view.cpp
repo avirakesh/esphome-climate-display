@@ -6,9 +6,13 @@
 #include <cstring>
 #include <utility>
 
+#include "esphome/core/log.h"
+
 namespace esphome::climate_display {
 
 namespace {
+
+constexpr const char *TAG = "climate_display.dial";
 
 /// Size of the scratch buffers used to format label text.
 constexpr size_t TEXT_BUFFER_SIZE = 24;
@@ -208,10 +212,16 @@ void DialView::attach(lv_obj_t *parent) {
   this->bg_canvas_ = lv_canvas_create(parent);
   lv_obj_clear_flag(this->bg_canvas_, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(this->bg_canvas_, LV_OBJ_FLAG_SCROLLABLE);
-  for (int variant = 0; variant < BG_VARIANT_COUNT; ++variant)
-    this->bake_background_(variant);
-  if (this->bg_bufs_[0] != nullptr)
-    lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[0]);
+  // Bake only the plain variant (0) here: it is the base every session shows
+  // (idle/off/unknown map to it, and the canvas can never be hidden), and
+  // baking it first guarantees it exists before any PSRAM-tight glow bake can
+  // fail. The glow variants bake lazily on first use in render_background_
+  // (eagerly = 4 x 460,800 B of PSRAM; a typical session needs ~2 live).
+  // NB: this bake's cost lands before the mock/screenshot timers are created
+  // (the setters run after set_obj), and the fixed-delay capture point shifts
+  // one mock tick when attach's cost changes - see
+  // troubleshooting/screenshot-capture-mock-tick-skew.md.
+  this->bake_background_(0);
 
   // --- heat-zone arc + cool-zone arc (on top of the baked track) ---------------
   // The colored zone arcs are drawn over the baked track (render() sets their
@@ -360,12 +370,17 @@ static const GlowBand GLOW_BANDS[] = {
 void DialView::bake_background_(int variant) {
   // Variant index = glow tint index + 1; variant 0 is the plain (unglowed)
   // panel. One opaque RGB565 image per variant (LVGL allocates draw bufs
-  // from PSRAM when the panel is large; the bake itself is a one-time cost
-  // at attach). A failed alloc leaves the slot null and render() keeps the
-  // previous variant (the panel stays usable, just with a stale glow).
+  // from PSRAM when the panel is large): variant 0 bakes at attach, the
+  // glow variants bake lazily on first use. On allocation failure log and
+  // leave the slot null: the canvas is only repointed after a successful
+  // allocation, so a failed bake can never leave the panel on a half-
+  // baked or unintended variant.
   lv_draw_buf_t *buf = lv_draw_buf_create(PANEL_SIZE, PANEL_SIZE, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
-  if (buf == nullptr)
+  if (buf == nullptr) {
+    ESP_LOGE(TAG, "background bake failed: no PSRAM for variant %d (%d bytes needed)", variant,
+             static_cast<int>(PANEL_SIZE * PANEL_SIZE * 2));
     return;
+  }
   this->bg_bufs_[variant] = buf;
 
   // Draw the panel into it through a layer bound to the canvas:
@@ -493,16 +508,26 @@ void DialView::render(const ClimateViewModel &vm) {
 
 void DialView::render_background_(const ClimateViewModel &vm) {
   // The state background: swap the pre-baked glow panel when the action's
-  // tint changes (canvas variants are baked in attach; swapping buffers is
-  // a pointer change, while live full-panel arcs would repaint on every
-  // partial refresh). The canvas is never hidden: the dial track lives in
-  // the bake, so variant 0 (plain) covers idle/off.
+  // tint changes (swapping buffers is a pointer change, while live
+  // full-panel arcs would repaint on every partial refresh). The canvas is
+  // never hidden: the dial track lives in the bake, so variant 0 (plain)
+  // covers idle/off.
   const int glow = glow_index_for_action_(vm.hvac_action());
-  if (glow != this->drawn_glow_) {
-    this->drawn_glow_ = glow;
-    if (this->bg_bufs_[glow + 1] != nullptr)
-      lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[glow + 1]);
-  }
+  if (glow == this->drawn_glow_)
+    return;
+  const int variant = glow + 1;
+  // Glow variants bake on first use (attach baked only the plain base).
+  // The bake repoints the canvas and fills it in one synchronous pass, so
+  // no refresh can see a half-drawn variant.
+  if (this->bg_bufs_[variant] == nullptr)
+    this->bake_background_(variant);
+  // Accept the new tint only when a buffer exists to show it: a failed
+  // bake leaves the previous variant on the canvas and keeps drawn_glow_,
+  // so the next render retries.
+  if (this->bg_bufs_[variant] == nullptr)
+    return;
+  this->drawn_glow_ = glow;
+  lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[variant]);
 }
 
 void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode) {
