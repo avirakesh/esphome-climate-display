@@ -160,6 +160,30 @@ static void test_idle_timeout() {
   CHECK(vm.ui_state() == ecd::UiState::IDLE);
 }
 
+// --- A12: NaN payloads (HA serializes a NaN float attribute as "nan",
+// which strtof parses) must not poison the climate state ---
+
+static void test_nan_pushes_are_ignored() {
+  auto vm = make_heat();
+  const uint32_t version = vm.version();
+  vm.set_current_temperature(NAN);
+  vm.set_temperature(NAN);
+  vm.set_target_low(NAN);
+  vm.set_target_high(NAN);
+  vm.set_min_temperature(NAN);
+  vm.set_max_temperature(NAN);
+  CHECK(vm.version() == version);  // no state change: no re-render is triggered
+  CHECK(nearly(vm.current_temperature(), 21.0f));
+  CHECK(nearly(vm.temperature(), 22.0f));
+  CHECK(nearly(vm.target_low(), 18.0f));
+  CHECK(nearly(vm.target_high(), 26.0f));
+  CHECK(nearly(vm.min_temperature(), 10.0f));
+  CHECK(nearly(vm.max_temperature(), 30.0f));
+  CHECK(vm.temperature_valid());
+  CHECK(vm.target_low_valid());
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 22.0f));
+}
+
 int main() {
   test_mode_push_mid_debounce_drops_debounced_commit();
   test_mode_push_mid_debounce_drops_press_commit();
@@ -170,6 +194,7 @@ int main() {
   test_setpoint_clamped_to_range();
   test_unconnected_still_commits_without_preview();
   test_idle_timeout();
+  test_nan_pushes_are_ignored();
   if (failures == 0) {
     std::printf("all view model tests passed\n");
     return 0;

@@ -1,6 +1,7 @@
 #include "climate_display.h"
 
 #include <cstddef>
+#include <cmath>
 #include <cstdio>
 #include <map>
 
@@ -41,6 +42,22 @@ std::vector<std::string> parse_quoted_list(const std::string &text) {
     }
   }
   return items;
+}
+
+/// Parse a float attribute pushed by Home Assistant; NaN means "no value".
+/// Empty payloads and unparsable garbage (``unavailable``, ``None``) consume
+/// no characters; the ``isfinite`` check closes the rest: str() serializes a
+/// NaN float as "nan", which std::strtof happily parses, and a NaN would
+/// survive every clampf comparison and reach snprintf ("nan" on the panel)
+/// and the arc angles. The view-model setters ignore NaN as a backstop.
+float parse_or_nan_(StringRef state) {
+  if (state.empty())
+    return NAN;
+  size_t pos = 0;
+  const float value = stof(state, &pos);
+  if (pos == 0 || !std::isfinite(value))
+    return NAN;
+  return value;
 }
 
 }  // namespace
@@ -141,115 +158,72 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
 }
 
 // --- HA state callbacks (read path) -------------------------------------------------------
+// Every body is "push into the view model, render". The guards that protect
+// the state live where they can also be host-tested: parse_or_nan_ rejects
+// unparseable and non-finite payloads (NaN), and the view-model setters
+// ignore empty strings/lists and NaN, so an "unavailable" push leaves the
+// last value in place and maybe_render_() is a cheap no-op (the view-model
+// version does not change).
+// Strings go through StringRef::str() (length-based), not c_str(): the API
+// null-terminates only non-empty pushed states, so an empty state's c_str()
+// could read past the field.
 
 void ClimateDisplay::on_hvac_mode_(StringRef state) {
-  if (state.empty())
-    return;
-  this->vm_.set_mode(state.c_str());
+  this->vm_.set_mode(state.str());
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_current_temperature_(StringRef state) {
-  if (state.empty())
-    return;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0)
-    return;
-  this->vm_.set_current_temperature(value);
+  this->vm_.set_current_temperature(parse_or_nan_(state));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_temperature_(StringRef state) {
-  if (state.empty())
-    return;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0)
-    return;
-  this->vm_.set_temperature(value);
+  this->vm_.set_temperature(parse_or_nan_(state));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_target_low_(StringRef state) {
-  if (state.empty())
-    return;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0)
-    return;
-  this->vm_.set_target_low(value);
+  this->vm_.set_target_low(parse_or_nan_(state));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_target_high_(StringRef state) {
-  if (state.empty())
-    return;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0)
-    return;
-  this->vm_.set_target_high(value);
+  this->vm_.set_target_high(parse_or_nan_(state));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_hvac_action_(StringRef state) {
-  if (state.empty())
-    return;
-  this->vm_.set_hvac_action(state.c_str());
+  this->vm_.set_hvac_action(state.str());
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_hvac_modes_(StringRef state) {
-  if (state.empty())
-    return;
-  // The entity's mode list replaces the configured fallback; ignore an empty
-  // parse so an unexpected payload can't wipe the list.
-  const auto modes = parse_quoted_list(state.c_str());
-  if (modes.empty())
-    return;
-  this->vm_.set_hvac_modes(modes);
+  // The entity's mode list replaces the configured fallback; an empty parse
+  // is ignored (the setter keeps the current list).
+  this->vm_.set_hvac_modes(parse_quoted_list(state.str()));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_fan_mode_(StringRef state) {
-  if (state.empty())
-    return;
-  this->vm_.set_fan_mode(state.c_str());
+  this->vm_.set_fan_mode(state.str());
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_fan_modes_(StringRef state) {
-  if (state.empty())
-    return;
-  // The entity's fan mode list replaces the configured fallback; ignore an
-  // empty parse so an unexpected payload can't wipe the list.
-  const auto modes = parse_quoted_list(state.c_str());
-  if (modes.empty())
-    return;
-  this->vm_.set_fan_modes(modes);
+  // The entity's fan mode list replaces the configured fallback; an empty
+  // parse is ignored (the setter keeps the current list).
+  this->vm_.set_fan_modes(parse_quoted_list(state.str()));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_min_temp_(StringRef state) {
-  if (state.empty())
-    return;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0)
-    return;
-  this->vm_.set_min_temperature(value);
+  this->vm_.set_min_temperature(parse_or_nan_(state));
   this->maybe_render_();
 }
 
 void ClimateDisplay::on_max_temp_(StringRef state) {
-  if (state.empty())
-    return;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0)
-    return;
-  this->vm_.set_max_temperature(value);
+  this->vm_.set_max_temperature(parse_or_nan_(state));
   this->maybe_render_();
 }
 

@@ -447,6 +447,12 @@ Version-specific gotchas hit while building the scaffold — re-check each when 
   climate entity's `hvac_modes` (a list) arrives as `['off', 'heat', 'cool']` (single quotes).
   The widget parses it by collecting the quoted items (`parse_quoted_list` in
   `climate_display.cpp`) and ignores empty parses.
+- **Pushed state is null-terminated only when non-empty** (2026.9.1):
+  `APIConnection::on_home_assistant_state_response` null-terminates `msg.state` in place *only if
+  non-empty*, so an **empty** `StringRef` payload's `c_str()` may read past the field — convert
+  payloads with `StringRef::str()` (length-based) when handing them to `std::string` APIs. Also:
+  `strtof` parses `str(nan)`/`str(inf)`, so a `pos != 0` parse check does not reject non-finite
+  payloads — add `std::isfinite`.
 - **`subscribe_homeassistant_state(entity_id, callback)` (2-arg) is correct for the bare state:** the 3-arg
   overload defaults to `attribute = ""`, and an empty (non-null) attribute matches raw-state messages only
   (`api_connection.cpp` state-push matching). Attribute subscriptions use the 3-arg form.

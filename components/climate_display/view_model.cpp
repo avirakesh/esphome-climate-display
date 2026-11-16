@@ -1,5 +1,7 @@
 #include "view_model.h"
 
+#include <cmath>
+
 namespace esphome::climate_display {
 
 namespace {
@@ -74,24 +76,32 @@ void ClimateViewModel::set_fan_modes(const std::vector<std::string> &modes) {
 }
 
 void ClimateViewModel::set_current_temperature(float value) {
+  if (std::isnan(value))
+    return;
   this->current_temperature_ = value;
   this->current_valid_ = true;
   this->touch_();
 }
 
 void ClimateViewModel::set_temperature(float value) {
+  if (std::isnan(value))
+    return;
   this->temperature_ = value;
   this->temperature_valid_ = true;
   this->touch_();
 }
 
 void ClimateViewModel::set_target_low(float value) {
+  if (std::isnan(value))
+    return;
   this->target_low_ = value;
   this->target_low_valid_ = true;
   this->touch_();
 }
 
 void ClimateViewModel::set_target_high(float value) {
+  if (std::isnan(value))
+    return;
   this->target_high_ = value;
   this->target_high_valid_ = true;
   this->touch_();
@@ -105,11 +115,15 @@ void ClimateViewModel::set_hvac_action(const std::string &action) {
 }
 
 void ClimateViewModel::set_min_temperature(float value) {
+  if (std::isnan(value))
+    return;
   this->min_temperature_ = value;
   this->touch_();
 }
 
 void ClimateViewModel::set_max_temperature(float value) {
+  if (std::isnan(value))
+    return;
   this->max_temperature_ = value;
   this->touch_();
 }
