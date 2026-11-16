@@ -81,6 +81,22 @@ class DialView {
   /// Center the temperature group (digits + unit/decimal column) on the
   /// dial, ink-aligned.
   void layout_temp_();
+  // --- render sections (called by render(), in this order; each owns the
+  /// gating caches of the objects it writes — see the cache block below) -----
+  /// Pre-baked background canvas: swaps the glow variant on action changes.
+  void render_background_(const ClimateViewModel &vm);
+  /// Pip, setpoint handles, target-handle ring color, zone arc spans.
+  void render_zones_(const ClimateViewModel &vm, const std::string &mode);
+  /// The target row ("--"/single/low·high), hidden in setpoint-less modes.
+  void render_target_row_(const ClimateViewModel &vm);
+  /// Mode card (icon or label), mode/fan pair layout, fan card text/glyph.
+  void render_cards_(const ClimateViewModel &vm, const std::string &mode);
+  /// The temperature group text, then re-layouts it when it changed.
+  void render_temperature_(const ClimateViewModel &vm);
+  /// The HVAC action label.
+  void render_action_(const ClimateViewModel &vm);
+  /// The focus gate: calls render_focus_ only when focus/state/mode moved.
+  void render_focus_if_changed_(const ClimateViewModel &vm, const std::string &mode);
   /// Apply or clear the focus outline from the view model state.
   void render_focus_(const ClimateViewModel &vm) const;
   /// Format a temperature with one decimal into ``buf``.
@@ -160,29 +176,43 @@ class DialView {
   /// every render.
   const ClimateViewModel *vm_{nullptr};
 
-  /// Gating cache for render(): LVGL's style/label setters always refresh
+  /// Gating caches for render(): LVGL's style/label setters always refresh
   /// their object (even for an identical value), and any invalidation makes
   /// a partial refresh re-draw every object whose box intersects the dirty
   /// area — the zone arcs span the whole dial, so unchanged writes are the
   /// difference between a label-sized and a screen-sized refresh. These hold
   /// the last values pushed to LVGL; render() only writes on a real change.
+  /// INVARIANT: each field is written by exactly one owner (below), because
+  /// a second writer beside the cache desyncs it - a raw flag write the
+  /// cache does not see makes the owner skip the write that would undo it
+  /// (see the place_ring_dot_ note in dial_view.cpp).
   struct RingDotState {
     bool valid{false};  ///< unset sentinel: the first render always writes
     bool visible{false};
     float temp{0.0f}, vmin{0.0f}, vmax{0.0f};  ///< the placement inputs
   };
+  /// render_background_:
+  int drawn_glow_{-2};  ///< shown glow tint (-1: canvas hidden)
+  /// render_zones_ (place_ring_dot_'s own cache included):
   RingDotState ring_dots_[RING_DOT_COUNT] = {};
   int32_t drawn_arc_lo_{-8}, drawn_arc_hi_{-8};  ///< zone arc span angles (-8 unreachable)
-  int drawn_glow_{-2};                           ///< shown glow tint (-1: canvas hidden)
   std::string drawn_ring_mode_;                  ///< target-handle ring color source
-  bool drawn_fan_enabled_{false};                ///< mode/fan card pairing layout
+  /// render_target_row_:
+  std::string drawn_target_;
+  /// render_cards_:
+  bool drawn_fan_enabled_{false};  ///< mode/fan card pairing layout
+  std::string drawn_mode_label_, drawn_fan_label_, drawn_fan_icon_;
+  std::string drawn_mode_icon_, drawn_mode_icon2_;
+  /// render_temperature_:
+  std::string drawn_temp_int_, drawn_temp_dec_;
+  /// render_action_:
+  std::string drawn_action_;
+  /// render_focus_if_changed_ (the gate; render_focus_ itself stays uncached
+  /// as a unit — it only runs when the gate fires):
   bool focus_drawn_{false};
   Control drawn_focus_{Control::MODE};
   UiState drawn_state_{UiState::IDLE};
   std::string drawn_focus_mode_;  ///< render_focus_ also tints the mode icon
-  std::string drawn_action_, drawn_target_, drawn_temp_int_, drawn_temp_dec_;
-  std::string drawn_mode_label_, drawn_fan_label_, drawn_fan_icon_;
-  std::string drawn_mode_icon_, drawn_mode_icon2_;
 };
 
 }  // namespace esphome::climate_display

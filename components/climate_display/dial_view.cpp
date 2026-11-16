@@ -472,11 +472,26 @@ void DialView::set_offline(bool offline) {
 }
 
 // --- rendering --------------------------------------------------------------------
+// render() dispatches to one section per object group. Each section owns the
+// gating caches for the objects it writes (the sole-writer invariant that
+// keeps a cached object from desyncing - see the place_ring_dot_ note
+// below), so the cache fields in the header are grouped by section.
 
 void DialView::render(const ClimateViewModel &vm) {
   this->vm_ = &vm;
-  const bool heat_cool = vm.heat_cool();
+  // displayed_mode() returns by value and several sections need it: compute
+  // once, pass down.
   const std::string mode = vm.displayed_mode();
+  this->render_background_(vm);
+  this->render_zones_(vm, mode);
+  this->render_target_row_(vm);
+  this->render_cards_(vm, mode);
+  this->render_temperature_(vm);
+  this->render_action_(vm);
+  this->render_focus_if_changed_(vm, mode);
+}
+
+void DialView::render_background_(const ClimateViewModel &vm) {
   // The state background: swap the pre-baked glow panel when the action's
   // tint changes (canvas variants are baked in attach; swapping buffers is
   // a pointer change, while live full-panel arcs would repaint on every
@@ -488,6 +503,9 @@ void DialView::render(const ClimateViewModel &vm) {
     if (this->bg_bufs_[glow + 1] != nullptr)
       lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[glow + 1]);
   }
+}
+
+void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode) {
   // The current-temperature pip sits on the ring wherever the current
   // temperature falls (hidden until the entity pushes one).
   this->place_ring_dot_(RING_DOT_PIP, this->pip_current_, vm.current_valid(), vm.current_temperature());
@@ -495,6 +513,7 @@ void DialView::render(const ClimateViewModel &vm) {
   // (dial start .. setpoint), in cool only the cool zone (setpoint .. dial
   // end), in heat_cool both (the dark track between the setpoints is the
   // comfort band). Other modes show the plain dark track.
+  const bool heat_cool = vm.heat_cool();
   float heat_end = DIAL_START_ANGLE;
   float cool_start = DIAL_START_ANGLE + DIAL_SWEEP;
   if (heat_cool) {
@@ -548,12 +567,15 @@ void DialView::render(const ClimateViewModel &vm) {
     lv_arc_set_angles(this->cool_arc_, cool_start_i, static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP));
     this->drawn_arc_hi_ = cool_start_i;
   }
+}
 
+void DialView::render_target_row_(const ClimateViewModel &vm) {
   char buf[TEXT_BUFFER_SIZE];
   // The target row: "low · high" in heat_cool, the single target in heat/cool
   // (per the reference screenshot; no "target" prefix). Modes without a
   // setpoint (auto, dry, fan_only, off) hide the row - showing a stale
   // target would imply a setpoint the mode does not have.
+  const bool heat_cool = vm.heat_cool();
   if (!vm.setpoint_mode()) {
     lv_obj_add_flag(this->target_row_, LV_OBJ_FLAG_HIDDEN);
   } else {
@@ -576,6 +598,9 @@ void DialView::render(const ClimateViewModel &vm) {
     }
     set_text_if_changed_(this->target_label_, this->drawn_target_, buf);
   }
+}
+
+void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode) {
   // The mode card: colored Material 3 icon(s) when the icon font is set and
   // the mode has a mapping, the text label otherwise.
   const auto icon =
@@ -621,7 +646,10 @@ void DialView::render(const ClimateViewModel &vm) {
       lv_obj_clear_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
     }
   }
+}
 
+void DialView::render_temperature_(const ClimateViewModel &vm) {
+  char buf[TEXT_BUFFER_SIZE];
   // The current temperature: the integer part in the large font, the decimal
   // (point + digit, per the reference) in the smaller font (hidden while no
   // current temperature is known).
@@ -644,10 +672,15 @@ void DialView::render(const ClimateViewModel &vm) {
   }
   if (temp_changed)
     this->layout_temp_();
+}
+
+void DialView::render_action_(const ClimateViewModel &vm) {
   // The HVAC action, first letter capitalized (the reference shows "Idle").
   set_text_if_changed_(this->action_label_, this->drawn_action_,
                        vm.hvac_action().empty() ? "--" : capitalize_(vm.hvac_action()).c_str());
+}
 
+void DialView::render_focus_if_changed_(const ClimateViewModel &vm, const std::string &mode) {
   // Focus/selection styling: rewrite only when the focus, UI state or mode
   // (icon tint) moved.
   const Control focus = vm.focus();
