@@ -183,6 +183,15 @@ void DialView::attach(lv_obj_t *parent) {
   // troubleshooting/screenshot-capture-mock-tick-skew.md.
   this->bake_background_(0);
 
+  // The widget's width/height styles are applied by codegen *after*
+  // set_obj() (confirmed in the generated main.cpp), so the box only
+  // resolves at the first layout. Record size changes and rebuild from the
+  // housekeeping poll once settled (DialView::poll_pending_box_): a rebuild
+  // run synchronously in the event re-enters layout and crash-looped the
+  // boot. user_data is `this` - safe under the lifetime invariant (widget
+  // objects live until reboot; see the ClimateDisplay class comment).
+  lv_obj_add_event_cb(parent, &DialView::on_size_changed_, LV_EVENT_SIZE_CHANGED, this);
+
   // --- heat-zone arc + cool-zone arc (on top of the baked track) ---------------
   // The colored zone arcs are drawn over the baked track (render() sets their
   // spans). The comfort band between the setpoints shows the dark track.
@@ -378,6 +387,117 @@ void DialView::bake_background_(int variant) {
   lv_draw_arc(&layer, &arc);
 
   lv_canvas_finish_layer(this->bg_canvas_, &layer);
+}
+
+// --- geometry correction on a resolved box ----------------------------------------
+
+void DialView::on_size_changed_(lv_event_t *event) {
+  // Record only: the layout pass that is firing this event is still running,
+  // and boot-time passes report transient intermediate sizes (the first
+  // synchronous-rebuild attempt here crash-looped the boot under the task
+  // watchdog). The rebuild waits for poll_pending_box_.
+  auto *self = static_cast<DialView *>(lv_event_get_user_data(event));
+  auto *parent = static_cast<lv_obj_t *>(lv_event_get_target(event));
+  const int32_t w = lv_obj_get_width(parent), h = lv_obj_get_height(parent);
+  if (w > 0 && h > 0) {
+    self->pending_w_ = w;
+    self->pending_h_ = h;
+  }
+}
+
+void DialView::poll_pending_box_() {
+  if (this->pending_w_ <= 0 || this->pending_h_ <= 0) {
+    this->checked_w_ = this->checked_h_ = 0;
+    return;
+  }
+  // Require one stable poll (housekeeping ticks at 100 ms, while boot layout
+  // transients change within microseconds): act on the settled box only.
+  if (this->pending_w_ == this->checked_w_ && this->pending_h_ == this->checked_h_)
+    this->apply_box_(this->pending_w_, this->pending_h_);
+  this->checked_w_ = this->pending_w_;
+  this->checked_h_ = this->pending_h_;
+}
+
+void DialView::apply_box_(int32_t w, int32_t h) {
+  // LVGL reports 0 until the box resolves; and when the resolved box equals
+  // the build-time seed (the full-page case) this is a no-op - no re-bake,
+  // no re-render.
+  if (w <= 0 || h <= 0)
+    return;
+  if (w == this->geom_.panel_w && h == this->geom_.panel_h)
+    return;
+  ESP_LOGI(TAG, "dial rescaled to the widget box %dx%d (seeded for %d px)", w, h, this->geom_.base);
+
+  const int shown_glow = this->drawn_glow_;
+  this->geom_ = DialGeometry::from_box(w, h);
+
+  // Geometry-dependent object sizes and styles. LVGL re-aligns aligned
+  // children on its own, but the offsets themselves are geometry-derived
+  // and must be re-applied.
+  for (lv_obj_t *arc : {this->heat_arc_, this->cool_arc_}) {
+    lv_obj_set_size(arc, this->geom_.dial_size, this->geom_.dial_size);
+    lv_obj_set_style_arc_width(arc, this->geom_.ring_width, LV_PART_INDICATOR);
+  }
+  for (lv_obj_t *handle : {this->handle_target_, this->handle_low_, this->handle_high_}) {
+    lv_obj_set_size(handle, this->geom_.handle_size, this->geom_.handle_size);
+    lv_obj_set_style_border_width(handle, this->geom_.handle_ring_width, 0);
+  }
+  lv_obj_set_size(this->pip_current_, this->geom_.pip_size, this->geom_.pip_size);
+  // The pip gradient is a member descriptor the style points at: refit the
+  // focal radius in place and re-set the style (cheap, cache-safe).
+  lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, this->geom_.pip_core_radius);
+  lv_obj_set_style_bg_grad(this->pip_current_, &this->pip_grad_, 0);
+
+  lv_obj_set_style_text_letter_space(this->temp_int_label_, this->geom_.digit_letter_space, 0);
+  lv_obj_align(this->action_label_, LV_ALIGN_CENTER, 0, this->geom_.action_y);
+  lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->geom_.target_y);
+
+  lv_obj_set_size(this->mode_card_, this->geom_.card_w, this->geom_.card_h);
+  lv_obj_set_style_radius(this->mode_card_, this->geom_.card_radius, 0);
+  lv_obj_set_size(this->fan_card_, this->geom_.fan_card_w, this->geom_.card_h);
+  lv_obj_set_style_radius(this->fan_card_, this->geom_.card_radius, 0);
+  lv_obj_set_style_pad_column(this->mode_icon_row_, this->geom_.card_pad_column, 0);
+  lv_obj_set_style_pad_column(this->fan_row_, this->geom_.card_pad_column, 0);
+  const int32_t mode_x = this->drawn_fan_enabled_ ? -this->geom_.mode_card_x : 0;
+  lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, mode_x, this->geom_.card_y);
+  lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, this->geom_.fan_card_x, this->geom_.card_y);
+
+  lv_obj_set_size(this->offline_pill_, LV_SIZE_CONTENT, this->geom_.pill_h);
+  lv_obj_set_style_radius(this->offline_pill_, this->geom_.pill_radius, 0);
+  lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
+  lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
+
+  // Re-bake the background for the new box. The old draw bufs are freed
+  // first - the canvas may still point at one, but the rebake re-points it
+  // inside this synchronous handler (LVGL only refreshes after event
+  // handling returns, and everything here is on the single main-loop task).
+  for (lv_draw_buf_t *&buf : this->bg_bufs_) {
+    if (buf != nullptr) {
+      lv_draw_buf_destroy(buf);
+      buf = nullptr;
+    }
+  }
+  this->bake_background_(0);
+  if (shown_glow >= 0)
+    this->bake_background_(shown_glow + 1);
+  if (shown_glow >= 0 && this->bg_bufs_[shown_glow + 1] == nullptr) {
+    // The shown glow could not be re-baked (PSRAM): the canvas is on the
+    // plain variant now; the unreachable sentinel makes render_background_
+    // treat the next render as a tint change and retry the bake.
+    this->drawn_glow_ = -2;
+  }
+
+  // The gating caches gate values that geometry feeds (ring radii, outline
+  // widths/pads, arc spans on the resized arcs): reset them so the render
+  // below rewrites those objects.
+  for (RingDotState &cache : this->ring_dots_)
+    cache = RingDotState{};
+  this->drawn_arc_lo_ = this->drawn_arc_hi_ = -8;
+  this->focus_drawn_ = false;
+
+  this->layout_temp_();
+  if (this->vm_ != nullptr)
+    this->render(*this->vm_);
 }
 
 // --- center-stack fonts -------------------------------------------------------------

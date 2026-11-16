@@ -154,15 +154,20 @@ back to the same subscriptions.
   command channel, **CST816**-family capacitive touch, rotary encoder, knob-press switch, PCF8574 I²C
   expander for panel control lines. The vendor ships [ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)
   (display init, touch, LVGL UI) — the example config builds on those.
-  - The component is *transport*-agnostic (LVGL runs on any `display:` platform) but **not yet geometry-
-    agnostic**: the dial is hardcoded for 480×480 (see the sizing gotcha in Troubleshooting), so the
-    widget must fill a panel that size; other sizes need the `dial_view.cpp` geometry derived from the
-    parent instead. The board details below drive only the example config and the local test target.
+  - The component is *transport*-agnostic (LVGL runs on any `display:` platform) and **size-agnostic**:
+    `DialGeometry` scales every dimension from the 480 px design constants to the widget's box —
+    seeded at build time from the panel (`CLIMATE_DISPLAY_BASE_SIZE`, resolved by codegen) and
+    corrected at runtime to the widget's resolved box; a non-square box in-scribes the dial and bakes
+    the glow across the full box. The remaining size coupling is fonts: the text fonts are user-supplied
+    compile-time sizes, so a scaled widget needs its font sizes scaled with it (pairing note to document
+    in example.yaml/README). The board details below drive only the example config and the local test
+    target.
 
 **Still open:** none — all design items decided, and the component is implemented (see section 4 for the
 version-specific findings that shaped it). The UI can be exercised without a real HA server via the widget's
 `mock: true` option (a local HA simulation), which is what the reference CrowPanel currently runs. Remaining
-work: verify rendering/controls against a real HA climate entity, then write the user-facing README.
+work: verify rendering/controls against a real HA climate entity, document the font-size pairing for
+non-480 panels, then write the user-facing README.
 
 ### 2. Component structure
 
@@ -201,6 +206,11 @@ components/
     using-directive for the namespace needs `cg.add_global(ns.using, prepend=True)`. Setters
     (`set_entity_id`, `set_font`, …) are generated after `set_obj`, so font application and input wiring
     happen in the setters, not the constructor.
+  - Geometry seed: `to_code` resolves the panel statically (the `lvgl:` `displays:` entry via
+    `get_display_metadata`, rotation-aware) and emits `cg.add_define("CLIMATE_DISPLAY_BASE_SIZE",
+    min_edge)` — `cg`, not lvgl's own `add_define`, which writes `lv_conf.h` (see section 4). Every
+    path that cannot resolve logs a warning and leaves the C++ fallback (480); the runtime corrective
+    makes a missing or wrong seed cost at most one start-up re-bake, never a wrong layout.
 - **C++ side:** three layers, each with a single responsibility:
   - **`ClimateDisplay`** (derives from both `api::CustomAPIDevice` — the HA state/service channel — and
     `lvgl::LvCompound` — the LVGL object wrapper, the same base the built-in `LvPageType` uses) is the thin
@@ -224,8 +234,14 @@ components/
     and renders the view-model state. `render()` gates every write against a
     cached last-drawn value: LVGL's setters always refresh (see section 4), so
     unchanged writes would repaint the whole dial on every encoder detent.
+    An `LV_EVENT_SIZE_CHANGED` on the parent records the widget's resolved box;
+    the rebuild (geometry, object sizes/offsets, background re-bake, gating-cache
+    reset — `apply_box_`) is deferred to the housekeeping poll until the box
+    settles, never run inside the event
+    ([troubleshooting/resize-rebuild-inside-layout-crash.md](troubleshooting/resize-rebuild-inside-layout-crash.md)).
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
-    the debounced encoder commit, the idle timeout and the connection poll (1 s), and a separate mock timer
+    the debounced encoder commit, the idle timeout, the connection poll (1 s) and the deferred dial
+    rebuild (`DialView::poll_pending_box_`), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
     main-loop task — `LvglComponent::loop()` drives the LVGL timers, `APIServer::loop()` delivers HA state
@@ -286,10 +302,12 @@ The consuming device needs:
   border, padding), so a full-dial page must set its `bg_color` to the dial's
   background and zero `border_width`/`pad_all`, or a light band frames the panel
   edge ([troubleshooting/light-band-at-panel-edges.md](troubleshooting/light-band-at-panel-edges.md))
-- the widget itself must set **`width: 100%` and `height: 100%`**: the dial geometry is fixed-size and
-  centered on the widget, so an unset widget size falls back to LVGL's 100×50 and clips the dial. The
-  widget's `validate()` now rejects a size-less config outright
-  ([troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md))
+- the widget itself must set an explicit `width`/`height` (its `validate()` rejects a size-less config —
+  unset falls back to LVGL's 100×50 and clips the dial, [troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md)).
+  `100%`/`100%` is the full-panel dial; a px size makes a sub-panel dial (the geometry seeds from the
+  display config and corrects to the resolved box; a non-square box in-scribes the dial). The five text
+  fonts are compile-time sizes — scale them with the widget (e.g. ×0.75 for 360 on 480) so the center
+  stack keeps fitting the dial
 - For the CrowPanel specifically: `psram: mode: octal`, the ESP-IDF sdkconfig options and the board
   boot-sequence `on_boot:` (LCD power → LCD reset pulse → backlight) from the
   [vendor's ESPHome examples](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/example/esphome)
@@ -412,6 +430,15 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
 - **A fixed-delay screenshot capture shifts one mock tick** when boot work before the mock/screenshot
   timers' creation changes — cross-build pixel diffs must be state-aligned.
   → [screenshot-capture-mock-tick-skew.md](troubleshooting/screenshot-capture-mock-tick-skew.md)
+- **Rebuilding the dial inside its own `LV_EVENT_SIZE_CHANGED` crash-loops boot** (task watchdog): the
+  event fires inside LVGL's layout pass (size writes there re-enter layout) and boot-time passes report
+  transient boxes (the first is a 130×130 default). The corrective records the box in the handler and
+  rebuilds from the housekeeping poll, one-poll debounced.
+  → [resize-rebuild-inside-layout-crash.md](troubleshooting/resize-rebuild-inside-layout-crash.md)
+- **An `obj_creator` override must return an `lv_expr` expression, not a lvcode statement** — returning
+  `lv_obj.create(parent)` made codegen create the object twice: an orphan default-styled object on the
+  page, invisible under a 100%-size widget and exposed only by sub-page sizes.
+  → [stray-light-box-on-page.md](troubleshooting/stray-light-box-on-page.md)
 
 **Codegen / API facts (ESPHome 2026.9.1, LVGL 9.5):**
 
@@ -449,6 +476,12 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace
   climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
+- **Reading the panel size at codegen time** (the `CLIMATE_DISPLAY_BASE_SIZE` seed): the `lvgl` domain
+  value in `CORE.config` is a **list** (multi-conf domain); `CONF_DISPLAYS` lives in `lvgl/defines.py`,
+  not `esphome.const`. `get_display_metadata(ID)` (`esphome.components.display`) gives
+  `width`/`height`/`rotation` — the config-time stand-in for `lv_display`'s resolution (90/270 swap
+  width/height). Component defines need `cg.add_define` (core's `defines.h`); lvgl's own `add_define`
+  emits into the generated `lv_conf.h` only.
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
   comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` in `climate_display.cpp`

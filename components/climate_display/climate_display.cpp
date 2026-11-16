@@ -179,6 +179,10 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
     self->last_connection_poll_ = now;
     self->poll_connection_();
   }
+  // Geometry correction (deferred out of the LVGL size event - see the
+  // pending_*_ fields in DialView): runs here, on the main-loop task,
+  // outside LVGL's layout pass.
+  self->dial_.poll_pending_box_();
   self->maybe_render_();
 }
 

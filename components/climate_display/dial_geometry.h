@@ -4,10 +4,12 @@
 
 namespace esphome::climate_display {
 
-/// The base size (px) the widget is laid out for. The Python codegen will
-/// emit this define with the panel's actual base size (the smaller display
-/// dimension); the fallback keeps the design size, which is also what the
-/// host tests build against.
+/// The base size (px) the widget starts out laid out for: the codegen
+/// emits this define with the panel's actual base (the smaller LVGL
+/// display dimension) when it can resolve it statically; the fallback
+/// keeps the design size, which is also what the host tests build
+/// against. The runtime corrective (DialView::apply_box_) covers any box
+/// the seed cannot predict.
 #ifndef CLIMATE_DISPLAY_BASE_SIZE
 #define CLIMATE_DISPLAY_BASE_SIZE 480
 #endif
@@ -89,8 +91,13 @@ struct DialGeometry {
   int32_t glow_outer;
   int32_t glow_band_width[GLOW_BAND_COUNT];
 
-  /// Build the geometry for a square panel of ``base`` px.
+  /// Build the geometry for a square panel of ``base`` px (the build-time
+  /// seed from CLIMATE_DISPLAY_BASE_SIZE).
   static DialGeometry from_base(int32_t base);
+  /// Build the geometry for a ``w`` x ``h`` widget box: the dial in-scribes
+  /// the smaller dimension and centers on the box, while the background
+  /// bake covers the whole box (rect corners simply carry no glow tint).
+  static DialGeometry from_box(int32_t w, int32_t h);
 };
 
 }  // namespace esphome::climate_display

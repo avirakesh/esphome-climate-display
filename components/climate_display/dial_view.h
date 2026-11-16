@@ -32,6 +32,10 @@ class DialView {
   void render(const ClimateViewModel &vm);
   /// Show or hide the "HA offline" pill.
   void set_offline(bool offline);
+  /// Apply a deferred geometry correction once the reported box is stable
+  /// across one call. Driven from the housekeeping timer (never from the
+  /// LVGL event itself - see the pending_*_ fields).
+  void poll_pending_box_();
 
  private:
   /// The ink (glyph box) metrics of one letter, used to align label text by
@@ -76,6 +80,12 @@ class DialView {
   /// fill, the state-glow bands (skipped for variant 0, the plain variant),
   /// and the dial track ring. Variant index = glow tint index + 1.
   void bake_background_(int variant);
+  /// LV_EVENT_SIZE_CHANGED handler for the parent: records the widget's
+  /// resolved box when it differs from the build-time seed (sub-page px
+  /// sizes, or a panel whose seed codegen could not resolve). The rebuild
+  /// itself is deferred to poll_pending_box_ - see the note there.
+  static void on_size_changed_(lv_event_t *event);
+  void apply_box_(int32_t w, int32_t h);
   /// The ink metrics of ``letter`` in ``font`` (all zeros when the font or
   /// the glyph is unavailable).
   GlyphInk ink_for_(const lv_font_t *font, uint32_t letter) const;
@@ -105,9 +115,19 @@ class DialView {
   static void format_(float value, char *buf, size_t size);
 
   lv_obj_t *parent_{nullptr};
-  /// All pixel dimensions, scaled from the 480 px design constants to
-  /// CLIMATE_DISPLAY_BASE_SIZE (the reference panel today; the build-time
-  /// panel base once codegen emits it).
+  /// The latest box reported by LV_EVENT_SIZE_CHANGED (0: none pending), and
+  /// the box seen on the previous poll: the rebuild fires only once a value
+  /// is stable across a poll, because boot-time layout passes report
+  /// transient sizes, and resizing from inside LVGL's layout pass re-enters
+  /// layout (a boot crash loop under the task watchdog - see
+  /// troubleshooting/resize-rebuild-inside-layout-crash.md).
+  int32_t pending_w_{0};
+  int32_t pending_h_{0};
+  int32_t checked_w_{0};
+  int32_t checked_h_{0};
+  /// All pixel dimensions: seeded from CLIMATE_DISPLAY_BASE_SIZE (the
+  /// build-time panel base the codegen resolves) and corrected to the
+  /// widget's resolved box by apply_box_ when they differ.
   DialGeometry geom_{DialGeometry::from_base(CLIMATE_DISPLAY_BASE_SIZE)};
   /// Pre-baked background: the dark panel fill, the state glow (concentric
   /// solid-fill annuli — a real full-panel radial gradient blows the task

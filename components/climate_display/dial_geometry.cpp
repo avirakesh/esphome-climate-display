@@ -22,16 +22,19 @@ constexpr int32_t scaled_min_one(int32_t design, int32_t base) {
 
 }  // namespace
 
-DialGeometry DialGeometry::from_base(int32_t base) {
+DialGeometry DialGeometry::from_base(int32_t base) { return from_box(base, base); }
+
+DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   // Degenerate box: stay constructible (LVGL clamps visually); the geometry
   // only ever needs to be coherent, not pretty.
-  if (base < 1)
-    base = 1;
+  w = std::max<int32_t>(1, w);
+  h = std::max<int32_t>(1, h);
+  const int32_t base = std::min(w, h);
 
   DialGeometry g{};
   g.base = base;
-  g.panel_w = base;
-  g.panel_h = base;
+  g.panel_w = w;
+  g.panel_h = h;
 
   g.dial_size = scaled(420, base);
   g.ring_width = scaled_min_one(22, base);

@@ -130,6 +130,49 @@ static void test_monotone() {
   CHECK(small.handle_grow_highlight <= big.handle_grow_highlight);
 }
 
+// --- from_box: the runtime corrective path's entry ---
+
+// A square box is exactly the from_base result (the seed == resolved-box
+// fast path in DialView::apply_box_ compares panel dims; the geometry must
+// agree field-by-field when they match).
+static void test_from_box_square_equals_from_base() {
+  const ecd::DialGeometry a = ecd::DialGeometry::from_box(480, 480);
+  const ecd::DialGeometry b = ecd::DialGeometry::from_base(480);
+  CHECK(a.base == b.base && a.panel_w == b.panel_w && a.panel_h == b.panel_h);
+  CHECK(a.dial_size == b.dial_size && a.ring_radius == b.ring_radius && a.card_y == b.card_y);
+  bool bands_equal = true;
+  for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
+    bands_equal = bands_equal && a.glow_band_width[i] == b.glow_band_width[i];
+  CHECK(bands_equal);
+}
+
+// A non-square box: the dial in-scribes the smaller edge, the glow reaches
+// the larger one.
+static void test_from_box_non_square() {
+  const ecd::DialGeometry g = ecd::DialGeometry::from_box(480, 400);
+  CHECK(g.base == 400);
+  CHECK(g.panel_w == 480 && g.panel_h == 400);
+  CHECK(g.dial_size == 350);  // 420 scaled by 400
+  CHECK(g.ring_width == 18);
+  CHECK(g.ring_radius == 166);  // (350 - 18) / 2
+  CHECK(g.glow_outer == 241);  // (max(480, 400) + 2) / 2
+  // Bands: track inner edge 166 - 9 = 157, span 84, min width 3, step (84-3)/7 = 11.
+  const int32_t expected[ecd::DialGeometry::GLOW_BAND_COUNT] = {84, 73, 62, 51, 40, 29, 18, 7};
+  for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
+    CHECK(g.glow_band_width[i] == expected[i]);
+  // Orientation does not matter: only the bake box swaps with a 90-degree turn.
+  const ecd::DialGeometry r = ecd::DialGeometry::from_box(400, 480);
+  CHECK(r.base == g.base && r.dial_size == g.dial_size && r.glow_outer == g.glow_outer);
+  CHECK(r.panel_w == 400 && r.panel_h == 480);
+}
+
+// A degenerate box (LVGL can report one mid-layout) must clamp, not poison.
+static void test_from_box_degenerate() {
+  const ecd::DialGeometry g = ecd::DialGeometry::from_box(0, -3);
+  CHECK(g.panel_w == 1 && g.panel_h == 1 && g.base == 1);
+  CHECK(g.ring_width >= 1 && g.pip_size >= 1);
+}
+
 int main() {
   test_design_base_exact();
   test_design_base_glow_bands();
@@ -137,6 +180,9 @@ int main() {
   test_half_scale();
   test_degenerate_boxes();
   test_monotone();
+  test_from_box_square_equals_from_base();
+  test_from_box_non_square();
+  test_from_box_degenerate();
   if (failures == 0) {
     std::printf("all dial_geometry tests passed\n");
     return 0;
