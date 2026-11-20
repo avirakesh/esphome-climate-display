@@ -45,26 +45,16 @@ imports an external component's Python module when the config references its
 domain, and importing the module is what registers the widget type with LVGL.
 
 Note: this component builds on ESPHome's LVGL Python internals, which are not
-a stable public API. Pin the ESPHome version you develop against.
+a stable public API. Those imports are aggregated in ``lvgl_compat.py`` (one
+version-anchored place to fix on an ESPHome bump, warning outside the
+supported version line); still pin an ESPHome version you have compiled
+against.
 """
 
 from esphome import codegen as cg
 import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
 from esphome.components.font import Font
-from esphome.components.lvgl.defines import CONF_MAIN, add_define
-
-try:
-    from esphome.components.lvgl.defines import add_lv_use
-except ImportError:
-    # Soft-gated on purpose: this component calls add_lv_use only for the
-    # dev-only screenshot_after capture, so a release where that binding
-    # moved must degrade the capture, not break the user's whole config.
-    add_lv_use = None
-
-from esphome.components.lvgl.lvcode import lv_add, lv_expr
-from esphome.components.lvgl.types import LvCompound, LvType
-from esphome.components.lvgl.widgets import Widget, WidgetType
 from esphome.components.rotary_encoder.sensor import RotaryEncoderSensor
 from esphome.const import (
     CONF_ENTITY_ID,
@@ -72,6 +62,22 @@ from esphome.const import (
     CONF_WIDTH,
 )
 import logging
+
+# ESPHome-internals symbols arrive only through lvgl_compat - the single
+# version-anchored aggregation point for the private LVGL widget machinery
+# (read it before touching this module). add_lv_use may be None there: the
+# only use is the soft-gated dev-only screenshot below.
+from .lvgl_compat import (
+    CONF_MAIN,
+    add_define,
+    add_lv_use,
+    lv_add,
+    lv_expr,
+    LvCompound,
+    LvType,
+    Widget,
+    WidgetType,
+)
 
 LOGGER = logging.getLogger(__name__)
 

@@ -180,6 +180,7 @@ git-hosted repo live under a `components/` directory:
 components/
 └── climate_display/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
+    ├── lvgl_compat.py          # the single aggregation point for ESPHome LVGL-internals imports
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction state + intents
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
@@ -195,6 +196,11 @@ components/
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
   `homeassistant_services` flags).
   Implementation shape (ESPHome 2026.9.1 — see section 4):
+  - **All ESPHome-internals imports are aggregated in `lvgl_compat.py`** — the one version-anchored
+    module (a supported-version-line constant with an out-of-range warning, a loud pointed error when a
+    moved symbol breaks the import, and an optional `add_lv_use` that may be `None`). When an ESPHome
+    upgrade moves an internals symbol, that file is the only place that fails and the first thing to
+    update; never import LVGL's private modules directly elsewhere (internals-report option B).
   - A **bare `climate_display:` top-level section** is required in the user's YAML: the external-components
     loader only imports the module when its domain is a top-level config key, and the import is what
     registers the widget in `WIDGET_TYPES`. The component's `CONFIG_SCHEMA` is an empty schema.
@@ -603,6 +609,7 @@ Builder now. CLI remains the interface for component development.
 ├── components/
 │   └── climate_display/     # the component (this repo's main deliverable)
 │       ├── __init__.py
+│       ├── lvgl_compat.py
 │       ├── climate_display.h
 │       ├── climate_display.cpp
 │       ├── view_model.h
