@@ -538,6 +538,9 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   `lv_obj.create(parent)` made codegen create the object twice: an orphan default-styled object on the
   page, invisible under a 100%-size widget and exposed only by sub-page sizes.
   → [stray-light-box-on-page.md](troubleshooting/stray-light-box-on-page.md)
+- **A git external component refetches only after `refresh` (default 1d)** — a freshly pushed option on
+  `ref: main` reads as "invalid option" against the stale clone under `.esphome/external_components/`.
+  → [stale-git-external-component.md](troubleshooting/stale-git-external-component.md)
 
 **Codegen / API facts (ESPHome 2026.9.1/LVGL 9.5.0, re-verified on 2026.11.0/LVGL 9.6.0):**
 
