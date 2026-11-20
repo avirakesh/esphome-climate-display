@@ -385,7 +385,8 @@ lvgl:
             # dims; set standby_timeout: 0s to disable standby.
             backlight: display_backlight
             # standby_timeout: 5min
-            # standby_brightness: 51   # = 20% of 255
+            # standby_brightness: 51   # = 20% of 255, or an HA entity:
+            #                          # standby_brightness: input_number.panel_standby_brightness
             # active_brightness: 255   # or: active_brightness: input_number.panel_brightness
 
             # Development options:
