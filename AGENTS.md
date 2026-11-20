@@ -183,7 +183,11 @@ back to the same subscriptions.
   levels are either an absolute int 0-255 (HA brightness scale) or a **Home Assistant entity id** whose
   numeric state the widget subscribes to via `subscribe_homeassistant_state()` and follows live — a push
   feeds the view model (same clamped setter as the config) and re-applies the level immediately, even while
-  dimmed. The standby timeout anchors on user input only (`last_user_input_`, separate from the idle
+  dimmed. **Ordering rule: the standby level never exceeds the active one** — static int pairs fail config
+  validation (`standby_brightness must not be higher than active_brightness`), and `standby_brightness()`
+  returns the *effective* value capped at the active level (raw kept, so raising active uncaps; entity-fed
+  pairs can invert at runtime and are covered by the cap alone). The standby timeout anchors on user input
+  only (`last_user_input_`, separate from the idle
   timeout's `last_input_time_`): HA state pushes and the idle-timeout `set_state_` never delay standby.
   Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; equality-
   gated against a last-applied cache, and skipped while the light is off, so an externally-off backlight

@@ -26,9 +26,11 @@ itself is consumed (it wakes the display, it does not start the highlight
 cycle or select) - and restores ``active_brightness`` (or the level the
 light had before dimming, when no active level is configured). Both
 brightness values are an absolute integer 0-255 or a Home Assistant entity
-id whose numeric state the widget subscribes to and follows live. Without
-a ``backlight`` the timeout has no visible effect; ``standby_timeout: 0s``
-disables standby.
+id whose numeric state the widget subscribes to and follows live. The
+standby level never exceeds the active one: static int pairs are checked
+at config time, and the view model caps the effective standby level at
+runtime (whatever feeds the pair). Without a ``backlight`` the timeout has
+no visible effect; ``standby_timeout: 0s`` disables standby.
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -214,6 +216,9 @@ SCHEMA = {
     # of 255). active_brightness unset means the widget leaves the light
     # alone outside standby, restoring the level the light had before
     # dimming on wake; set means it owns and drives that level.
+    # standby_brightness must never exceed active_brightness: static int
+    # pairs are checked at config time, and the view model caps the
+    # effective standby level at the active one whatever feeds them.
     cv.Optional(CONF_ACTIVE_BRIGHTNESS): _brightness,
     cv.Optional(CONF_STANDBY_BRIGHTNESS, default=51): _brightness,
     # Fonts for the center stack (optional; the LVGL default font is used
@@ -274,6 +279,17 @@ class ClimateDisplayWidget(WidgetType):
         # Defaults mirror SCHEMA; validate() runs before they are applied.
         if value.get(CONF_MIN_TEMPERATURE, 10.0) >= value.get(CONF_MAX_TEMPERATURE, 30.0):
             raise cv.Invalid("min_temperature must be lower than max_temperature")
+        # The standby level must not exceed the active level. Only the
+        # static pair can be compared here (validate() runs before
+        # defaults, and entity ids carry no value at config time); the
+        # view model caps the effective standby level at runtime, so an
+        # entity-fed pair can never invert either.
+        active = value.get(CONF_ACTIVE_BRIGHTNESS)
+        standby = value.get(CONF_STANDBY_BRIGHTNESS, 51)
+        if isinstance(active, int) and isinstance(standby, int) and standby > active:
+            raise cv.Invalid(
+                "standby_brightness must not be higher than active_brightness"
+            )
         # The dial scales to the widget's resolved box, but the box must be
         # explicit: without width/height LVGL's default 100x50 applies and
         # the dial renders at that tiny size (see the component's

@@ -145,7 +145,15 @@ class ClimateViewModel {
   void set_standby_brightness(int level);
   /// -1 means "unset" (only ever observable for the active level).
   int active_brightness() const { return this->active_brightness_; }
-  int standby_brightness() const { return this->standby_brightness_; }
+  /// The effective standby level: never above the active level. The static
+  /// config pair is rejected at config time, but entity-followed levels
+  /// change at runtime, so the cap applies on read (the raw value is kept,
+  /// so raising the active level uncaps it).
+  int standby_brightness() const {
+    if (this->active_brightness_ >= 0 && this->standby_brightness_ > this->active_brightness_)
+      return this->active_brightness_;
+    return this->standby_brightness_;
+  }
 
   /// The widget reports the HA connection state; a commit can only take
   /// effect when connected (or in mock mode), which gates the encoder

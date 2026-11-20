@@ -235,11 +235,11 @@ static void test_brightness_levels() {
   CHECK(vm.active_brightness() == -1);  // unset until config/entity feeds it
   CHECK(vm.standby_brightness() == 51);  // the schema default (20% of 255)
 
+  vm.set_standby_brightness(999);  // entity payloads are clamped, not rejected
+  CHECK(vm.standby_brightness() == 255);  // (no active level set: no cap)
+
   vm.set_active_brightness(200);
   CHECK(vm.active_brightness() == 200);
-
-  vm.set_standby_brightness(999);  // entity payloads are clamped, not rejected
-  CHECK(vm.standby_brightness() == 255);
   vm.set_active_brightness(-40);
   CHECK(vm.active_brightness() == 0);  // (the unset sentinel is never reachable via setters)
 
@@ -250,6 +250,26 @@ static void test_brightness_levels() {
   CHECK(vm.version() == version);
   vm.set_standby_brightness(254);
   CHECK(vm.version() == version + 1);
+}
+
+static void test_standby_brightness_never_exceeds_active() {
+  auto vm = make_heat();
+  vm.set_active_brightness(100);
+  vm.set_standby_brightness(150);  // an entity push inverting the pair
+  CHECK(vm.standby_brightness() == 100);  // effective level capped at active
+  vm.set_active_brightness(200);
+  CHECK(vm.standby_brightness() == 150);  // raw value kept: raising active uncaps
+  vm.set_standby_brightness(50);
+  CHECK(vm.standby_brightness() == 50);  // below the cap: untouched
+  vm.set_standby_brightness(200);
+  CHECK(vm.standby_brightness() == 200);  // equal to active: allowed
+
+  // Cap holds whatever order the values arrive in and whichever is entity-fed.
+  auto other = make_heat();
+  other.set_standby_brightness(180);
+  CHECK(other.standby_brightness() == 180);  // active still unset: no cap
+  other.set_active_brightness(90);
+  CHECK(other.standby_brightness() == 90);
 }
 
 // --- heat_cool: the LOW/HIGH pair clamps to one step apart (the other half
@@ -443,6 +463,7 @@ int main() {
   test_standby_wake_forces_idle_mid_interaction();
   test_standby_disabled_and_state_pushes_no_reset();
   test_brightness_levels();
+  test_standby_brightness_never_exceeds_active();
   test_heat_cool_pair_clamps_below_high();
   test_heat_cool_pair_clamps_above_low();
   test_fan_card_commit_cycles_and_previews_fan_modes();
