@@ -52,7 +52,16 @@ from esphome import codegen as cg
 import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
 from esphome.components.font import Font
-from esphome.components.lvgl.defines import CONF_MAIN, add_define, add_lv_use
+from esphome.components.lvgl.defines import CONF_MAIN, add_define
+
+try:
+    from esphome.components.lvgl.defines import add_lv_use
+except ImportError:
+    # Soft-gated on purpose: this component calls add_lv_use only for the
+    # dev-only screenshot_after capture, so a release where that binding
+    # moved must degrade the capture, not break the user's whole config.
+    add_lv_use = None
+
 from esphome.components.lvgl.lvcode import lv_add, lv_expr
 from esphome.components.lvgl.types import LvCompound, LvType
 from esphome.components.lvgl.widgets import Widget, WidgetType
@@ -62,6 +71,9 @@ from esphome.const import (
     CONF_HEIGHT,
     CONF_WIDTH,
 )
+import logging
+
+LOGGER = logging.getLogger(__name__)
 
 # A bare top-level section is required in the user's YAML. It exists only to
 # make the loader import this module, which registers the widget type below
@@ -288,9 +300,26 @@ class ClimateDisplayWidget(WidgetType):
             # default), mark the dev-only C++ module for compilation, and arm
             # the one-shot capture. No lodepng: the PNG is encoded on the host
             # after it reads the raw buffer over JTAG (tools/screenshot.py).
-            add_lv_use("snapshot")
-            cg.add_define("CLIMATE_DISPLAY_SCREENSHOT")
-            lv_add(var.set_screenshot_after(delay))
+            # Soft-gated: the capture is dev-only tooling, so a release whose
+            # snapshot binding is unavailable warns and disables
+            # screenshot_after instead of failing the user's config.
+            if add_lv_use is None:
+                LOGGER.warning(
+                    "climate_display: this ESPHome version does not expose "
+                    "lvgl add_lv_use; screenshot_after disabled (dev-only feature)"
+                )
+            else:
+                try:
+                    add_lv_use("snapshot")
+                except Exception as exc:  # noqa: BLE001 - degrade, don't break config
+                    LOGGER.warning(
+                        "climate_display: could not enable LVGL's snapshot module "
+                        "(%s); screenshot_after disabled (dev-only feature)",
+                        exc,
+                    )
+                else:
+                    cg.add_define("CLIMATE_DISPLAY_SCREENSHOT")
+                    lv_add(var.set_screenshot_after(delay))
 
 
 ClimateDisplayWidget()

@@ -278,7 +278,9 @@ components/
   - The "HA offline" pill is shown/hidden from the connection poll (`is_connected()`, 1 s).
   - **Screenshot (dev-only, compile-switched):** the `screenshot_after: <seconds>` widget option compiles
     `screenshot.h/.cpp` in (guarded by `CLIMATE_DISPLAY_SCREENSHOT`, which the codegen only emits when the
-    option is set — with it absent there is no flash cost). A one-shot LVGL timer fires that many seconds
+    option is set — with it absent there is no flash cost). The snapshot enablement is soft-gated: a
+    release whose `add_lv_use`/snapshot binding is unavailable logs a warning and ignores
+    `screenshot_after` rather than failing the config (dev-only tooling must not break user builds). A one-shot LVGL timer fires that many seconds
     after boot, calls `lv_snapshot_take(screen, LV_COLOR_FORMAT_RGB565)`, stores the `lv_draw_buf_t*` in a
     member (never freed), and logs `screenshot ready: addr=… w=… h=… stride=… cf=rgb565 swap=… bytes=…`.
     A host script (`tools/screenshot.py`) reads that line over the serial console, halts the CPU over JTAG
