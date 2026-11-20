@@ -541,6 +541,14 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
 - **A git external component refetches only after `refresh` (default 1d)** — a freshly pushed option on
   `ref: main` reads as "invalid option" against the stale clone under `.esphome/external_components/`.
   → [stale-git-external-component.md](troubleshooting/stale-git-external-component.md)
+- **The unit/decimal column overlaps the digits on the first temperature render** (the next value change
+  snaps it into place) — a label's `LV_SIZE_CONTENT` box is only recomputed in a layout pass, so
+  `lv_obj_get_width` right after `set_text` measures the previous text (0 before the first pass);
+  `lv_obj_update_layout` before measuring. → [first-render-overlapping-temperature-column.md](troubleshooting/first-render-overlapping-temperature-column.md)
+- **"HA offline" pill while the device is connected to WiFi** — the pill tracks the native-API *client*
+  connection, not WiFi; the `api … waiting for client connection` warning never clearing means HA never
+  connected (in the field: the device was simply never added to the ESPHome integration).
+  → [ha-offline-despite-wifi.md](troubleshooting/ha-offline-despite-wifi.md)
 
 **Codegen / API facts (ESPHome 2026.9.1/LVGL 9.5.0, re-verified on 2026.11.0/LVGL 9.6.0):**
 

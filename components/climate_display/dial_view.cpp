@@ -1188,6 +1188,12 @@ void DialView::layout_temp_() {
   // Center the temperature group on the dial: [digits][unit/decimal column].
   // The column's unit and decimal share the digits' ink span (unit top at the
   // digits' ink top, decimal bottom at the digits' ink bottom).
+  //
+  // A label's LV_SIZE_CONTENT box is only recomputed in a layout pass, so
+  // measuring right after set_text would see the *previous* text's width -
+  // and on the very first state render there has been no pass at all (widths
+  // 0, column over the digits). Flush the pending layout before measuring.
+  lv_obj_update_layout(this->temp_int_label_);
   const int32_t w_int = lv_obj_get_width(this->temp_int_label_);
   const int32_t w_unit = lv_obj_get_width(this->temp_unit_label_);
   const int32_t w_dec = lv_obj_is_visible(this->temp_dec_label_) ? lv_obj_get_width(this->temp_dec_label_) : 0;
