@@ -22,11 +22,14 @@ from esphome.const import __version__ as ESPHOME_VERSION
 
 LOGGER = logging.getLogger(__name__)
 
-# The version line this component is developed and compile-tested against
-# (bundles LVGL 9.5). Other versions are not blocked - ESPHome gives external
-# components no min-version mechanism - but they get a config-time warning.
+# The version line this component is developed and compile-tested against.
+# Policy: track the latest ESPHome release - verify it (compile + on-device
+# screenshot diff on the reference panel) and extend the line when it passes
+# (docs/esphome-internals-dependencies.md, section 7). 2026.11.0 verified
+# 2026-11-20 (bundles LVGL 9.6.0; one component fix was needed -
+# troubleshooting/screenshot-png-colors-scrambled.md).
 SUPPORTED_FROM = (2026, 9, 0)
-SUPPORTED_THROUGH = (2026, 9, 1)
+SUPPORTED_THROUGH = (2026, 11, 0)
 
 
 def _version_tuple(version: str) -> tuple:
