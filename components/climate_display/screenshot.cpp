@@ -51,14 +51,29 @@ void Screenshot::capture_() {
   const uint32_t h = snap->header.h;
   const uint32_t stride = snap->header.stride;
   const uint32_t bytes = stride * h;
-#ifdef LV_COLOR_16_SWAP
-  const uint32_t swap = LV_COLOR_16_SWAP;
-#else
-  const uint32_t swap = 0;
+  // The on-wire byte order is a property of the framebuffer, not of the
+  // snapshot's requested format. LVGL 9.5 exposed it as the
+  // LV_COLOR_16_SWAP config macro; LVGL 9.6 moved it into the color formats
+  // (byte_order: big_endian yields LV_COLOR_FORMAT_DEFAULT ==
+  // RGB565_SWAPPED) and removed the macro, so #ifdef LV_COLOR_16_SWAP
+  // silently reports 0 on 9.6 (troubleshooting/
+  // screenshot-png-colors-scrambled.md). Note: lv_snapshot_take copies the
+  // screen buffer as-is, so its header cf reports the *requested* RGB565
+  // while the memory keeps the panel's order — the configured default is
+  // the reliable signal; the header check covers snapshot paths that do
+  // carry a SWAPPED draw buf.
+  uint32_t swap = 0;
+#if LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6
+  if (snap->header.cf == LV_COLOR_FORMAT_RGB565_SWAPPED ||
+      LV_COLOR_FORMAT_DEFAULT == LV_COLOR_FORMAT_RGB565_SWAPPED)
+    swap = 1;
+#elif defined(LV_COLOR_16_SWAP)
+  swap = LV_COLOR_16_SWAP;
 #endif
   // The host parses this line (tools/screenshot.py): addr is where the pixel
   // data lives, bytes = stride * h is the exact size to read, and swap tells
-  // it the on-wire byte order of each 16-bit RGB565 pixel (LV_COLOR_16_SWAP).
+  // it the on-wire byte order of each 16-bit RGB565 pixel (derived above:
+  // the snapshot's color format on LVGL 9.6+, LV_COLOR_16_SWAP on 9.5).
   ESP_LOGI(TAG,
            "screenshot ready: addr=0x%08X w=%lu h=%lu stride=%lu cf=rgb565 swap=%lu bytes=%lu "
            "(read it with tools/screenshot.py over JTAG)",

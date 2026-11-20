@@ -533,6 +533,11 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   LVGL 8. There is no `LV_TIMER_ONCE` flag and no `lv_timer_set_flag`, so the one-shot idiom is
   `lv_timer_set_repeat_count(timer, 1)`; `lv_snapshot_take` (the screenshot path) needs
   `add_lv_use("snapshot")` to compile it in.
+- **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
+  against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed fork: 9.6 removed
+  `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format
+  (`LV_COLOR_FORMAT_RGB565_SWAPPED`), which silently breaks `#ifdef`-based swap detection.
+  → [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
 
 ## Build environment
 
