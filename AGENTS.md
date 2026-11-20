@@ -144,7 +144,8 @@ back to the same subscriptions.
   - The selectable controls depend on the HVAC mode: the mode card plus the single target handle in
     `heat`/`cool`, or the mode card plus the low/high handles in `heat_cool` — no setpoint control in
     the setpoint-less modes (`auto`/`dry`/`fan_only`/`off`, whose target row the view hides too) —
-    plus the fan card when the entity exposes fan modes.
+    plus the fan card when the entity exposes fan modes. The rotation cycle leads with the temperature:
+    setpoint handle(s) first (low/hot before high/cold), then the mode card, then the fan card.
     After 30 s without any input the display returns to `IDLE`.
 
   The C++ widget consumes the `rotary_encoder` sensor and the press `binary_sensor` directly (the pattern

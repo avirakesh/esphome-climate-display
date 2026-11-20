@@ -187,15 +187,18 @@ ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
 
 ControlOrder ClimateViewModel::control_order() const {
   ControlOrder order;
-  order.items[order.count++] = Control::MODE;
-  if (this->fan_mode_enabled())
-    order.items[order.count++] = Control::FAN;
+  // The primary interaction is the temperature, so the setpoint controls
+  // lead the cycle (low/hot then high/cold in heat_cool, the single target
+  // otherwise), followed by the mode card and the fan card.
   if (this->heat_cool()) {
     order.items[order.count++] = Control::LOW;
     order.items[order.count++] = Control::HIGH;
   } else if (this->single_setpoint_mode()) {
     order.items[order.count++] = Control::TARGET;
   }
+  order.items[order.count++] = Control::MODE;
+  if (this->fan_mode_enabled())
+    order.items[order.count++] = Control::FAN;
   // Modes without a setpoint (auto, dry, fan_only, off) offer no setpoint
   // control at all - HA sets no target temperature in them.
   return order;

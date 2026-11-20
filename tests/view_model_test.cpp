@@ -27,7 +27,7 @@ static int failures = 0;
 static bool nearly(float a, float b) { return std::fabs(a - b) < 0.01f; }
 
 /// A heat-mode view model: 21.0 current, target 22.0, connected, no fan modes.
-/// Controls in cycle order: [MODE, TARGET].
+/// Controls in cycle order: [TARGET, MODE].
 static ecd::ClimateViewModel make_heat() {
   ecd::ClimateViewModel vm;  // defaults: step 0.5, range [10, 30]
   vm.set_hvac_modes({"off", "heat", "cool"});
@@ -179,7 +179,7 @@ static ecd::ClimateViewModel make_heat_cool() {
 static void test_heat_cool_pair_clamps_below_high() {
   auto cycle_vm = make_heat_cool();
   const auto cycle = cycled_controls(cycle_vm, 0);  // the heat_cool control set
-  CHECK((cycle == std::vector<ecd::Control>{ecd::Control::MODE, ecd::Control::LOW, ecd::Control::HIGH}));
+  CHECK((cycle == std::vector<ecd::Control>{ecd::Control::LOW, ecd::Control::HIGH, ecd::Control::MODE}));
   auto vm = make_heat_cool();
   select(vm, ecd::Control::LOW, 0);
   vm.encoder_tick(20, 30);  // +10.0 from 18.0: range max is 30, pair max is high - step
@@ -210,7 +210,7 @@ static ecd::ClimateViewModel make_with_fan() {
 static void test_fan_card_commit_cycles_and_previews_fan_modes() {
   auto cycle_vm = make_with_fan();
   const auto cycle = cycled_controls(cycle_vm, 0);
-  CHECK(cycle.size() == 3 && cycle[1] == ecd::Control::FAN);  // the fan card joins the cycle
+  CHECK(cycle.size() == 3 && cycle[2] == ecd::Control::FAN);  // the fan card joins the cycle (last)
   auto vm = make_with_fan();
   select(vm, ecd::Control::FAN, 0);
   vm.encoder_tick(1, 30);
@@ -264,14 +264,14 @@ static void test_mode_cycle_wraps_and_previews() {
 // wraps both ways ---
 
 static void test_reverse_rotation_highlights_last_control() {
-  auto vm = make_heat();  // order [MODE, TARGET]
+  auto vm = make_heat();  // order [TARGET, MODE]
   vm.encoder_tick(-1, 0);
   CHECK(vm.ui_state() == ecd::UiState::HIGHLIGHT);
-  CHECK(vm.focus() == ecd::Control::TARGET);  // order.back()
+  CHECK(vm.focus() == ecd::Control::MODE);     // order.back()
   vm.encoder_tick(-1, 5);
-  CHECK(vm.focus() == ecd::Control::MODE);
+  CHECK(vm.focus() == ecd::Control::TARGET);
   vm.encoder_tick(-1, 10);
-  CHECK(vm.focus() == ecd::Control::TARGET);  // wrapped
+  CHECK(vm.focus() == ecd::Control::MODE);  // wrapped
 }
 
 static void test_press_in_idle_does_nothing() {
