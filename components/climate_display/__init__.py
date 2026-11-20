@@ -19,6 +19,14 @@ or the low/high handles in heat_cool); pressing selects the highlighted
 control. Once selected, rotating nudges its value and pressing returns to
 highlight mode. After 30 s without input the display returns to idle.
 
+After ``standby_timeout`` (default 5 min) without any encoder/press input
+the display enters standby: the ``backlight`` light's brightness drops to
+``standby_brightness``. Any input wakes it back to idle - the wake input
+itself is consumed (it wakes the display, it does not start the highlight
+cycle or select) - and the previous brightness is restored. Without a
+``backlight`` the timeout has no visible effect; ``standby_timeout: 0s``
+disables standby.
+
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
 
@@ -55,6 +63,7 @@ from esphome import codegen as cg
 import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
 from esphome.components.font import Font
+from esphome.components.light import LightState
 from esphome.components.rotary_encoder.sensor import RotaryEncoderSensor
 from esphome.const import (
     CONF_ENTITY_ID,
@@ -103,12 +112,15 @@ CONF_FONT_UNIT = "font_unit"
 CONF_FONT_TEXT = "font_text"
 CONF_FONT_CHIP = "font_chip"
 CONF_FONT_MODE_ICON = "font_mode_icon"
+CONF_BACKLIGHT = "backlight"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
 CONF_MOCK = "mock"
 CONF_PRESS_BUTTON = "press_button"
 CONF_SCREENSHOT_AFTER = "screenshot_after"
+CONF_STANDBY_BRIGHTNESS = "standby_brightness"
+CONF_STANDBY_TIMEOUT = "standby_timeout"
 CONF_STEP = "step"
 
 # The standard HVAC modes of a Home Assistant climate entity.
@@ -161,6 +173,19 @@ SCHEMA = {
     # [off, low, medium, high]) to test fan control in mock mode, where no
     # push arrives.
     cv.Optional(CONF_FAN_MODES, default=[]): cv.ensure_list(_fan_mode),
+    # Standby: after standby_timeout without any encoder/press input the
+    # display dims - the backlight light's brightness drops to
+    # standby_brightness (an absolute light level; the pre-standby level is
+    # saved and restored on wake). Any input wakes it back to idle and restores the previous brightness; the wake input
+    # is consumed (it does not start the highlight cycle or select). The
+    # timeout is anchored on user input only: Home Assistant state pushes
+    # never delay standby. Without "backlight" (a light entity driving the
+    # panel backlight, e.g. a monochromatic light over the LEDC output)
+    # nothing visibly dims; standby_timeout: 0s disables standby.
+    cv.Optional(CONF_BACKLIGHT): cv.use_id(LightState),
+    cv.Optional(CONF_STANDBY_TIMEOUT, default="5min"):
+        cv.positive_time_period_milliseconds,
+    cv.Optional(CONF_STANDBY_BRIGHTNESS, default="20%"): cv.percentage,
     # Fonts for the center stack (optional; the LVGL default font is used
     # when not set):
     #   font          -> the large current-temperature digits
@@ -297,6 +322,12 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_encoder(await cg.get_variable(encoder)))
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:
             lv_add(var.set_press_button(await cg.get_variable(button)))
+        # Standby dimming: the backlight light (optional) plus the view
+        # model's standby settings.
+        if (backlight := config.get(CONF_BACKLIGHT)) is not None:
+            lv_add(var.set_backlight(await cg.get_variable(backlight)))
+        lv_add(var.set_standby_timeout(config[CONF_STANDBY_TIMEOUT]))
+        lv_add(var.set_standby_brightness(config[CONF_STANDBY_BRIGHTNESS]))
         # Last: set_mock() starts the simulation and needs the UI (built by
         # set_obj) and the other configuration setters to have run.
         if config.get(CONF_MOCK):

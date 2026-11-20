@@ -137,7 +137,14 @@ bool ClimateViewModel::setpoint_mode() const { return this->single_setpoint_mode
 // --- interaction input ---------------------------------------------------------
 
 void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
+  if (this->standby_) {
+    // Standby wake: the rotation is consumed — it wakes the display to
+    // IDLE, it does not start the highlight cycle.
+    this->wake_(now);
+    return;
+  }
   this->last_input_time_ = now;
+  this->last_user_input_ = now;
   const int dir = delta > 0 ? 1 : -1;
   if (this->ui_state_ == UiState::IDLE) {
     // First rotation starts highlighting; each further detent cycles it.
@@ -159,7 +166,14 @@ void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
 }
 
 ClimateViewModel::Intent ClimateViewModel::press(uint32_t now) {
+  if (this->standby_) {
+    // Standby wake: the press is consumed (it wakes to IDLE; it does not
+    // select even if a control would be highlighted).
+    this->wake_(now);
+    return Intent{};
+  }
   this->last_input_time_ = now;
+  this->last_user_input_ = now;
   Intent intent;
   if (this->ui_state_ == UiState::HIGHLIGHT)
     this->set_state_(UiState::SELECTED, this->focus_, now);
@@ -180,6 +194,11 @@ ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
     intent = this->commit_encoder_();
   if (this->ui_state_ != UiState::IDLE && now - this->last_input_time_ >= IDLE_TIMEOUT_MS)
     this->set_state_(UiState::IDLE, this->focus_, now);
+  if (!this->standby_ && this->standby_timeout_ > 0 &&
+      now - this->last_user_input_ >= this->standby_timeout_) {
+    this->standby_ = true;
+    this->touch_();  // the wiring layer dims the backlight on the version move
+  }
   return intent;
 }
 
@@ -235,6 +254,17 @@ void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
   this->focus_ = focus;
   this->last_input_time_ = now;
   this->touch_();
+}
+
+void ClimateViewModel::wake_(uint32_t now) {
+  this->standby_ = false;
+  // Any input wakes to IDLE: the interaction state is reset (with the
+  // default 5 min standby timeout the 30 s idle timeout has long returned
+  // to IDLE; forcing it matters only for a shorter configured timeout,
+  // where standby can arrive mid-interaction), and both inactivity timers
+  // re-anchor on the wake input.
+  this->set_state_(UiState::IDLE, this->focus_, now);
+  this->last_user_input_ = now;
 }
 
 void ClimateViewModel::move_focus_(int dir, uint32_t now) {

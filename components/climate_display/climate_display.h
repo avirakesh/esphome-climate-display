@@ -24,6 +24,13 @@
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/rotary_encoder/rotary_encoder.h"
 
+// Only when a light component is loaded (the backlight dimming is dead code
+// without one); the LightState call path is not inline, so the include and
+// the members must share the guard.
+#ifdef USE_LIGHT
+#include "esphome/components/light/light_state.h"
+#endif
+
 #include "dial_view.h"
 #include "view_model.h"
 
@@ -50,7 +57,11 @@ namespace esphome::climate_display {
 ///   SELECTED  - one control is selected; rotation nudges its value
 ///               (debounced commit + live preview), press returns to HIGHLIGHT
 ///               (committing any pending encoder ticks).
-/// After 30 s without input the display returns to IDLE.
+/// After 30 s without input the display returns to IDLE. After 5 min
+/// (``standby_timeout``, 0 disables) without any encoder/press input it
+/// enters standby: the optional ``backlight`` light is dimmed to
+/// ``standby_brightness``; any input wakes the display back to IDLE
+/// (consuming the wake input) and restores the previous brightness.
 ///
 /// Controls call the ``climate.set_hvac_mode``, ``climate.set_fan_mode`` and
 /// ``climate.set_temperature`` services. Home Assistant applies the change and
@@ -119,6 +130,19 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
   void set_press_button(binary_sensor::BinarySensor *button);
 
+  // --- standby (display dimming) -------------------------------------------
+
+  /// The light to dim in standby (typically the panel backlight); only
+  /// available when a light component is loaded. Without it the standby
+  /// timeout has no visible effect (the view model still tracks standby and
+  /// the wake behavior holds).
+#ifdef USE_LIGHT
+  void set_backlight(light::LightState *backlight) { this->backlight_ = backlight; }
+#endif
+  void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
+  /// Brightness (0.0-1.0) the backlight is dimmed to in standby.
+  void set_standby_brightness(float brightness) { this->standby_brightness_ = brightness; }
+
   /// Enable local mock mode (simulate HA for panel testing without a server).
   /// Must be called after set_obj(); starts the simulation immediately.
   void set_mock();
@@ -173,6 +197,9 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   static void on_mock_timer_(lv_timer_t *timer);
   /// Poll is_connected() for the offline indicator and the view model.
   void poll_connection_();
+  /// Dim the backlight when the view model enters standby, restore the
+  /// saved brightness when input wakes it (no-op without a backlight).
+  void sync_standby_();
 
   // --- state ------------------------------------------------------------------------
 
@@ -193,6 +220,18 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   uint32_t last_connection_poll_{0};
   /// Housekeeping tick counter gating the ~2 s text-fit warn poll.
   uint8_t fit_warn_div_{0};
+
+#ifdef USE_LIGHT
+  // Standby dimming: the light whose brightness drops in standby (null:
+  // standby does not dim), the configured standby level, and the level to
+  // restore on wake (saved when the dim is applied). standby_dimmed_
+  // records that a dim is live, so an interrupted/never-applied standby
+  // (e.g. the light was off) restores nothing.
+  light::LightState *backlight_{nullptr};
+  float standby_brightness_{0.2f};
+  float pre_standby_brightness_{1.0f};
+  bool standby_dimmed_{false};
+#endif
 
 #ifdef CLIMATE_DISPLAY_SCREENSHOT
   Screenshot screenshot_{};

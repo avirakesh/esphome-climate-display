@@ -167,6 +167,67 @@ static void test_idle_timeout() {
   CHECK(vm.ui_state() == ecd::UiState::IDLE);
 }
 
+// --- standby: 5 min without input dims the display; any input wakes to IDLE ---
+
+static void test_standby_timeout_and_encoder_wake() {
+  auto vm = make_heat();  // default standby timeout: 5 min, no input yet
+  vm.tick(299999);
+  CHECK(!vm.standby());
+  vm.tick(300001);
+  CHECK(vm.standby());
+  CHECK(vm.ui_state() == ecd::UiState::IDLE);
+
+  // The wake rotation is consumed: it wakes to IDLE, no highlight starts.
+  vm.encoder_tick(1, 301000);
+  CHECK(!vm.standby());
+  CHECK(vm.ui_state() == ecd::UiState::IDLE);
+  // The next rotation drives the interaction as usual.
+  vm.encoder_tick(1, 301100);
+  CHECK(vm.ui_state() == ecd::UiState::HIGHLIGHT);
+  CHECK(vm.focus() == ecd::Control::TARGET);
+}
+
+static void test_standby_press_wake_reanchors() {
+  auto vm = make_heat();
+  vm.tick(300001);
+  CHECK(vm.standby());
+  const auto intent = vm.press(300500);
+  CHECK(intent.empty());
+  CHECK(!vm.standby());
+  CHECK(vm.ui_state() == ecd::UiState::IDLE);
+  // The wake input re-anchors the timeout: not standby again until 5 min later.
+  vm.tick(600000);  // 299.5 s after the wake
+  CHECK(!vm.standby());
+  vm.tick(600501);  // 300.001 s after the wake
+  CHECK(vm.standby());
+}
+
+static void test_standby_wake_forces_idle_mid_interaction() {
+  // A standby timeout shorter than the 30 s idle timeout can arrive while a
+  // control is selected; waking still lands on IDLE.
+  auto vm = make_heat();
+  vm.set_standby_timeout(1000);
+  select(vm, ecd::Control::TARGET, 0);
+  vm.tick(1100);
+  CHECK(vm.standby());
+  vm.encoder_tick(1, 1200);
+  CHECK(!vm.standby());
+  CHECK(vm.ui_state() == ecd::UiState::IDLE);
+}
+
+static void test_standby_disabled_and_state_pushes_no_reset() {
+  auto vm = make_heat();
+  // HA state pushes are not input: they must not re-anchor the standby timer.
+  vm.set_current_temperature(21.5f);
+  vm.tick(300001);
+  CHECK(vm.standby());
+
+  auto off_vm = make_heat();
+  off_vm.set_standby_timeout(0);  // disabled
+  off_vm.tick(10000000);
+  CHECK(!off_vm.standby());
+}
+
 // --- heat_cool: the LOW/HIGH pair clamps to one step apart (the other half
 // of the clamp matrix; make_heat seeds low 18 / high 26, step 0.5) ---
 
@@ -353,6 +414,10 @@ int main() {
   test_setpoint_clamped_to_range();
   test_unconnected_still_commits_without_preview();
   test_idle_timeout();
+  test_standby_timeout_and_encoder_wake();
+  test_standby_press_wake_reanchors();
+  test_standby_wake_forces_idle_mid_interaction();
+  test_standby_disabled_and_state_pushes_no_reset();
   test_heat_cool_pair_clamps_below_high();
   test_heat_cool_pair_clamps_above_low();
   test_fan_card_commit_cycles_and_previews_fan_modes();

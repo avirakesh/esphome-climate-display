@@ -373,6 +373,16 @@ lvgl:
             # fan_modes: []   # empty hides the fan control until the
             #                 # entity exposes fan modes
 
+            # Standby (defaults shown): after standby_timeout without any
+            # encoder/press input the backlight light dims to
+            # standby_brightness; any input wakes the display back to idle
+            # (the wake input is consumed) and restores the previous
+            # brightness. Without backlight nothing visibly dims; set
+            # standby_timeout: 0s to disable standby.
+            backlight: display_backlight
+            # standby_timeout: 5min
+            # standby_brightness: 20%
+
             # Development options:
             #   mock: true    - simulate HA locally (no server needed)
             #   screenshot_after: 10 - snapshot the screen over JTAG

@@ -120,6 +120,7 @@ void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {
     this->last_encoder_count_ = count;
     if (delta != 0) {
       this->vm_.encoder_tick(delta, millis());
+      this->sync_standby_();  // a standby wake should brighten right away
       this->maybe_render_();
     }
   });
@@ -131,6 +132,7 @@ void ClimateDisplay::set_press_button(binary_sensor::BinarySensor *button) {
   button->add_on_state_callback([this](bool state) {
     if (state) {
       const auto intent = this->vm_.press(millis());
+      this->sync_standby_();  // a standby wake should brighten right away
       if (!intent.empty())
         this->apply_intent_(intent);
       this->maybe_render_();
@@ -178,6 +180,9 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
   const auto intent = self->vm_.tick(now);
   if (!intent.empty())
     self->apply_intent_(intent);
+  // Standby entry lands here (the housekeeping poll is what observes the
+  // timeout); wake is usually applied earlier, from the input handlers.
+  self->sync_standby_();
   if (now - self->last_connection_poll_ >= CONNECTION_POLL_PERIOD_MS) {
     self->last_connection_poll_ = now;
     self->poll_connection_();
@@ -370,6 +375,33 @@ void ClimateDisplay::poll_connection_() {
   if (this->vm_.mock())
     return;  // mock mode: the offline indicator stays hidden
   this->dial_.set_offline(!connected);
+}
+
+// --- standby (display dimming) ---------------------------------------------------------------
+
+void ClimateDisplay::sync_standby_() {
+#ifdef USE_LIGHT
+  if (this->backlight_ == nullptr)
+    return;
+  const bool standby = this->vm_.standby();
+  if (standby && !this->standby_dimmed_) {
+    // An already-dark display has nothing to dim. Save the brightness on
+    // the dim, so the wake restores exactly the level the user had.
+    if (!this->backlight_->current_values.is_on())
+      return;
+    this->pre_standby_brightness_ = this->backlight_->current_values.get_brightness();
+    this->backlight_->turn_on().set_brightness(this->standby_brightness_).perform();
+    this->standby_dimmed_ = true;
+    ESP_LOGI(TAG, "standby: backlight dimmed to %.0f%%", this->standby_brightness_ * 100.0f);
+  } else if (!standby && this->standby_dimmed_) {
+    // Respect an off switched from elsewhere (HA) while dimmed: restore
+    // only onto a lit light.
+    if (this->backlight_->current_values.is_on())
+      this->backlight_->turn_on().set_brightness(this->pre_standby_brightness_).perform();
+    this->standby_dimmed_ = false;
+    ESP_LOGI(TAG, "standby off: backlight restored");
+  }
+#endif
 }
 
 // --- mock mode (local HA simulation) -------------------------------------------------------------------

@@ -118,9 +118,20 @@ class ClimateViewModel {
   /// unselects); returns the intent if unselecting committed pending
   /// encoder ticks.
   Intent press(uint32_t now);
-  /// Housekeeping: commits debounced encoder ticks (returns the intent) and
-  /// applies the inactivity timeout.
+  /// Housekeeping: commits debounced encoder ticks (returns the intent),
+  /// applies the inactivity timeout and the standby timeout.
   Intent tick(uint32_t now);
+
+  // --- standby (the display dims; the interaction states are untouched) ----
+
+  /// Time without encoder/press input before the display enters standby
+  /// (0 disables it). The timeout is anchored on real input only: HA state
+  /// pushes and the 30 s idle timeout never delay standby. Standby overlays
+  /// the interaction states (the wiring layer dims the backlight on the
+  /// transition); any input wakes the display back to IDLE and the wake
+  /// input itself is consumed.
+  void set_standby_timeout(uint32_t ms) { this->standby_timeout_ = ms; }
+  bool standby() const { return this->standby_; }
 
   /// The widget reports the HA connection state; a commit can only take
   /// effect when connected (or in mock mode), which gates the encoder
@@ -167,6 +178,8 @@ class ClimateViewModel {
 
   void set_state_(UiState state, Control focus, uint32_t now);
   void move_focus_(int dir, uint32_t now);
+  /// Wake from standby: back to IDLE, both inactivity timers re-anchored.
+  void wake_(uint32_t now);
   /// Whether a commit of the focused control would take effect (a valid
   /// current value exists to build on).
   bool focused_value_valid() const;
@@ -177,6 +190,7 @@ class ClimateViewModel {
   // Widget configuration (defaults match the schema defaults the generated
   // setters always re-apply).
   float temp_step_{0.5f};
+  uint32_t standby_timeout_{300000};  // 5 min
 
   // Climate state (authoritative: only ever set from HA state pushes)
   std::string mode_{};
@@ -205,6 +219,11 @@ class ClimateViewModel {
   UiState ui_state_{UiState::IDLE};
   Control focus_{Control::TARGET};
   uint32_t last_input_time_{0};
+  /// Last encoder/press input, the standby anchor: unlike last_input_time_
+  /// it is never moved by the idle timeout (which re-anchors through
+  /// set_state_ without being input).
+  uint32_t last_user_input_{0};
+  bool standby_{false};
   int32_t pending_ticks_{0};
   uint32_t last_tick_time_{0};
   /// Whether the pending encoder ticks are shown as a live preview (a commit
