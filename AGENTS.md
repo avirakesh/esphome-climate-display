@@ -82,9 +82,25 @@ back to the same subscriptions.
   in LVGL theming. The widget refreshes itself from the HA state subscriptions (section 2), so no external
   update action is needed.
   - Consequence: the component depends on LVGL's Python internals, which are not a stable public API.
-    Install docs should pin an ESPHome version (external components always should).
+    Install docs should pin an ESPHome version (external components always should); the supported
+    line is declared in `lvgl_compat.py` (see the version-tolerance decision below).
   - Fallback if the widget registry proves awkward: plain component that builds LVGL objects in C++ and
-    attaches them to the active screen via `LvglComponent::get_screen_active()`.
+    attaches them to the active screen via `LvglComponent::get_screen_active()` (option E of the
+    internals report, incl. the page-switch caveat: re-attach, or ride the display's persistent
+    top/bottom layers via plain LVGL calls).
+- **Version tolerance (decided 2026-11-20; full analysis:
+  [`docs/esphome-internals-dependencies.md`](docs/esphome-internals-dependencies.md)).** Full
+  ESPHome-version independence is off the table — widget registration rides LVGL's private Python
+  machinery, the bundled LVGL version is pinned by the `lvgl:` component, and external components
+  have no min-version mechanism. The project instead maintains a **declared, tested supported
+  line** (currently 2026.9.x). Implemented: the internals surface is minimized (no codegen-time
+  display-config read — the geometry seeds from the design base and `DialView::apply_box_` corrects
+  at first layout), internals-dependent dev features are soft-gated (the screenshot's snapshot
+  `lv_use` degrades to a warning, never a config error), and every internals import is aggregated
+  in `lvgl_compat.py` — the one file that fails on an upgrade that moves a symbol, and the first
+  thing to fix. Open: a multi-version config+compile matrix certifying the line (option D),
+  `ESPHOME_VERSION_CODE`/`VERSION_CODE` guards in C++ at the next observed API fork (none needed
+  at 2026.9.1), and a "works with ESPHome …" statement in the README/`example.yaml`.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
   (one handle in `heat`/`cool`, low and high handles in `heat_cool`, none in the setpoint-less
   modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
@@ -166,10 +182,12 @@ back to the same subscriptions.
     target.
 
 **Still open:** none — all design items decided, and the component is implemented (see section 4 for the
-version-specific findings that shaped it). The UI can be exercised without a real HA server via the widget's
+version-specific findings that shaped it; the version-tolerance decision is in section 1). The UI can be
+exercised without a real HA server via the widget's
 `mock: true` option (a local HA simulation), which is what the reference CrowPanel currently runs. Remaining
 work: verify rendering/controls against a real HA climate entity, document the font-size pairing for
-non-480 panels, then write the user-facing README.
+non-480 panels, stand up the multi-version config+compile matrix and state the supported ESPHome line
+(internals report option D), then write the user-facing README.
 
 ### 2. Component structure
 
