@@ -47,7 +47,10 @@ esphome:
 
 # The component, straight from this repo.
 external_components:
-  - source: github://avirakesh/esphome-climate-display@main
+  - source:
+      type: git
+      url: https://github.com/avirakesh/esphome-climate-display
+      ref: main
     components: [climate_display]
 
 # Bare section: importing the component module is what registers the

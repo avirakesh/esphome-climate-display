@@ -389,7 +389,10 @@ Example usage in the consumer's YAML — board plumbing per the vendor examples
 
 ```yaml
 external_components:
-  - source: github://<user>/esphome-climate-display@main
+  - source:
+      type: git
+      url: https://github.com/<user>/esphome-climate-display
+      ref: main
     components: [climate_display]
 
 # Required: importing this module is what registers the LVGL widget type.
