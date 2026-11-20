@@ -415,6 +415,8 @@ The gotchas hit while building fall in two kinds — **re-check every one when u
 Field reports of on-device/build symptoms (symptom → cause → fix) live in
 [`troubleshooting/`](troubleshooting/); one line each here, do not restate them. ESPHome/LVGL
 codegen/API facts, which don't fit that file shape, stay as terse bullets.
+(A full inventory of the ESPHome-internals dependencies and the options for version tolerance:
+[`docs/esphome-internals-dependencies.md`](docs/esphome-internals-dependencies.md).)
 
 **Documented in `troubleshooting/`** (index: [its README](troubleshooting/README.md)):
 
@@ -620,6 +622,8 @@ Builder now. CLI remains the interface for component development.
 ├── tests/
 │   ├── view_model_test.cpp     # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
 │   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)
+├── docs/
+│   └── esphome-internals-dependencies.md  # report: internals inventory + version-tolerance options
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
 ├── config/                  # local test configs (gitignored)
 ├── .venv/                   # local Python build env (gitignored)
