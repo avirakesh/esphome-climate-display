@@ -185,8 +185,8 @@ class DialView {
   lv_obj_t *handle_high_{nullptr};
   /// The handles' colored center dots (children of the handles): shown while
   /// a handle's control is SELECTED (selection adds the dot and the white
-  /// outline on top of HIGHLIGHT's pop - the handle size never changes on
-  /// press), making obvious which setpoint the encoder is driving. Their
+  /// outline; handles never change size at any focus state), making
+  /// obvious which setpoint the encoder is driving. Their
   /// color follows the handle's ring (the target's follows the mode); their
   /// visibility is driven by render_focus_ (lv_obj_add/clear_flag are
   /// internally change-guarded, so no gating cache is needed).

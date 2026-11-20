@@ -52,7 +52,6 @@ static void test_design_base_exact() {
   CHECK(g.fan_card_x == 52);
   CHECK(g.card_y == 165);  // ring_radius - 34
   CHECK(g.card_pad_column == 6);
-  CHECK(g.handle_grow_highlight == 4);
   CHECK(g.outline_selected_w == 3 && g.outline_selected_pad == 3);
   CHECK(g.outline_highlight_card_w == 2 && g.outline_highlight_card_pad == 2);
   CHECK(g.outline_highlight_handle_w == 3 && g.outline_highlight_handle_pad == 2);
@@ -136,7 +135,6 @@ static void test_monotone() {
   CHECK(small.action_ink_gap <= big.action_ink_gap);
   CHECK(small.target_ink_gap <= big.target_ink_gap);
   CHECK(small.glow_outer <= big.glow_outer);
-  CHECK(small.handle_grow_highlight <= big.handle_grow_highlight);
 }
 
 // --- from_box: the runtime corrective path's entry ---

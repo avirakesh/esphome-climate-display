@@ -75,13 +75,10 @@ struct DialGeometry {
   int32_t card_y;
   /// The glyph/text column gap inside the cards.
   int32_t card_pad_column;
-  /// Size pop (px added to width and height) for a setpoint handle while its
-  /// control is focused (HIGHLIGHTED, kept while SELECTED - selection adds
-  /// the colored center dot, not more size).
-  int32_t handle_grow_highlight;
   /// Focus outlines: widths and pads per focus state and object kind
   /// (cards vs handles - handles sit on the dark ring, where a faint outline
-  /// reads as nothing, so they get a heavier ring plus the size pop).
+  /// reads as nothing, so they get a heavier ring). Handles never change
+  /// size: the outline alone is the focus cue.
   int32_t outline_selected_w;
   int32_t outline_selected_pad;
   int32_t outline_highlight_card_w;

@@ -66,7 +66,6 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   g.fan_card_x = scaled(52, base);
   g.card_y = g.ring_radius - scaled(34, base);  // in the dial's bottom gap
   g.card_pad_column = scaled(6, base);
-  g.handle_grow_highlight = scaled(4, base);
   g.outline_selected_w = scaled_min_one(3, base);
   g.outline_selected_pad = scaled(3, base);
   g.outline_highlight_card_w = scaled_min_one(2, base);
