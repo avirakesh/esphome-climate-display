@@ -4,9 +4,11 @@ An [ESPHome external component](https://esphome.io/components/external_component
 Home Assistant climate entity on an ESP32/ESP8266 display.
 
 > **Status:** implementation in progress — the component (a Material-3-style radial thermostat with a local
-> `mock` mode for panel testing) and the CrowPanel test config are built and compile clean (`esphome compile`,
+> `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel test config are built
+> and compile clean (`esphome compile`,
 > ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0), and the firmware has been flashed to the
-> reference CrowPanel (currently running the `mock: true` config); on-hardware testing against a real HA
+> reference CrowPanel (currently running the `mock: true` config; the standby dim → wake cycle was verified on
+> it with a 45 s timeout); on-hardware testing against a real HA
 > climate entity is pending. This file is the working document for the project (agent-facing); a user-facing
 > README will be written once the project shape is settled.
 
@@ -35,7 +37,8 @@ HVAC mode, the fan mode (when the entity exposes one) and the HVAC action — so
 be read at a glance without opening HA.
 Control is included from the start: mode and fan mode selection and setpoint adjustment, driven by an optional
 rotary encoder and an optional press button, which call HA climate actions; HA then pushes the confirmed state
-back to the same subscriptions.
+back to the same subscriptions. When the knob goes idle for 5 minutes the device dims its backlight (standby);
+any input wakes it.
 
 ## What is needed (working notes)
 
@@ -187,8 +190,9 @@ back to the same subscriptions.
   validation (`standby_brightness must not be higher than active_brightness`), and `standby_brightness()`
   returns the *effective* value capped at the active level (raw kept, so raising active uncaps; entity-fed
   pairs can invert at runtime and are covered by the cap alone). The standby timeout anchors on user input
-  only (`last_user_input_`, separate from the idle
-  timeout's `last_input_time_`): HA state pushes and the idle-timeout `set_state_` never delay standby.
+  only (`last_user_input_`, separate from the idle timeout's `last_input_time_`): HA state pushes and the
+  idle-timeout `set_state_` never delay standby. Entity-followed levels need real HA
+  (no pushes arrive in mock mode).
   Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; equality-
   gated against a last-applied cache, and skipped while the light is off, so an externally-off backlight
   stays off and a re-lit one is re-driven).
@@ -210,7 +214,9 @@ back to the same subscriptions.
 version-specific findings that shaped it; the version-tolerance decision is in section 1). The UI can be
 exercised without a real HA server via the widget's
 `mock: true` option (a local HA simulation), which is what the reference CrowPanel currently runs. Remaining
-work: verify rendering/controls against a real HA climate entity, document the font-size pairing for
+work: verify rendering/controls against a real HA climate entity (including live verification of the
+brightness-entity following — the bench panel's wifi secrets are placeholders, so mock mode never receives
+the pushes), document the font-size pairing for
 non-480 panels, stand up the multi-version config+compile matrix and state the supported ESPHome line
 (internals report option D), then write the user-facing README.
 
@@ -235,7 +241,7 @@ components/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
     ├── lvgl_compat.py          # the single aggregation point for ESPHome LVGL-internals imports
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
-    ├── view_model.h/.cpp       # pure state machine: climate state + interaction state + intents
+    ├── view_model.h/.cpp       # pure state machine: climate state + interaction/standby state + brightness levels + intents
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
     ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
     └── screenshot.h/.cpp       # dev-only: one-shot capture of the screen to a kept-alive buffer (compile-switched)
@@ -331,7 +337,8 @@ components/
     attributes `current_temperature`, `temperature`, `target_temp_low`, `target_temp_high`, `hvac_action`,
     `hvac_modes`, `fan_mode`, `fan_modes` and `min_temp` / `max_temp`. Each callback receives the value as a
     `StringRef` (parse floats where needed; `hvac_modes` / `fan_modes` arrive as a Python repr of a list — see
-    section 4) and pushes it into the view model.
+    section 4) and pushes it into the view model. Brightness **entity** configs register their own
+    subscriptions (`set_*_brightness_entity`) feeding the same view-model setters.
   - **Write (any input):** the view model emits an `Intent`; `apply_intent_()` calls the matching HA service —
     `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
     `temperature_low` / `temperature_high` — via `call_homeassistant_service()`. In mock mode the intent is
@@ -374,6 +381,10 @@ The consuming device needs:
 - (Optional) the two input components the widget can consume: a `rotary_encoder` sensor (CrowPanel:
   A=GPIO42, B=GPIO4) and a press `binary_sensor` (CrowPanel: PCF8574 P5, inverted, debounced) — together
   they provide the remote control; the display still renders state if neither is set
+- (Optional, standby) a `light:` entity driving the panel backlight, referenced as the widget's
+  `backlight:` — the widget dims it in standby and restores it on wake; without it the standby timeout
+  has no visible effect. Brightness levels (`active_brightness`/`standby_brightness`) are absolute
+  0-255 ints or HA entity ids followed live; the standby level never exceeds the active one
 - `lvgl:` component with at least one page (plus the panel's fonts) — a page is
   a bare `lv_obj` with LVGL's default **light-theme** chrome (light background,
   border, padding), so a full-dial page must set its `bg_color` to the dial's
@@ -560,6 +571,12 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   `rotary_encoder.h`, `binary_sensor.h` and `font.h` are self-contained, and every method the widget
   calls (`register_listener`, `add_on_state_callback`, `get_lv_font`) is inline/template — no
   link-time dependency on those components' `.cpp`.
+- **`USE_LIGHT` *is* a real guard, and needed** (2026.11.0): unlike the input components, the
+  `LightState` path the standby dimming uses (`turn_on()`/`LightCall::perform()`,
+  `current_values`) is compiled in `light_state.cpp`/`light_call.cpp` — not inline — so the include,
+  members and calls must sit under `#ifdef USE_LIGHT`. ESPHome auto-defines `USE_<DOMAIN>` for every
+  loaded platform (`core/config.py`), and a `cv.use_id(LightState)` config key can only exist when
+  `light:` loaded, so the guard is exactly congruent with availability.
 - **Codegen ordering:** the widget variable's pstorage declaration (`alignas(ClimateDisplay) static
   ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace
