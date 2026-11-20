@@ -30,13 +30,13 @@ when they do.
 | `esphome.codegen` (`cg`), `esphome.config_validation` (`cv`), `esphome.const` | `__init__.py` throughout | The documented external-component surface |
 | `api::CustomAPIDevice` — `subscribe_homeassistant_state()`, `call_homeassistant_service()`, `is_connected()` | `climate_display.h:12`, `climate_display.cpp` | Documented hook for custom components. Good news: 2026.9.1 carries **both** `StringRef` and `std::string` callback overloads (`custom_api_device.h:137–194`), so the read path compiles against either generation's signature |
 | `binary_sensor::BinarySensor`, `rotary_encoder::RotaryEncoderSensor`, `font::Font` classes | `__init__.py:54,56,61`, `climate_display.h:24-25` | Stable public component classes; only inline methods used, so no link-time coupling |
-| `display::get_display_metadata()` | `__init__.py:55` | A cross-component helper, not `const`-level-public, but long-lived and low-churn |
 | `esphome/core/defines.h`, `log.h`, `helpers.h`, `macros.h` | C++ throughout | Core build glue; `VERSION_CODE` + `ESPHOME_VERSION_CODE` (`macros.h`, `version.h`) are the *documented* version-guard mechanism for external components |
 
 ### 1.2 LVGL Python internals (the fragile core — no stability promise)
 
 ESPHome's LVGL widget registry has no public extension API; every custom widget type in the wild
-uses these paths and re-checks them every release. All in `__init__.py`:
+uses these paths and re-checks them every release. Locations are as assessed (the Python imports
+now all live in `lvgl_compat.py` — see §7 for the implementation status):
 
 | Used | Lines | Contract relied on |
 | --- | --- | --- |
@@ -45,7 +45,6 @@ uses these paths and re-checks them every release. All in `__init__.py`:
 | `lvgl.lvcode` — `lv_add`, `lv_expr` | 58 | LVGL's codegen DSL for its generated-object system |
 | `lvgl.types` — `LvType`, `LvCompound` | 59 | Widget-class wrapper (`LvType`) and the C++ compound-object base the generated `set_obj()` wiring expects |
 | schema-merge behavior of `container_schema_value` | 181–183 (comment) | Widget `schema` must be a **plain dict** (`base_schema.extend(...)`), not `cv.Schema` |
-| `CORE.config.get("lvgl")` multi-conf-domain shape | 139–145 | Reading another domain's *validated* config — internal config-structure knowledge |
 | pstorage-declaration ordering + `cg.add_global(..., prepend=True)` | 306–325 | Knowledge of *when* codegen emits the widget variable declaration |
 
 Plus one behavioral dependency on the loader itself: **external-component modules are imported lazily
@@ -199,9 +198,11 @@ builds the dial in C++ and attaches it to the active page via `LvglComponent::ge
 
 1. **Now:** do **Option C** (drop `_panel_base_size`; soft-gate the screenshot lv_use) — free
    surface reduction. Keep **Option A**'s AGENTS.md §4 checklist as the upgrade runbook.
+   *Done 2026-11-20 — see §7.*
 2. **Next:** add **Option B** — one `lvgl_compat.py` aggregating the internals imports, with
    `esphome.const.__version__` guards and clear failure messages; adopt `ESPHOME_VERSION_CODE`
    guards in C++ for any future fork instead of hard-switching.
+   *Done 2026-11-20 — see §7.*
 3. **Then:** stand up **Option D**'s config+compile matrix so the declared support range is tested,
    and document "works with ESPHome X.Y+ (tested through …)" in the future README + `example.yaml`.
    Extend it with the on-device screenshot diff only for release-bump PRs, where the silent-behavior
@@ -213,3 +214,28 @@ builds the dial in C++ and attaches it to the active page via `LvglComponent::ge
 This changes the answer to the original question from "requires exactly 2026.9.1" to
 "requires ESPHome ≥ 2026.9, tested through the versions in the CI matrix" — full independence is not
 on the table as long as the component registers an LVGL widget type.
+
+## 7. Implementation status (2026-11-20)
+
+Implemented, each as its own commit:
+
+- **C1 — codegen size seed deleted.** `_panel_base_size()` and the
+  `CLIMATE_DISPLAY_BASE_SIZE` define are gone; the widget always starts from the 480 px design
+  base and the runtime corrective (`DialView::apply_box_`) re-seeds at first layout. The
+  `CORE.config`/`CONF_DISPLAYS`/`get_display_metadata`/`CONF_ROTATION` internals reads are gone
+  with it, and the AGENTS.md §4 re-check list no longer carries the "reading the panel size at
+  codegen time" bullet.
+- **C2 — screenshot soft-gated.** `add_lv_use` is an optional import; a missing or throwing
+  binding (or a missing `"snapshot"` lv_use) warns and ignores `screenshot_after` instead of
+  failing the config. Happy-path generated code verified unchanged.
+- **B — `components/climate_display/lvgl_compat.py`.** Every LVGL-internals symbol
+  (`WidgetType`/`Widget`, `LvType`/`LvCompound`, `lv_add`/`lv_expr`, `CONF_MAIN`, `add_define`,
+  `add_lv_use`) is re-exported from this one module: a `SUPPORTED_FROM/THROUGH` line with an
+  out-of-range `esphome.const.__version__` warning, and a loud import error naming the line and
+  the failing symbol. `__init__.py` now imports no `esphome.components.lvgl.*` module directly;
+  AGENTS.md forbids adding such imports elsewhere.
+
+Not yet done: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — none is needed today
+(2026.9.1 ships both `StringRef` and `std::string` subscribe overloads); adopt the guard style at
+the next observed fork. **Option D** (CI matrix) and the README/example.yaml support-range
+statement remain open work.
