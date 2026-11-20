@@ -37,8 +37,8 @@ struct DialGeometry {
   int32_t handle_size;
   int32_t handle_ring_width;
   /// The colored dot at a setpoint handle's center (shown while its control
-  /// is HIGHLIGHTED or SELECTED; the handle's ring color). Clamped to the
-  /// handle's white inner disc so it never reaches the ring.
+  /// is SELECTED; the handle's ring color). About 60% of the handle's white
+  /// face, clamped to it so the dot never reaches the ring.
   int32_t handle_dot_size;
   /// The current-temperature pip: a soft-edged dot slightly smaller than
   /// the track width; pip_core_radius is its gradient's fully opaque core.

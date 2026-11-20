@@ -41,10 +41,10 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   g.ring_radius = (g.dial_size - g.ring_width) / 2;
   g.handle_size = scaled_min_one(34, base);
   g.handle_ring_width = scaled_min_one(5, base);
-  // About 60% of the handle (20 of 34 at the design base), never wider than
-  // the handle's white inner disc (handle minus two rings); in degenerate
-  // boxes the 1 floor simply fills the (1 px) handle.
-  g.handle_dot_size = std::max<int32_t>(1, std::min(scaled(20, base),
+  // About 60% of the handle's white face (14 of the 24 px disc left inside
+  // the ring strokes at the design base), never wider than that disc; in
+  // degenerate boxes the 1 floor simply fills the (1 px) handle.
+  g.handle_dot_size = std::max<int32_t>(1, std::min(scaled(14, base),
                                                     g.handle_size - 2 * g.handle_ring_width));
   // The pip tracks the ring width (slightly inside it), not its own scale.
   // NB: <int32_t> spelled explicitly: ESP-IDF maps int32_t to long, so bare

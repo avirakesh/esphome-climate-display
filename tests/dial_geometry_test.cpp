@@ -37,7 +37,7 @@ static void test_design_base_exact() {
   CHECK(g.ring_radius == 199);
   CHECK(g.handle_size == 34);
   CHECK(g.handle_ring_width == 5);
-  CHECK(g.handle_dot_size == 20);
+  CHECK(g.handle_dot_size == 14);
   CHECK(g.pip_size == 18);
   CHECK(g.pip_core_radius == 3);
   CHECK(g.action_y == -87);
