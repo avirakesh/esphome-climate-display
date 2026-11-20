@@ -240,9 +240,19 @@ Not yet done: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — n
 the next observed fork. **Option D** (CI matrix) and the README/example.yaml support-range
 statement remain open work.
 
-**Provisional 2026.11.0 check (2026-11-20, scratch venv):** `esphome config`, codegen and a full
-esp32s3 compile all pass — every internals symbol survives, and the component's C++ compiles
-clean against the newly bundled **LVGL 9.6.0** (from 9.5.0). The compat shim's out-of-range
-warning fired as designed. Not certified onto the declared line yet: the silent-behavior class
-(§3) needs the on-device screenshot diff on the reference panel first; once verified, bump
-`SUPPORTED_THROUGH` in `lvgl_compat.py`.
+**2026.11.0 certified (2026-11-20):** `esphome config`, codegen and a full esp32s3 compile pass, and
+the certification went through the hardware gate: cross-build screenshot diff on the reference
+panel (2026.9.1/LVGL 9.5.0 vs 2026.11.0/LVGL 9.6.0, same config and mock state) lands at
+191/230400 pixels (0.083%, max channel delta 9/255, localized to the pip/glow ring — LVGL 9.6
+renderer anti-aliasing drift, not state drift). The gate earned its keep: it caught one real
+silent breakage — LVGL 9.6 removed `LV_COLOR_16_SWAP` and the screenshot swap flag silently
+fell to 0 ([troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)),
+fixed in the component. `SUPPORTED_THROUGH` is now `(2026, 11, 0)`, the project `.venv` and the
+reference panel run 2026.11.0, and **the project policy is to stay on the latest ESPHome release**:
+certify each release (compile + cross-build screenshot diff), fix what breaks, extend the line.
+
+Still open: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — the first observed C++
+fork was on the *LVGL* side (`LVGL_VERSION_MAJOR/MINOR` gating in `screenshot.cpp`); adopt the
+ESPHome macro at the next ESPHome-side fork. **Option D**'s automation (a standing CI matrix
+instead of this one-off manual certification) and the README/example.yaml support-range statement
+remain open work.

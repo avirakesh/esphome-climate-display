@@ -5,10 +5,10 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 
 > **Status:** implementation in progress — the component (a Material-3-style radial thermostat with a local
 > `mock` mode for panel testing) and the CrowPanel test config are built and compile clean (`esphome compile`,
-> ESP-IDF/esp32s3, against ESPHome **2026.9.1**), and the firmware has been flashed to the reference CrowPanel
-> (currently running the `mock: true` config); on-hardware testing against a real HA climate entity is pending.
-> This file is the working document for the project (agent-facing); a user-facing README will be written once
-> the project shape is settled.
+> ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0), and the firmware has been flashed to the
+> reference CrowPanel (currently running the `mock: true` config); on-hardware testing against a real HA
+> climate entity is pending. This file is the working document for the project (agent-facing); a user-facing
+> README will be written once the project shape is settled.
 
 ## Troubleshooting
 
@@ -93,7 +93,12 @@ back to the same subscriptions.
   ESPHome-version independence is off the table — widget registration rides LVGL's private Python
   machinery, the bundled LVGL version is pinned by the `lvgl:` component, and external components
   have no min-version mechanism. The project instead maintains a **declared, tested supported
-  line** (currently 2026.9.x). Implemented: the internals surface is minimized (no codegen-time
+  line** (`lvgl_compat.SUPPORTED_FROM/THROUGH`, currently **2026.9.0–2026.11.0**) and **stays on the
+  latest ESPHome release by default** (decided 2026-11-20): a new release is certified by full
+  compile plus an on-device cross-build screenshot diff on the reference panel, then the line is
+  extended (2026.11.0 certified this way 2026-11-20; it needed one component fix —
+  [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
+  — and bumped the bundled LVGL 9.5→9.6, so gate C++ on `LVGL_VERSION_MAJOR/MINOR`). Implemented: the internals surface is minimized (no codegen-time
   display-config read — the geometry seeds from the design base and `DialView::apply_box_` corrects
   at first layout), internals-dependent dev features are soft-gated (the screenshot's snapshot
   `lv_use` degrades to a warning, never a config error), and every internals import is aggregated
@@ -213,7 +218,7 @@ components/
   screenshot module below); the `required_component` hook requires the `api`
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
   `homeassistant_services` flags).
-  Implementation shape (ESPHome 2026.9.1 — see section 4):
+  Implementation shape (ESPHome 2026.11.0 — see section 4):
   - **All ESPHome-internals imports are aggregated in `lvgl_compat.py`** — the one version-anchored
     module (a supported-version-line constant with an out-of-range warning, a loud pointed error when a
     moved symbol breaks the import, and an optional `add_lv_use` that may be `None`). When an ESPHome
@@ -435,7 +440,7 @@ lvgl:
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
-### 4. Implementation findings (ESPHome 2026.9.1)
+### 4. Implementation findings (collected on ESPHome 2026.9.1/LVGL 9.5.0; re-verified on 2026.11.0/LVGL 9.6.0)
 
 The gotchas hit while building fall in two kinds — **re-check every one when upgrading ESPHome**.
 Field reports of on-device/build symptoms (symptom → cause → fix) live in
@@ -481,7 +486,7 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   page, invisible under a 100%-size widget and exposed only by sub-page sizes.
   → [stray-light-box-on-page.md](troubleshooting/stray-light-box-on-page.md)
 
-**Codegen / API facts (ESPHome 2026.9.1, LVGL 9.5):**
+**Codegen / API facts (ESPHome 2026.9.1/LVGL 9.5.0, re-verified on 2026.11.0/LVGL 9.6.0):**
 
 - The widget `schema` must be a **plain dict** — LVGL's `container_schema_value` does
   `base_schema.extend(widget_type.schema)` (`cv.Schema`/`cv.All` break); cross-field validation goes
@@ -556,7 +561,7 @@ docker run --rm -v "${PWD}":/config -it ghcr.io/esphome/esphome config config/te
 docker run --rm -v "${PWD}":/config -it ghcr.io/esphome/esphome compile config/test.yaml
 ```
 
-Pin a tag (e.g. `2026.9`) instead of `latest`/`stable` for reproducible builds.
+Pin a tag (e.g. `2026.11`) instead of `latest`/`stable` for reproducible builds.
 **macOS caveat:** Docker on macOS cannot pass USB devices through, so USB flashing must be done from a local
 install (or flash over OTA / via the web installer).
 
