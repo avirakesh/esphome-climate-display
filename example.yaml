@@ -1,9 +1,10 @@
 # Reference config: an ESPHome climate_display showing a Home Assistant
 # climate entity on the Elecrow CrowPanel 2.1" HMI (ESP32-S3, 480x480 round
-# IPS, rotary knob). The widget runs on any `display:` platform LVGL drives,
-# but its geometry is fixed at 480x480: the widget must fill the panel
-# (width/height 100% below), and other panel sizes need the geometry in
-# dial_view.cpp adapted. The board plumbing
+# IPS, rotary knob). The widget runs on any `display:` platform LVGL drives
+# and is size-agnostic: the dial geometry scales to the widget's box (the
+# width/height below - 100%/100% fills the panel), so other panel sizes work
+# as-is; the compile-time font sizes must be scaled with the widget (see the
+# font notes below). The board plumbing
 # below (esp32 board, PSRAM flags, PCF8574, ST7701S init sequence, boot
 # power-up) is CrowPanel-specific, per the vendor ESPHome examples.
 #
