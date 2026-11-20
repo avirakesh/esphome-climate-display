@@ -207,10 +207,12 @@ void DialView::attach(lv_obj_t *parent) {
   // --- setpoint handles (children of the widget, after the zone arcs so they
   // draw on top of the arcs; positioned on the ring) ------------------------------
   // White fill with a colored ring: heat-side handles red, the cool-side
-  // handle blue. The target handle's ring follows the mode (render()).
-  this->handle_target_ = this->create_handle_(RING_HEAT_COLOR);
-  this->handle_low_ = this->create_handle_(RING_HEAT_COLOR);
-  this->handle_high_ = this->create_handle_(RING_COOL_COLOR);
+  // handle blue. The target handle's ring follows the mode (render()). Each
+  // handle carries a hidden colored center dot (render_focus_ shows it while
+  // its control is focused).
+  this->handle_target_ = this->create_handle_(RING_HEAT_COLOR, &this->handle_dot_target_);
+  this->handle_low_ = this->create_handle_(RING_HEAT_COLOR, &this->handle_dot_low_);
+  this->handle_high_ = this->create_handle_(RING_COOL_COLOR, &this->handle_dot_high_);
 
   // --- center stack ---------------------------------------------------------------
   // The HVAC action, above the current temperature:
@@ -444,6 +446,8 @@ void DialView::apply_box_(int32_t w, int32_t h) {
     lv_obj_set_size(handle, this->geom_.handle_size, this->geom_.handle_size);
     lv_obj_set_style_border_width(handle, this->geom_.handle_ring_width, 0);
   }
+  for (lv_obj_t *dot : {this->handle_dot_target_, this->handle_dot_low_, this->handle_dot_high_})
+    lv_obj_set_size(dot, this->geom_.handle_dot_size, this->geom_.handle_dot_size);
   lv_obj_set_size(this->pip_current_, this->geom_.pip_size, this->geom_.pip_size);
   // The pip gradient is a member descriptor the style points at: refit the
   // focal radius in place and re-set the style (cheap, cache-safe).
@@ -646,6 +650,8 @@ void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode
                               : lv_color_white();
       lv_obj_set_style_border_color(this->handle_target_, ring, 0);
       lv_obj_set_style_outline_color(this->handle_target_, ring, 0);
+      // The center dot carries the same zone tint as the ring.
+      lv_obj_set_style_bg_color(this->handle_dot_target_, ring, 0);
     }
     if (valid) {
       if (mode == "heat")
@@ -823,6 +829,10 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
     lv_obj_set_style_transform_width(obj, 0, 0);
     lv_obj_set_style_transform_height(obj, 0, 0);
   }
+  // Center dots rest hidden; a focused handle shows its dot below (flag
+  // writes are internally change-guarded - no gating cache needed).
+  for (lv_obj_t *dot : {this->handle_dot_target_, this->handle_dot_low_, this->handle_dot_high_})
+    lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
   // Cards rest at their resting surface/label tone; the selected card gets a
   // brighter fill and label below.
   lv_obj_set_style_bg_color(this->mode_card_, CARD_BG_COLOR, 0);
@@ -839,6 +849,7 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
   lv_obj_set_style_text_color(this->fan_icon_, TEXT_DIM_COLOR, 0);
 
   lv_obj_t *focus_obj = nullptr;
+  lv_obj_t *focus_dot = nullptr;  // the handle dot when the focus is a handle
   if (vm.control_active(vm.focus())) {
     switch (vm.focus()) {
       case Control::MODE:
@@ -849,12 +860,15 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
         break;
       case Control::TARGET:
         focus_obj = this->handle_target_;
+        focus_dot = this->handle_dot_target_;
         break;
       case Control::LOW:
         focus_obj = this->handle_low_;
+        focus_dot = this->handle_dot_low_;
         break;
       case Control::HIGH:
         focus_obj = this->handle_high_;
+        focus_dot = this->handle_dot_high_;
         break;
     }
   }
@@ -862,7 +876,8 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
     return;
   if (vm.ui_state() == UiState::SELECTED) {
     // A clear, distinct look versus the HIGHLIGHT outline: a white outline
-    // plus a brighter card fill (cards) or a size pop (handles).
+    // plus a brighter card fill (cards) or the colored center dot (handles,
+    // with no extra size pop beyond HIGHLIGHT's).
     lv_obj_set_style_outline_width(focus_obj, this->geom_.outline_selected_w, 0);
     lv_obj_set_style_outline_opa(focus_obj, LV_OPA_COVER, 0);
     lv_obj_set_style_outline_pad(focus_obj, this->geom_.outline_selected_pad, 0);
@@ -876,8 +891,12 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
       } else if (!mode_icon_shown)
         lv_obj_set_style_text_color(this->mode_card_label_, TEXT_COLOR, 0);
     } else {
-      lv_obj_set_style_transform_width(focus_obj, this->geom_.handle_grow_selected, 0);
-      lv_obj_set_style_transform_height(focus_obj, this->geom_.handle_grow_selected, 0);
+      // Selection adds the center dot, not more size: the handle keeps its
+      // HIGHLIGHT pop so pressing neither grows nor shrinks it, and the dot
+      // plus the white outline carry the selection cue.
+      lv_obj_set_style_transform_width(focus_obj, this->geom_.handle_grow_highlight, 0);
+      lv_obj_set_style_transform_height(focus_obj, this->geom_.handle_grow_highlight, 0);
+      lv_obj_clear_flag(focus_dot, LV_OBJ_FLAG_HIDDEN);
     }
   } else if (vm.ui_state() == UiState::HIGHLIGHT) {
     if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
@@ -941,7 +960,7 @@ lv_obj_t *DialView::create_zone_arc_(const lv_color_t &color) {
   return arc;
 }
 
-lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
+lv_obj_t *DialView::create_handle_(const lv_color_t &ring, lv_obj_t **dot) {
   lv_obj_t *handle = lv_obj_create(this->parent_);
   lv_obj_remove_style_all(handle);
   lv_obj_set_size(handle, this->geom_.handle_size, this->geom_.handle_size);
@@ -953,6 +972,20 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring) {
   lv_obj_set_style_outline_color(handle, ring, 0);
   lv_obj_clear_flag(handle, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(handle, LV_OBJ_FLAG_HIDDEN);
+  // The center dot: a child of the handle, so it rides the handle's position
+  // and hidden state, and stays centered on its own (aligned children
+  // re-align when the parent resizes). The size pop is a style transform,
+  // which only inflates the handle's own drawing, so the dot keeps its
+  // constant size — centered in the grown handle all the same. Hidden until
+  // the handle's control is selected.
+  *dot = lv_obj_create(handle);
+  lv_obj_remove_style_all(*dot);
+  lv_obj_set_size(*dot, this->geom_.handle_dot_size, this->geom_.handle_dot_size);
+  lv_obj_set_style_radius(*dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(*dot, ring, 0);
+  lv_obj_set_style_bg_opa(*dot, LV_OPA_COVER, 0);
+  lv_obj_center(*dot);
+  lv_obj_add_flag(*dot, LV_OBJ_FLAG_HIDDEN);
   return handle;
 }
 

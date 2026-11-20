@@ -36,6 +36,10 @@ struct DialGeometry {
   int32_t ring_radius;
   int32_t handle_size;
   int32_t handle_ring_width;
+  /// The colored dot at a setpoint handle's center (shown while its control
+  /// is HIGHLIGHTED or SELECTED; the handle's ring color). Clamped to the
+  /// handle's white inner disc so it never reaches the ring.
+  int32_t handle_dot_size;
   /// The current-temperature pip: a soft-edged dot slightly smaller than
   /// the track width; pip_core_radius is its gradient's fully opaque core.
   int32_t pip_size;
@@ -72,10 +76,9 @@ struct DialGeometry {
   /// The glyph/text column gap inside the cards.
   int32_t card_pad_column;
   /// Size pop (px added to width and height) for a setpoint handle while its
-  /// control is HIGHLIGHTED or SELECTED - a stepped pop so the two focus
-  /// states are easy to tell apart.
+  /// control is focused (HIGHLIGHTED, kept while SELECTED - selection adds
+  /// the colored center dot, not more size).
   int32_t handle_grow_highlight;
-  int32_t handle_grow_selected;
   /// Focus outlines: widths and pads per focus state and object kind
   /// (cards vs handles - handles sit on the dark ring, where a faint outline
   /// reads as nothing, so they get a heavier ring plus the size pop).

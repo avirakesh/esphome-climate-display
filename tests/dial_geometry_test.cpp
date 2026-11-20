@@ -7,6 +7,7 @@
 
 #include "dial_geometry.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -36,6 +37,7 @@ static void test_design_base_exact() {
   CHECK(g.ring_radius == 199);
   CHECK(g.handle_size == 34);
   CHECK(g.handle_ring_width == 5);
+  CHECK(g.handle_dot_size == 20);
   CHECK(g.pip_size == 18);
   CHECK(g.pip_core_radius == 3);
   CHECK(g.action_y == -87);
@@ -51,7 +53,6 @@ static void test_design_base_exact() {
   CHECK(g.card_y == 165);  // ring_radius - 34
   CHECK(g.card_pad_column == 6);
   CHECK(g.handle_grow_highlight == 4);
-  CHECK(g.handle_grow_selected == 8);
   CHECK(g.outline_selected_w == 3 && g.outline_selected_pad == 3);
   CHECK(g.outline_highlight_card_w == 2 && g.outline_highlight_card_pad == 2);
   CHECK(g.outline_highlight_handle_w == 3 && g.outline_highlight_handle_pad == 2);
@@ -107,6 +108,10 @@ static void test_degenerate_boxes() {
     CHECK(g.panel_w >= 1 && g.panel_h >= 1);
     CHECK(g.ring_width >= 1);
     CHECK(g.handle_ring_width >= 1);
+    CHECK(g.handle_dot_size >= 1);
+    // The dot must never reach the ring: it is clamped to the handle's
+    // white inner disc (with the degenerate 1 px floor filling the handle).
+    CHECK(g.handle_dot_size <= std::max<int32_t>(1, g.handle_size - 2 * g.handle_ring_width));
     CHECK(g.pip_size >= 1);
     CHECK(g.pip_core_radius >= 1);
     CHECK(g.outline_selected_w >= 1);

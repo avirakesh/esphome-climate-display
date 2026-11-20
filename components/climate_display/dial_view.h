@@ -49,8 +49,10 @@ class DialView {
   };
   /// Create a colored zone arc (no track, no knob) for the heat/cool spans.
   lv_obj_t *create_zone_arc_(const lv_color_t &color);
-  /// Create a setpoint handle on the dial ring (white fill, colored ring).
-  lv_obj_t *create_handle_(const lv_color_t &ring);
+  /// Create a setpoint handle on the dial ring (white fill, colored ring,
+  /// plus a hidden colored center dot shown while the control is SELECTED;
+  /// the dot object is reported through ``dot``).
+  lv_obj_t *create_handle_(const lv_color_t &ring, lv_obj_t **dot);
   /// Create the current-temperature pip (a small translucent dot) in
   /// ``parent``.
   lv_obj_t *create_pip_(lv_obj_t *parent);
@@ -181,6 +183,16 @@ class DialView {
   lv_obj_t *handle_target_{nullptr};
   lv_obj_t *handle_low_{nullptr};
   lv_obj_t *handle_high_{nullptr};
+  /// The handles' colored center dots (children of the handles): shown while
+  /// a handle's control is SELECTED (selection adds the dot and the white
+  /// outline on top of HIGHLIGHT's pop - the handle size never changes on
+  /// press), making obvious which setpoint the encoder is driving. Their
+  /// color follows the handle's ring (the target's follows the mode); their
+  /// visibility is driven by render_focus_ (lv_obj_add/clear_flag are
+  /// internally change-guarded, so no gating cache is needed).
+  lv_obj_t *handle_dot_target_{nullptr};
+  lv_obj_t *handle_dot_low_{nullptr};
+  lv_obj_t *handle_dot_high_{nullptr};
   /// Center stack (per the reference screenshot): the HVAC action above the
   /// current temperature (large digits, with the °C unit and the smaller
   /// decimal digit stacked in a right-hand column), and the target row

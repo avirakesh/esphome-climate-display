@@ -135,8 +135,9 @@ back to the same subscriptions.
   - `IDLE` — nothing is highlighted. Rotation starts highlighting the first control.
   - `HIGHLIGHT` — one control is highlighted (outlined). Rotation cycles the highlight to the next control;
     press selects the highlighted control.
-  - `SELECTED` — one control is selected (solid white outline; the mode/fan cards brighten their fill
-    and the setpoint handles grow slightly, so the active control is obvious). Rotation nudges its value: encoder ticks are
+  - `SELECTED` — one control is selected (solid white outline; the mode/fan cards brighten their fill, and
+    the setpoint handles show a colored **center dot** in the handle's ring color — the dot also tells
+    selection apart from highlight, with no extra size pop beyond HIGHLIGHT's — making the active control obvious). Rotation nudges its value: encoder ticks are
     accumulated and committed after a 500 ms pause so fast turns don't spam HA, and the uncommitted change is
     shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
     uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
