@@ -27,6 +27,10 @@ float clampf(float value, float lowest, float highest) {
   return value < lowest ? lowest : (value > highest ? highest : value);
 }
 
+/// Clamp a 0-255 brightness level (entity payloads and config values share
+/// this, so an out-of-range HA state never reaches the backlight call).
+int clamp_brightness(int level) { return level < 0 ? 0 : (level > 255 ? 255 : level); }
+
 }  // namespace
 
 // --- climate state -----------------------------------------------------------
@@ -125,6 +129,24 @@ void ClimateViewModel::set_max_temperature(float value) {
   if (std::isnan(value))
     return;
   this->max_temperature_ = value;
+  this->touch_();
+}
+
+// --- backlight brightness ------------------------------------------------------
+
+void ClimateViewModel::set_active_brightness(int level) {
+  const int clamped = clamp_brightness(level);
+  if (clamped == this->active_brightness_)
+    return;
+  this->active_brightness_ = clamped;
+  this->touch_();
+}
+
+void ClimateViewModel::set_standby_brightness(int level) {
+  const int clamped = clamp_brightness(level);
+  if (clamped == this->standby_brightness_)
+    return;
+  this->standby_brightness_ = clamped;
   this->touch_();
 }
 

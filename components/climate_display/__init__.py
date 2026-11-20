@@ -20,11 +20,14 @@ control. Once selected, rotating nudges its value and pressing returns to
 highlight mode. After 30 s without input the display returns to idle.
 
 After ``standby_timeout`` (default 5 min) without any encoder/press input
-the display enters standby: the ``backlight`` light's brightness drops to
+the display enters standby: the ``backlight`` light drops to
 ``standby_brightness``. Any input wakes it back to idle - the wake input
 itself is consumed (it wakes the display, it does not start the highlight
-cycle or select) - and the previous brightness is restored. Without a
-``backlight`` the timeout has no visible effect; ``standby_timeout: 0s``
+cycle or select) - and restores ``active_brightness`` (or the level the
+light had before dimming, when no active level is configured). Both
+brightness values are an absolute integer 0-255 or a Home Assistant entity
+id whose numeric state the widget subscribes to and follows live. Without
+a ``backlight`` the timeout has no visible effect; ``standby_timeout: 0s``
 disables standby.
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
@@ -113,6 +116,7 @@ CONF_FONT_TEXT = "font_text"
 CONF_FONT_CHIP = "font_chip"
 CONF_FONT_MODE_ICON = "font_mode_icon"
 CONF_BACKLIGHT = "backlight"
+CONF_ACTIVE_BRIGHTNESS = "active_brightness"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
@@ -142,6 +146,23 @@ def _fan_mode(value):
         # Numeric fan speeds (1..4 on variable-speed units) arrive unquoted.
         value = str(value)
     return cv.string_strict(value)
+
+
+def _brightness(value):
+    # A brightness level is either an absolute integer 0-255 (the Home
+    # Assistant brightness scale) or a Home Assistant entity id whose
+    # numeric state carries the level - YAML types tell them apart.
+    if isinstance(value, bool):
+        raise cv.Invalid(
+            "brightness must be an integer 0-255 or a Home Assistant entity id"
+        )
+    if isinstance(value, int):
+        return cv.int_range(min=0, max=255)(value)
+    if isinstance(value, str):
+        return cv.entity_id(value)
+    raise cv.Invalid(
+        "brightness must be an integer 0-255 or a Home Assistant entity id"
+    )
 
 
 # Plain dict (not a cv.Schema): LVGL merges this into the obj schema, which
@@ -174,18 +195,27 @@ SCHEMA = {
     # push arrives.
     cv.Optional(CONF_FAN_MODES, default=[]): cv.ensure_list(_fan_mode),
     # Standby: after standby_timeout without any encoder/press input the
-    # display dims - the backlight light's brightness drops to
-    # standby_brightness (an absolute light level; the pre-standby level is
-    # saved and restored on wake). Any input wakes it back to idle and restores the previous brightness; the wake input
-    # is consumed (it does not start the highlight cycle or select). The
-    # timeout is anchored on user input only: Home Assistant state pushes
-    # never delay standby. Without "backlight" (a light entity driving the
-    # panel backlight, e.g. a monochromatic light over the LEDC output)
-    # nothing visibly dims; standby_timeout: 0s disables standby.
+    # display dims - the backlight light drops to standby_brightness. Any
+    # input wakes it back to idle and restores the active level; the wake
+    # input is consumed (it does not start the highlight cycle or select).
+    # The timeout is anchored on user input only: Home Assistant state
+    # pushes never delay standby. Without "backlight" (a light entity
+    # driving the panel backlight, e.g. a monochromatic light over the
+    # LEDC output) nothing visibly dims; standby_timeout: 0s disables
+    # standby.
     cv.Optional(CONF_BACKLIGHT): cv.use_id(LightState),
     cv.Optional(CONF_STANDBY_TIMEOUT, default="5min"):
         cv.positive_time_period_milliseconds,
-    cv.Optional(CONF_STANDBY_BRIGHTNESS, default="20%"): cv.percentage,
+    # Backlight levels: an absolute integer 0-255 (the Home Assistant
+    # brightness scale) or the id of a Home Assistant entity whose state is
+    # a number in that range (e.g. an input_number / number helper) - the
+    # widget subscribes over the API and follows the entity live, including
+    # while the panel is dimmed. standby_brightness defaults to 51 (= 20%
+    # of 255). active_brightness unset means the widget leaves the light
+    # alone outside standby, restoring the level the light had before
+    # dimming on wake; set means it owns and drives that level.
+    cv.Optional(CONF_ACTIVE_BRIGHTNESS): _brightness,
+    cv.Optional(CONF_STANDBY_BRIGHTNESS, default=51): _brightness,
     # Fonts for the center stack (optional; the LVGL default font is used
     # when not set):
     #   font          -> the large current-temperature digits
@@ -323,11 +353,23 @@ class ClimateDisplayWidget(WidgetType):
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:
             lv_add(var.set_press_button(await cg.get_variable(button)))
         # Standby dimming: the backlight light (optional) plus the view
-        # model's standby settings.
+        # model's standby settings. Brightness config values arrive either
+        # as an int (absolute level -> plain setter) or as an entity id
+        # (subscribe-and-follow setter); YAML type is the discriminator.
         if (backlight := config.get(CONF_BACKLIGHT)) is not None:
             lv_add(var.set_backlight(await cg.get_variable(backlight)))
         lv_add(var.set_standby_timeout(config[CONF_STANDBY_TIMEOUT]))
-        lv_add(var.set_standby_brightness(config[CONF_STANDBY_BRIGHTNESS]))
+        for conf_key, level_setter, entity_setter in (
+            (CONF_ACTIVE_BRIGHTNESS, "set_active_brightness", "set_active_brightness_entity"),
+            (CONF_STANDBY_BRIGHTNESS, "set_standby_brightness", "set_standby_brightness_entity"),
+        ):
+            value = config.get(conf_key)
+            if value is None:
+                continue
+            if isinstance(value, int):
+                lv_add(getattr(var, level_setter)(value))
+            else:
+                lv_add(getattr(var, entity_setter)(value))
         # Last: set_mock() starts the simulation and needs the UI (built by
         # set_obj) and the other configuration setters to have run.
         if config.get(CONF_MOCK):

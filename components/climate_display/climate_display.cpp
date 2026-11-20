@@ -379,28 +379,85 @@ void ClimateDisplay::poll_connection_() {
 
 // --- standby (display dimming) ---------------------------------------------------------------
 
+void ClimateDisplay::set_active_brightness_entity(const std::string &entity_id) {
+  ESP_LOGD(TAG, "following active_brightness entity %s", entity_id.c_str());
+  this->subscribe_homeassistant_state(&ClimateDisplay::on_active_brightness_, entity_id);
+}
+
+void ClimateDisplay::set_standby_brightness_entity(const std::string &entity_id) {
+  ESP_LOGD(TAG, "following standby_brightness entity %s", entity_id.c_str());
+  this->subscribe_homeassistant_state(&ClimateDisplay::on_standby_brightness_, entity_id);
+}
+
+/// HA pushes states as text; a brightness entity's state is a number on the
+/// 0-255 scale (input_number/number/sensor helpers). Anything unparsable
+/// ("unavailable", an on/off entity) is ignored, keeping the last level.
+void ClimateDisplay::on_active_brightness_(StringRef state) {
+  const float value = parse_or_nan_(state);
+  if (std::isnan(value)) {
+    ESP_LOGW(TAG, "unparsable active_brightness state: '%s'", state.str().c_str());
+    return;
+  }
+  this->vm_.set_active_brightness(static_cast<int>(std::lround(value)));
+  this->sync_standby_();  // follow the entity live
+}
+
+void ClimateDisplay::on_standby_brightness_(StringRef state) {
+  const float value = parse_or_nan_(state);
+  if (std::isnan(value)) {
+    ESP_LOGW(TAG, "unparsable standby_brightness state: '%s'", state.str().c_str());
+    return;
+  }
+  this->vm_.set_standby_brightness(static_cast<int>(std::lround(value)));
+  this->sync_standby_();  // re-applies immediately while the panel is dimmed
+}
+
 void ClimateDisplay::sync_standby_() {
 #ifdef USE_LIGHT
   if (this->backlight_ == nullptr)
     return;
   const bool standby = this->vm_.standby();
   if (standby && !this->standby_dimmed_) {
-    // An already-dark display has nothing to dim. Save the brightness on
-    // the dim, so the wake restores exactly the level the user had.
+    // An already-dark display has nothing to dim. Save the live level on
+    // the dim, so a wake restores it when no active level is configured.
     if (!this->backlight_->current_values.is_on())
       return;
-    this->pre_standby_brightness_ = this->backlight_->current_values.get_brightness();
-    this->backlight_->turn_on().set_brightness(this->standby_brightness_).perform();
+    this->pre_standby_level_ =
+        static_cast<int>(std::lround(this->backlight_->current_values.get_brightness() * 255.0f));
     this->standby_dimmed_ = true;
-    ESP_LOGI(TAG, "standby: backlight dimmed to %.0f%%", this->standby_brightness_ * 100.0f);
+    ESP_LOGI(TAG, "standby: backlight dimmed to %d", this->vm_.standby_brightness());
   } else if (!standby && this->standby_dimmed_) {
-    // Respect an off switched from elsewhere (HA) while dimmed: restore
-    // only onto a lit light.
-    if (this->backlight_->current_values.is_on())
-      this->backlight_->turn_on().set_brightness(this->pre_standby_brightness_).perform();
     this->standby_dimmed_ = false;
-    ESP_LOGI(TAG, "standby off: backlight restored");
+    const int active = this->vm_.active_brightness();
+    const int restore = active >= 0 ? active : this->pre_standby_level_;
+    this->apply_backlight_(restore);
+    ESP_LOGI(TAG, "standby off: backlight restored to %d", restore);
   }
+  // Drive the configured level: the standby level while dimmed, else the
+  // active level when configured - which also makes an entity push move
+  // the backlight in real time (apply_backlight_ is equality-gated, so the
+  // housekeeping poll does not spam the light).
+  if (this->standby_dimmed_)
+    this->apply_backlight_(this->vm_.standby_brightness());
+  else if (this->vm_.active_brightness() >= 0)
+    this->apply_backlight_(this->vm_.active_brightness());
+#endif
+}
+
+void ClimateDisplay::apply_backlight_(int level) {
+#ifdef USE_LIGHT
+  if (this->backlight_ == nullptr || level < 0)
+    return;
+  if (!this->backlight_->current_values.is_on()) {
+    // An off light is respected (switched from HA or an automation); drop
+    // the cache so a re-lit light gets the configured level re-applied.
+    this->applied_level_ = -1;
+    return;
+  }
+  if (level == this->applied_level_)
+    return;
+  this->backlight_->turn_on().set_brightness(static_cast<float>(level) / 255.0f).perform();
+  this->applied_level_ = level;
 #endif
 }
 

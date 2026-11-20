@@ -133,6 +133,20 @@ class ClimateViewModel {
   void set_standby_timeout(uint32_t ms) { this->standby_timeout_ = ms; }
   bool standby() const { return this->standby_; }
 
+  // --- backlight brightness (0-255 scale) ----------------------------------
+
+  /// Active (not-standby) backlight level; unset (-1) until the widget
+  /// configuration or an entity push sets it. Entity-fed values arrive
+  /// through the same setter: Home Assistant pushes feed the model, which
+  /// is what makes the brightness follow an HA entity live. Both setters
+  /// clamp to 0-255.
+  void set_active_brightness(int level);
+  /// Standby level (default 51 = 20% of 255).
+  void set_standby_brightness(int level);
+  /// -1 means "unset" (only ever observable for the active level).
+  int active_brightness() const { return this->active_brightness_; }
+  int standby_brightness() const { return this->standby_brightness_; }
+
   /// The widget reports the HA connection state; a commit can only take
   /// effect when connected (or in mock mode), which gates the encoder
   /// preview.
@@ -191,6 +205,8 @@ class ClimateViewModel {
   // setters always re-apply).
   float temp_step_{0.5f};
   uint32_t standby_timeout_{300000};  // 5 min
+  int active_brightness_{-1};         // -1: unset (see set_active_brightness)
+  int standby_brightness_{51};        // 51/255 = 20%
 
   // Climate state (authoritative: only ever set from HA state pushes)
   std::string mode_{};

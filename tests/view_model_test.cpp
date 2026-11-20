@@ -228,6 +228,30 @@ static void test_standby_disabled_and_state_pushes_no_reset() {
   CHECK(!off_vm.standby());
 }
 
+// --- backlight brightness: 0-255 levels, clamped, unset active = -1 ---
+
+static void test_brightness_levels() {
+  auto vm = make_heat();
+  CHECK(vm.active_brightness() == -1);  // unset until config/entity feeds it
+  CHECK(vm.standby_brightness() == 51);  // the schema default (20% of 255)
+
+  vm.set_active_brightness(200);
+  CHECK(vm.active_brightness() == 200);
+
+  vm.set_standby_brightness(999);  // entity payloads are clamped, not rejected
+  CHECK(vm.standby_brightness() == 255);
+  vm.set_active_brightness(-40);
+  CHECK(vm.active_brightness() == 0);  // (the unset sentinel is never reachable via setters)
+
+  // A same-level push (entities report often) must not bump the version.
+  const uint32_t version = vm.version();
+  vm.set_active_brightness(0);
+  vm.set_standby_brightness(255);
+  CHECK(vm.version() == version);
+  vm.set_standby_brightness(254);
+  CHECK(vm.version() == version + 1);
+}
+
 // --- heat_cool: the LOW/HIGH pair clamps to one step apart (the other half
 // of the clamp matrix; make_heat seeds low 18 / high 26, step 0.5) ---
 
@@ -418,6 +442,7 @@ int main() {
   test_standby_press_wake_reanchors();
   test_standby_wake_forces_idle_mid_interaction();
   test_standby_disabled_and_state_pushes_no_reset();
+  test_brightness_levels();
   test_heat_cool_pair_clamps_below_high();
   test_heat_cool_pair_clamps_above_low();
   test_fan_card_commit_cycles_and_previews_fan_modes();

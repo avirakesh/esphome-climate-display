@@ -176,12 +176,18 @@ back to the same subscriptions.
   **Standby (display dimming):** after 5 min without encoder/press input (`standby_timeout`, 0 disables) the
   view model enters a `standby` state that overlays the interaction states — the only visible difference is
   the backlight: the optional `backlight:` light entity (the panel backlight light, e.g. monochromatic over
-  the LEDC output) is dimmed to `standby_brightness` (default 20%), and the wake restores the saved level.
-  Any input wakes to `IDLE` and the wake input itself is consumed (it does not start the highlight cycle or
-  select). The timeout anchors on user input only (`last_user_input_`, separate from the idle timeout's
-  `last_input_time_`): HA state pushes and the idle-timeout `set_state_` never delay standby. The dim/restore
-  rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; skipped when the light is
-  off, so an externally-off backlight stays off).
+  the LEDC output) is driven to `standby_brightness` (default 51/255). Any input wakes to `IDLE` and the wake
+  input itself is consumed (it does not start the highlight cycle or select); the wake restores
+  `active_brightness`, or the level the light had before dimming when no active level is configured (with
+  `active_brightness` set, the widget *owns* the active level and drives the light to it continuously). Both
+  levels are either an absolute int 0-255 (HA brightness scale) or a **Home Assistant entity id** whose
+  numeric state the widget subscribes to via `subscribe_homeassistant_state()` and follows live — a push
+  feeds the view model (same clamped setter as the config) and re-applies the level immediately, even while
+  dimmed. The standby timeout anchors on user input only (`last_user_input_`, separate from the idle
+  timeout's `last_input_time_`): HA state pushes and the idle-timeout `set_state_` never delay standby.
+  Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; equality-
+  gated against a last-applied cache, and skipped while the light is off, so an externally-off backlight
+  stays off and a re-lit one is re-driven).
 - **Reference hardware: [Elecrow CrowPanel 2.1inch HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen).**
   ESP32-S3R8 (8 MB PSRAM, 16 MB flash), 2.1" round 480×480 IPS, **ST7701S** RGB-parallel panel with SPI
   command channel, **CST816**-family capacitive touch, rotary encoder, knob-press switch, PCF8574 I²C
@@ -234,7 +240,8 @@ components/
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
   `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, standby
-  `backlight`/`standby_timeout`/`standby_brightness`, optional `font`, optional `mock` for a local HA
+  `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` — the levels are int-or-entity-id,
+  discriminated by YAML type, optional `font`, optional `mock` for a local HA
   simulation, and optional dev-only `screenshot_after` — see the screenshot module below); the
   `required_component` hook requires the `api`
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
@@ -302,8 +309,9 @@ components/
     mode/fan card — the fonts are compile-time constants, so the only fix is
     the YAML's `size:`s.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
-    the debounced encoder commit, the idle timeout, the standby timeout (+ the backlight dim/restore,
-    `sync_standby_`), the connection poll (1 s) and the deferred dial
+    the debounced encoder commit, the idle timeout, the standby timeout (+ the backlight level sync,
+    `sync_standby_`/`apply_backlight_`; brightness **entity pushes** drive the same sync directly, on
+    delivery), the connection poll (1 s) and the deferred dial
     rebuild (`DialView::poll_pending_box_`), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
@@ -459,7 +467,9 @@ lvgl:
             press_button: knob_press  # optional: a binary_sensor
             backlight: display_backlight  # optional: a light entity to dim in standby
             # standby_timeout: 5min   # optional: time without input before standby (0s disables)
-            # standby_brightness: 20% # optional: backlight level while in standby
+            # standby_brightness: 51  # optional: standby level, 0-255 int or an HA entity id
+            # active_brightness: 255  # optional: active level, same forms (unset: leave the
+            #                         # light alone outside standby; entity: follow it live)
             # hvac_modes: [off, heat, cool, heat_cool]  # optional fallback (default: [off, heat, cool]);
             #                                            # the entity's own list takes over once HA pushes it
             # fan_modes: [off, low, medium, high]       # optional fallback (default: [] — fan control hidden

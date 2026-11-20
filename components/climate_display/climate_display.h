@@ -59,9 +59,12 @@ namespace esphome::climate_display {
 ///               (committing any pending encoder ticks).
 /// After 30 s without input the display returns to IDLE. After 5 min
 /// (``standby_timeout``, 0 disables) without any encoder/press input it
-/// enters standby: the optional ``backlight`` light is dimmed to
+/// enters standby: the optional ``backlight`` light is driven to
 /// ``standby_brightness``; any input wakes the display back to IDLE
-/// (consuming the wake input) and restores the previous brightness.
+/// (consuming the wake input) and restores ``active_brightness``, or the
+/// level the light had before dimming when no active level is configured.
+/// Both levels are 0-255 absolutes or Home Assistant entity ids whose
+/// numeric state the widget subscribes to and follows live.
 ///
 /// Controls call the ``climate.set_hvac_mode``, ``climate.set_fan_mode`` and
 /// ``climate.set_temperature`` services. Home Assistant applies the change and
@@ -140,8 +143,14 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_backlight(light::LightState *backlight) { this->backlight_ = backlight; }
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
-  /// Brightness (0.0-1.0) the backlight is dimmed to in standby.
-  void set_standby_brightness(float brightness) { this->standby_brightness_ = brightness; }
+  /// Brightness levels (0-255, the Home Assistant scale), forwarded to the
+  /// view model; entity variants subscribe over the API instead and feed
+  /// the same model state from HA pushes, so moving the entity re-applies
+  /// the brightness live (even while the panel is dimmed).
+  void set_active_brightness(int level) { this->vm_.set_active_brightness(level); }
+  void set_standby_brightness(int level) { this->vm_.set_standby_brightness(level); }
+  void set_active_brightness_entity(const std::string &entity_id);
+  void set_standby_brightness_entity(const std::string &entity_id);
 
   /// Enable local mock mode (simulate HA for panel testing without a server).
   /// Must be called after set_obj(); starts the simulation immediately.
@@ -188,6 +197,8 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_fan_modes_(StringRef state);
   void on_min_temp_(StringRef state);
   void on_max_temp_(StringRef state);
+  void on_active_brightness_(StringRef state);
+  void on_standby_brightness_(StringRef state);
 
   // --- timers -------------------------------------------------------------------
 
@@ -197,9 +208,15 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   static void on_mock_timer_(lv_timer_t *timer);
   /// Poll is_connected() for the offline indicator and the view model.
   void poll_connection_();
-  /// Dim the backlight when the view model enters standby, restore the
-  /// saved brightness when input wakes it (no-op without a backlight).
+  /// Drive the backlight to the level the view model wants: the standby
+  /// level while dimmed, the configured active level otherwise (and, right
+  /// after a wake with no configured active level, the saved pre-standby
+  /// level). No-op without a backlight.
   void sync_standby_();
+  /// Command a 0-255 level to the backlight (skipped while the light is
+  /// off, which invalidates the applied-level cache so a re-lit light is
+  /// re-driven).
+  void apply_backlight_(int level);
 
   // --- state ------------------------------------------------------------------------
 
@@ -223,13 +240,16 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
 
 #ifdef USE_LIGHT
   // Standby dimming: the light whose brightness drops in standby (null:
-  // standby does not dim), the configured standby level, and the level to
-  // restore on wake (saved when the dim is applied). standby_dimmed_
-  // records that a dim is live, so an interrupted/never-applied standby
-  // (e.g. the light was off) restores nothing.
+  // standby does not dim) plus the 0-255 level bookkeeping. pre_standby_
+  // is saved at dim time so a wake can restore it when no
+  // active_brightness is configured; applied_level_ caches the last level
+  // commanded (-1: unknown / light off) so an unchanged level never
+  // re-triggers a light call. standby_dimmed_ records that a dim is live,
+  // so an interrupted/never-applied standby (e.g. the light was off)
+  // restores nothing.
   light::LightState *backlight_{nullptr};
-  float standby_brightness_{0.2f};
-  float pre_standby_brightness_{1.0f};
+  int applied_level_{-1};
+  int pre_standby_level_{-1};
   bool standby_dimmed_{false};
 #endif
 
