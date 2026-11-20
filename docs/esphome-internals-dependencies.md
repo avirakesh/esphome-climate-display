@@ -239,3 +239,10 @@ Not yet done: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — n
 (2026.9.1 ships both `StringRef` and `std::string` subscribe overloads); adopt the guard style at
 the next observed fork. **Option D** (CI matrix) and the README/example.yaml support-range
 statement remain open work.
+
+**Provisional 2026.11.0 check (2026-11-20, scratch venv):** `esphome config`, codegen and a full
+esp32s3 compile all pass — every internals symbol survives, and the component's C++ compiles
+clean against the newly bundled **LVGL 9.6.0** (from 9.5.0). The compat shim's out-of-range
+warning fired as designed. Not certified onto the declared line yet: the silent-behavior class
+(§3) needs the on-device screenshot diff on the reference panel first; once verified, bump
+`SUPPORTED_THROUGH` in `lvgl_compat.py`.
