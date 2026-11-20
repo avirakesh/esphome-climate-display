@@ -194,6 +194,16 @@ work: verify rendering/controls against a real HA climate entity, document the f
 non-480 panels, stand up the multi-version config+compile matrix and state the supported ESPHome line
 (internals report option D), then write the user-facing README.
 
+**Backlog (tracked, to tackle later):**
+
+- **ESPHome version-matrix CI** (internals report option D). A standing job — GitHub Actions with the
+  `ghcr.io/esphome/esphome:<tag>` images — running `esphome config` and `esphome compile` of a
+  `config/test.yaml` stand-in across a ladder of ESPHome versions (at least: the `SUPPORTED_FROM` floor
+  and the current release), so the version line declared in `lvgl_compat.py` gets mechanically
+  re-verified on every release instead of the manual one-off it was for 2026.11.0. The on-device leg
+  (the cross-build screenshot diff over JTAG, `tools/screenshot.py`) needs the bench panel and stays
+  manual at bump time — it is what catches the silent-behavior class the compile cannot see.
+
 ### 2. Component structure
 
 Per the [external components docs](https://esphome.io/components/external_components/), components for a
