@@ -146,9 +146,9 @@ class DialView {
   int32_t pending_h_{0};
   int32_t checked_w_{0};
   int32_t checked_h_{0};
-  /// All pixel dimensions: seeded from CLIMATE_DISPLAY_BASE_SIZE (the
-  /// build-time panel base the codegen resolves) and corrected to the
-  /// widget's resolved box by apply_box_ when they differ.
+  /// All pixel dimensions: seeded from CLIMATE_DISPLAY_BASE_SIZE (the 480 px
+  /// design base) and corrected to the widget's resolved box by apply_box_
+  /// when they differ.
   DialGeometry geom_{DialGeometry::from_base(CLIMATE_DISPLAY_BASE_SIZE)};
   /// Pre-baked background: the dark panel fill, the state glow (concentric
   /// solid-fill annuli — a real full-panel radial gradient blows the task

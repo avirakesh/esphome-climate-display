@@ -69,8 +69,9 @@ static void test_design_base_glow_bands() {
   CHECK(g.glow_outer - g.glow_band_width[0] == g.ring_radius - g.ring_width / 2);
 }
 
-// The header's CLIMATE_DISPLAY_BASE_SIZE fallback is the design base: a build
-// without the codegen define must lay out exactly like the old hard-coded one.
+// The header's CLIMATE_DISPLAY_BASE_SIZE is the design base: the start-up
+// layout (before apply_box_ corrects to the real box) must lay out exactly
+// like the old hard-coded one.
 static void test_fallback_define_is_design_base() {
   CHECK(CLIMATE_DISPLAY_BASE_SIZE == 480);
   const ecd::DialGeometry g = ecd::DialGeometry::from_base(CLIMATE_DISPLAY_BASE_SIZE);

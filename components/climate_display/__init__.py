@@ -49,12 +49,10 @@ a stable public API. Pin the ESPHome version you develop against.
 """
 
 from esphome import codegen as cg
-from esphome import core as esphome_core
 import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
-from esphome.components.display import get_display_metadata
 from esphome.components.font import Font
-from esphome.components.lvgl.defines import CONF_DISPLAYS, CONF_MAIN, add_define, add_lv_use
+from esphome.components.lvgl.defines import CONF_MAIN, add_define, add_lv_use
 from esphome.components.lvgl.lvcode import lv_add, lv_expr
 from esphome.components.lvgl.types import LvCompound, LvType
 from esphome.components.lvgl.widgets import Widget, WidgetType
@@ -62,12 +60,8 @@ from esphome.components.rotary_encoder.sensor import RotaryEncoderSensor
 from esphome.const import (
     CONF_ENTITY_ID,
     CONF_HEIGHT,
-    CONF_ROTATION,
     CONF_WIDTH,
 )
-import logging
-
-LOGGER = logging.getLogger(__name__)
 
 # A bare top-level section is required in the user's YAML. It exists only to
 # make the loader import this module, which registers the widget type below
@@ -118,64 +112,6 @@ def _fan_mode(value):
         # Numeric fan speeds (1..4 on variable-speed units) arrive unquoted.
         value = str(value)
     return cv.string_strict(value)
-
-
-def _panel_base_size():
-    """The build-time geometry seed: the smaller edge of the display the
-    LVGL component drives, in LVGL coordinates (rotation-aware).
-
-    The C++ widget starts from this and corrects to the widget's real box
-    when first laid out (DialView::apply_box_), so a None here - or a wrong
-    guess - only means one re-bake at startup, never a wrong layout.
-
-    New ESPHome-internals dependency, re-check on upgrades: reading the
-    'lvgl' and 'display' domain configs and display metadata (their
-    config-time stand-ins for lv_display's resolution).
-    """
-    # The 'lvgl' domain has no CONF_ constant; the key is the domain string.
-    # lvgl is a multi-conf domain: the validated value is a list of sections.
-    # (Our widget lives in one of them; several sections with different
-    # displays is exotic - take the first, the runtime corrective covers it.)
-    lvgl_sections = esphome_core.CORE.config.get("lvgl") or []
-    if isinstance(lvgl_sections, dict):
-        lvgl_sections = [lvgl_sections]
-    if not lvgl_sections:
-        return None
-    lvgl_config = lvgl_sections[0]
-    displays = lvgl_config.get(CONF_DISPLAYS) or []
-    if len(displays) != 1:
-        LOGGER.warning(
-            "climate_display: no single LVGL display to seed the dial size from "
-            "(%d configured); using the compile-time fallback",
-            len(displays),
-        )
-        return None
-    meta = get_display_metadata(displays[0])
-    width, height = meta.width, meta.height
-    if width <= 0 or height <= 0:
-        LOGGER.warning(
-            "climate_display: display %s has no statically known resolution; "
-            "using the compile-time fallback",
-            displays[0].id,
-        )
-        return None
-    # Rotation: the lvgl domain's own setting is what rotates the LVGL
-    # display (ESPHome applies it via the LVGL component); the display
-    # config's rotation is the same knob seen driver-side. They should not
-    # disagree; when they do, skip the seed rather than guess.
-    lvgl_rotation = lvgl_config.get(CONF_ROTATION) or 0
-    if lvgl_rotation and meta.rotation and lvgl_rotation != meta.rotation:
-        LOGGER.warning(
-            "climate_display: lvgl rotation %s disagrees with display rotation %s; "
-            "using the compile-time fallback",
-            lvgl_rotation,
-            meta.rotation,
-        )
-        return None
-    if (lvgl_rotation or meta.rotation) % 180 == 90:
-        # 90/270 swap LVGL's horizontal/vertical resolution.
-        width, height = height, width
-    return min(width, height)
 
 
 # Plain dict (not a cv.Schema): LVGL merges this into the obj schema, which
@@ -310,15 +246,12 @@ class ClimateDisplayWidget(WidgetType):
         # plain LV_USE_GRADIENT covers linear ones), off by default (ESPHome's
         # own `gradients:` config adds the same define).
         add_define("LV_USE_DRAW_SW_COMPLEX_GRADIENTS")
-        # Build-time geometry seed (dial_geometry.h): scale the 480 px design
-        # constants to the panel the LVGL component drives. The runtime
-        # size-change corrective (DialView::apply_box_) covers anything this
-        # static read cannot see (sub-page px sizes, no-seed setups).
-        if (base := _panel_base_size()) is not None:
-            # cg.add_define (not lvgl's add_define, which emits into
-            # lv_conf.h): the core defines header reaches the component's
-            # translation units.
-            cg.add_define("CLIMATE_DISPLAY_BASE_SIZE", base)
+        # Geometry: the dial always starts at the 480 px design base
+        # (dial_geometry.h); the runtime corrective (DialView::apply_box_)
+        # re-seeds to the widget's resolved box at first layout. Off-design
+        # panels pay one startup re-bake, and the config keeps no
+        # ESPHome-internals read of the display config (internals-report
+        # option C: the static seed was a pure optimization).
         # Prepend: the widget variable's pstorage declaration (which names
         # ClimateDisplay unqualified) is added before this to_code runs, so
         # the using-directive must precede it in the generated main.cpp.

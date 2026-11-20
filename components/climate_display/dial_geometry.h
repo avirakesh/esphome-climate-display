@@ -4,15 +4,12 @@
 
 namespace esphome::climate_display {
 
-/// The base size (px) the widget starts out laid out for: the codegen
-/// emits this define with the panel's actual base (the smaller LVGL
-/// display dimension) when it can resolve it statically; the fallback
-/// keeps the design size, which is also what the host tests build
-/// against. The runtime corrective (DialView::apply_box_) covers any box
-/// the seed cannot predict.
-#ifndef CLIMATE_DISPLAY_BASE_SIZE
+/// The base size (px) the widget starts out laid out for: the 480 px design
+/// base. The first layout re-seeds to the widget's resolved box
+/// (DialView::apply_box_), so an off-design panel pays at most one start-up
+/// re-bake, never a wrong layout. The host tests build against this same
+/// constant.
 #define CLIMATE_DISPLAY_BASE_SIZE 480
-#endif
 
 /// Every pixel dimension the dial view needs, derived from a base size by
 /// scaling the constants of the 480 px reference design (at that base every

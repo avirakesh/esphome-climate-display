@@ -158,7 +158,7 @@ back to the same subscriptions.
   (display init, touch, LVGL UI) — the example config builds on those.
   - The component is *transport*-agnostic (LVGL runs on any `display:` platform) and **size-agnostic**:
     `DialGeometry` scales every dimension from the 480 px design constants to the widget's box —
-    seeded at build time from the panel (`CLIMATE_DISPLAY_BASE_SIZE`, resolved by codegen) and
+    seeded at build time from the design base (`CLIMATE_DISPLAY_BASE_SIZE`) and
     corrected at runtime to the widget's resolved box; a non-square box in-scribes the dial and bakes
     the glow across the full box. The remaining size coupling is fonts: the text fonts are user-supplied
     compile-time sizes, so a scaled widget needs its font sizes scaled with it (pairing note to document
@@ -208,11 +208,11 @@ components/
     using-directive for the namespace needs `cg.add_global(ns.using, prepend=True)`. Setters
     (`set_entity_id`, `set_font`, …) are generated after `set_obj`, so font application and input wiring
     happen in the setters, not the constructor.
-  - Geometry seed: `to_code` resolves the panel statically (the `lvgl:` `displays:` entry via
-    `get_display_metadata`, rotation-aware) and emits `cg.add_define("CLIMATE_DISPLAY_BASE_SIZE",
-    min_edge)` — `cg`, not lvgl's own `add_define`, which writes `lv_conf.h` (see section 4). Every
-    path that cannot resolve logs a warning and leaves the C++ fallback (480); the runtime corrective
-    makes a missing or wrong seed cost at most one start-up re-bake, never a wrong layout.
+  - Geometry seed: none at codegen — the C++ always starts from the 480 px design base
+    (`CLIMATE_DISPLAY_BASE_SIZE` in `dial_geometry.h`) and the runtime corrective
+    (`DialView::apply_box_`) re-seeds to the widget's resolved box at first layout, so an
+    off-design panel pays at most one start-up re-bake, never a wrong layout. (The earlier
+    codegen-time panel read was a pure optimization and was removed — internals-report option C.)
 - **C++ side:** three layers, each with a single responsibility:
   - **`ClimateDisplay`** (derives from both `api::CustomAPIDevice` — the HA state/service channel — and
     `lvgl::LvCompound` — the LVGL object wrapper, the same base the built-in `LvPageType` uses) is the thin
@@ -317,7 +317,7 @@ The consuming device needs:
 - the widget itself must set an explicit `width`/`height` (its `validate()` rejects a size-less config —
   unset falls back to LVGL's 100×50 and clips the dial, [troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md)).
   `100%`/`100%` is the full-panel dial; a px size makes a sub-panel dial (the geometry seeds from the
-  display config and corrects to the resolved box; a non-square box in-scribes the dial). The five text
+  design base and corrects to the resolved box; a non-square box in-scribes the dial). The five text
   fonts are compile-time sizes — scale them with the widget (e.g. ×0.75 for 360 on 480) so the center
   stack keeps fitting the dial; when something overflows, the device logs
   `text does not fit: … (scale the fonts - icon font included - with the widget size)`
@@ -491,12 +491,6 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace
   climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
-- **Reading the panel size at codegen time** (the `CLIMATE_DISPLAY_BASE_SIZE` seed): the `lvgl` domain
-  value in `CORE.config` is a **list** (multi-conf domain); `CONF_DISPLAYS` lives in `lvgl/defines.py`,
-  not `esphome.const`. `get_display_metadata(ID)` (`esphome.components.display`) gives
-  `width`/`height`/`rotation` — the config-time stand-in for `lv_display`'s resolution (90/270 swap
-  width/height). Component defines need `cg.add_define` (core's `defines.h`); lvgl's own `add_define`
-  emits into the generated `lv_conf.h` only.
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
   comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` in `climate_display.cpp`
