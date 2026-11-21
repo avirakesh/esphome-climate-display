@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "esphome/core/defines.h"
@@ -183,8 +185,11 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void apply_intent_(const ClimateViewModel::Intent &intent);
   /// Register the state and attribute subscriptions for the watched entity.
   void subscribe_();
-  /// Call ``climate.set_temperature`` with the given attribute and value.
-  void call_set_temperature_(const char *attribute, float value);
+  /// Call ``climate.set_temperature`` with the given action parameters
+  /// (``temperature`` for a single setpoint; the ``target_temp_low`` /
+  /// ``target_temp_high`` pair for a heat_cool range adjustment). A NAN
+  /// value is skipped (the bound was never pushed).
+  void call_set_temperature_(std::initializer_list<std::pair<const char *, float>> values);
   /// Call a climate mode service (``climate.set_hvac_mode`` /
   /// ``climate.set_fan_mode``) with the given attribute and mode.
   void call_set_mode_(const char *service, const char *attribute, const std::string &mode);

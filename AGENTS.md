@@ -68,8 +68,11 @@ any input wakes it.
   `heat_cool` (per the HA climate docs no setpoint is settable in the other modes: `auto` "cannot
   set a temperature", `dry` targets humidity, `fan_only`/`off` have none — those modes show no
   setpoint control at all). These call HA climate actions via `CustomAPIDevice::call_homeassistant_service()`
-  (`climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
-  `temperature_low` / `temperature_high`), gated by `homeassistant_services: true` in `api:`. The round trip
+  (`climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with the **action's own
+  parameter names** — `temperature`, or `target_temp_low` / `target_temp_high` sent as a pair (the
+  untouched bound rides along, like HA's dual-setpoint dial); *not* the attribute names — see
+  [troubleshooting/setpoint-calls-silently-dropped-by-ha.md](troubleshooting/setpoint-calls-silently-dropped-by-ha.md)),
+  gated by `homeassistant_services: true` in `api:`. The round trip
   closes itself: HA executes the action, the entity changes, and HA pushes the new state back to the same
   `subscribe_homeassistant_state()` callbacks — no polling. The push takes ~1 s to land, so the committed value
   is displayed optimistically (by the view model's pending override, see section 2) until the confirmed state
@@ -349,8 +352,9 @@ components/
     subscriptions (`set_*_brightness_entity`) feeding the same view-model setters.
   - **Write (any input):** each SELECTED detent emits its `Intent` synchronously (`encoder_tick`'s return —
     no accumulation window); `apply_intent_()` calls the matching HA service —
-    `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
-    `temperature_low` / `temperature_high` — via `call_homeassistant_service()`. In mock mode the intent is
+    `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with the action's own
+    parameter names (`temperature`, or the `target_temp_low` / `target_temp_high` pair — **not** the
+    subscription attribute names) — via `call_homeassistant_service()`. In mock mode the intent is
     applied to the local simulated state instead, and the offline pill stays hidden.
   - The resulting HA state change comes back through the read subscriptions above; until it lands, the panel
     shows the view model's optimistic override for the control being adjusted (never polled).
@@ -558,6 +562,11 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   connection, not WiFi; the `api … waiting for client connection` warning never clearing means HA never
   connected (in the field: the device was simply never added to the ESPHome integration).
   → [ha-offline-despite-wifi.md](troubleshooting/ha-offline-despite-wifi.md)
+- **`heat_cool` setpoint calls die server-side with no device-side error** — `climate.set_temperature`'s
+  parameters are `target_temp_low`/`target_temp_high` (not `temperature_low`/`temperature_high`, not the
+  subscription attribute names); an unknown key makes HA reject the whole call. Range adjustments send the
+  pair (new bound + untouched bound).
+  → [setpoint-calls-silently-dropped-by-ha.md](troubleshooting/setpoint-calls-silently-dropped-by-ha.md)
 
 **Codegen / API facts (ESPHome 2026.9.1/LVGL 9.5.0, re-verified on 2026.11.0/LVGL 9.6.0):**
 

@@ -308,7 +308,7 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
       if (mock)
         this->vm_.set_temperature(intent.value);
       else if (this->vm_.temperature_valid())
-        this->call_set_temperature_("temperature", intent.value);
+        this->call_set_temperature_({{"temperature", intent.value}});
       else
         ESP_LOGW(TAG, "set_temperature dropped: %s never pushed one", this->entity_id_.c_str());
       break;
@@ -316,7 +316,14 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
       if (mock)
         this->vm_.set_target_low(intent.value);
       else if (this->vm_.target_low_valid())
-        this->call_set_temperature_("temperature_low", intent.value);
+        // The action's range bounds are used together (the docs: each is
+        // required alongside the other when the device targets a range), so
+        // send the untouched bound with the new one - like the HA UI's
+        // dual-setpoint dial - instead of risking an integration that
+        // rewrites the range wholesale dropping the other bound.
+        this->call_set_temperature_(
+            {{"target_temp_low", intent.value},
+             {"target_temp_high", this->vm_.target_high_valid() ? this->vm_.target_high() : NAN}});
       else
         ESP_LOGW(TAG, "set_target_low dropped: %s never pushed one", this->entity_id_.c_str());
       break;
@@ -324,7 +331,9 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
       if (mock)
         this->vm_.set_target_high(intent.value);
       else if (this->vm_.target_high_valid())
-        this->call_set_temperature_("temperature_high", intent.value);
+        this->call_set_temperature_(
+            {{"target_temp_high", intent.value},
+             {"target_temp_low", this->vm_.target_low_valid() ? this->vm_.target_low() : NAN}});
       else
         ESP_LOGW(TAG, "set_target_high dropped: %s never pushed one", this->entity_id_.c_str());
       break;
@@ -357,12 +366,21 @@ void ClimateDisplay::call_set_mode_(const char *service, const char *attribute, 
   this->call_homeassistant_service(service, data);
 }
 
-void ClimateDisplay::call_set_temperature_(const char *attribute, float value) {
-  char buf[16];
-  snprintf(buf, sizeof(buf), "%.1f", value);
-  ESP_LOGD(TAG, "call climate.set_temperature: %s=%s", attribute, buf);
-  const auto data = std::map<std::string, std::string>{{"entity_id", this->entity_id_},
-                                                       {attribute, buf}};
+void ClimateDisplay::call_set_temperature_(std::initializer_list<std::pair<const char *, float>> values) {
+  // The parameter names are the action's own: `temperature` for a single
+  // setpoint, `target_temp_low` / `target_temp_high` for the heat_cool
+  // range (NOT the attribute names the state subscriptions read - and the
+  // service schema rejects unknown keys outright, dropping the call).
+  // A NAN value means the bound was never pushed: it is skipped.
+  std::map<std::string, std::string> data{{"entity_id", this->entity_id_}};
+  for (const auto &[key, value] : values) {
+    if (!std::isfinite(value))
+      continue;
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%.1f", value);
+    data[key] = buf;
+    ESP_LOGD(TAG, "call climate.set_temperature: %s=%s", key, buf);
+  }
   this->call_homeassistant_service("climate.set_temperature", data);
 }
 
