@@ -6,8 +6,6 @@ namespace esphome::climate_display {
 
 namespace {
 
-/// Pause after the last encoder tick before the accumulated change is sent.
-constexpr uint32_t ENCODER_DEBOUNCE_MS = 500;
 /// Time without any input before the display returns to IDLE.
 constexpr uint32_t IDLE_TIMEOUT_MS = 30000;
 
@@ -39,6 +37,10 @@ void ClimateViewModel::set_mode(const std::string &mode) {
   if (mode.empty())
     return;
   this->mode_ = mode;
+  // Any mode push is Home Assistant speaking authoritatively about the mode:
+  // it confirms (or overrides) an in-flight MODE-card commit.
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::MODE)
+    this->clear_pending_adjust_();
   // The set of selectable controls changed with the mode; remap the focus if
   // it is no longer active (the setpoint controls differ per mode, and modes
   // without a setpoint fall back to the always-present mode card).
@@ -50,10 +52,9 @@ void ClimateViewModel::set_mode(const std::string &mode) {
     else
       this->focus_ = Control::MODE;
     // A state push is not user input (last_input_time_ stays untouched), but
-    // it must not leave uncommitted ticks behind either: they were dialed
-    // into the old control and would commit against the remapped focus.
-    this->pending_ticks_ = 0;
-    this->encoder_preview_active_ = false;
+    // an in-flight optimistic value must not survive the remap either: it
+    // was dialed into the control that just lost the focus.
+    this->clear_pending_adjust_();
   }
   this->touch_();
 }
@@ -69,6 +70,9 @@ void ClimateViewModel::set_fan_mode(const std::string &mode) {
   if (mode.empty())
     return;
   this->fan_mode_ = mode;
+  // The push confirms (or overrides) an in-flight fan-card commit.
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::FAN)
+    this->clear_pending_adjust_();
   this->touch_();
 }
 
@@ -92,6 +96,9 @@ void ClimateViewModel::set_temperature(float value) {
     return;
   this->temperature_ = value;
   this->temperature_valid_ = true;
+  // The push confirms (or overrides) an in-flight TARGET commit.
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::TARGET)
+    this->clear_pending_adjust_();
   this->touch_();
 }
 
@@ -100,6 +107,9 @@ void ClimateViewModel::set_target_low(float value) {
     return;
   this->target_low_ = value;
   this->target_low_valid_ = true;
+  // The push confirms (or overrides) an in-flight LOW commit.
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::LOW)
+    this->clear_pending_adjust_();
   this->touch_();
 }
 
@@ -108,6 +118,9 @@ void ClimateViewModel::set_target_high(float value) {
     return;
   this->target_high_ = value;
   this->target_high_valid_ = true;
+  // The push confirms (or overrides) an in-flight HIGH commit.
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::HIGH)
+    this->clear_pending_adjust_();
   this->touch_();
 }
 
@@ -158,12 +171,12 @@ bool ClimateViewModel::setpoint_mode() const { return this->single_setpoint_mode
 
 // --- interaction input ---------------------------------------------------------
 
-void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
+ClimateViewModel::Intent ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
   if (this->standby_) {
     // Standby wake: the rotation is consumed — it wakes the display to
     // IDLE, it does not start the highlight cycle.
     this->wake_(now);
-    return;
+    return Intent{};
   }
   this->last_input_time_ = now;
   this->last_user_input_ = now;
@@ -172,48 +185,41 @@ void ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
     // First rotation starts highlighting; each further detent cycles it.
     const auto order = this->control_order();
     this->set_state_(UiState::HIGHLIGHT, dir > 0 ? order.items[0] : order.items[order.count - 1], now);
-    return;
+    return Intent{};
   }
   if (this->ui_state_ == UiState::HIGHLIGHT) {
     this->move_focus_(dir, now);
-    return;
+    return Intent{};
   }
-  // SELECTED: accumulate ticks; tick() commits them after a pause, so fast
-  // turns don't spam HA with service calls.
-  this->pending_ticks_ += delta;
-  this->last_tick_time_ = now;
-  // Only preview a change the commit will actually take effect.
-  this->encoder_preview_active_ = (this->mock_ || this->connected_) && this->focused_value_valid();
-  this->touch_();
+  // SELECTED: every detent commits right away. (Accumulating behind a pause
+  // used to batch the HA calls, but with the ~1 s confirmation round trip
+  // the commit dropped the preview back to the stale pushed value until the
+  // echo landed - a visible jump on every pause. Immediate commits plus the
+  // optimistic override keep the dialed value on screen; one service call
+  // per detent is well within what HA handles.)
+  return this->commit_encoder_(delta);
 }
 
-ClimateViewModel::Intent ClimateViewModel::press(uint32_t now) {
+void ClimateViewModel::press(uint32_t now) {
   if (this->standby_) {
     // Standby wake: the press is consumed (it wakes to IDLE; it does not
     // select even if a control would be highlighted).
     this->wake_(now);
-    return Intent{};
+    return;
   }
   this->last_input_time_ = now;
   this->last_user_input_ = now;
-  Intent intent;
   if (this->ui_state_ == UiState::HIGHLIGHT)
     this->set_state_(UiState::SELECTED, this->focus_, now);
-  else if (this->ui_state_ == UiState::SELECTED) {
-    // Commit any uncommitted encoder ticks before unselecting, so the value
-    // the user dialed in is not reverted (the debounced commit in tick()
-    // would drop it once the state is no longer SELECTED).
-    intent = this->commit_encoder_();
+  else if (this->ui_state_ == UiState::SELECTED)
+    // Unselect: every detent already went out, so there is nothing to
+    // commit; the in-flight optimistic value stays displayed (same focus)
+    // until Home Assistant confirms it.
     this->set_state_(UiState::HIGHLIGHT, this->focus_, now);
-  }
   // IDLE: press does nothing; rotation starts highlighting.
-  return intent;
 }
 
-ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
-  Intent intent;
-  if (this->pending_ticks_ != 0 && now - this->last_tick_time_ >= ENCODER_DEBOUNCE_MS)
-    intent = this->commit_encoder_();
+void ClimateViewModel::tick(uint32_t now) {
   if (this->ui_state_ != UiState::IDLE && now - this->last_input_time_ >= IDLE_TIMEOUT_MS)
     this->set_state_(UiState::IDLE, this->focus_, now);
   if (!this->standby_ && this->standby_timeout_ > 0 &&
@@ -221,7 +227,6 @@ ClimateViewModel::Intent ClimateViewModel::tick(uint32_t now) {
     this->standby_ = true;
     this->touch_();  // the wiring layer dims the backlight on the version move
   }
-  return intent;
 }
 
 // --- interaction state -----------------------------------------------------------
@@ -267,10 +272,9 @@ bool ClimateViewModel::control_active(Control control) const {
 
 void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
   if (focus != this->focus_) {
-    // Uncommitted encoder ticks belong to the control the user dialed; they
-    // must never be applied to a different one.
-    this->pending_ticks_ = 0;
-    this->encoder_preview_active_ = false;
+    // An in-flight optimistic override belongs to the control the user was
+    // adjusting; it must never be shown (or built on) for a different one.
+    this->clear_pending_adjust_();
   }
   this->ui_state_ = state;
   this->focus_ = focus;
@@ -323,22 +327,21 @@ bool ClimateViewModel::focused_value_valid() const {
   return false;
 }
 
-ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
-  const int32_t ticks = this->pending_ticks_;
-  this->pending_ticks_ = 0;
-  this->encoder_preview_active_ = false;
-  this->touch_();  // drop the preview either way
+ClimateViewModel::Intent ClimateViewModel::commit_encoder_(int32_t ticks) {
   Intent intent;
   if (ticks == 0)
     return intent;  // nothing was dialed in
-  if (this->ui_state_ != UiState::SELECTED)
-    return intent;  // the selection was cancelled before the commit
+  // The optimistic override only mirrors a write that will actually go out
+  // (the wiring drops what it can't: an unreachable HA, or a setpoint the
+  // entity never gave a value for).
+  const bool optimistic = (this->mock_ || this->connected_) && this->focused_value_valid();
   if (this->focus_ == Control::MODE || this->focus_ == Control::FAN) {
-    // Advance the mode by the accumulated ticks (negative allowed). MODE
-    // cycles hvac_modes, FAN cycles fan_modes.
+    // Advance the mode by the detent's ticks (negative allowed). MODE
+    // cycles hvac_modes, FAN cycles fan_modes; consecutive detents cycle
+    // from the value the previous one committed, not the stale pushed one.
     const bool fan = this->focus_ == Control::FAN;
     const std::vector<std::string> &modes = fan ? this->fan_modes_ : this->hvac_modes_;
-    const std::string &current = fan ? this->fan_mode_ : this->mode_;
+    const std::string &current = this->effective_mode_(fan);
     if (modes.empty())
       return intent;
     const int n = static_cast<int>(modes.size());
@@ -354,6 +357,12 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
       next += n;
     intent.type = fan ? Intent::Type::SET_FAN_MODE : Intent::Type::SET_HVAC_MODE;
     intent.mode = modes[static_cast<size_t>(next)];
+    if (optimistic) {
+      this->pending_adjust_ = true;
+      this->pending_adjust_control_ = this->focus_;
+      this->pending_adjust_mode_ = intent.mode;
+      this->touch_();
+    }
     return intent;
   }
   const float delta = static_cast<float>(ticks) * this->temp_step_;
@@ -374,58 +383,44 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_() {
   // A Control with no setpoint write path sends nothing.
   if (intent.type == Intent::Type::NONE)
     return intent;
-  intent.value = this->clamp_setpoint(this->focus_, this->control_value_(this->focus_) + delta);
+  intent.value = this->clamp_setpoint(this->focus_, this->effective_setpoint_(this->focus_) + delta);
+  if (optimistic) {
+    this->pending_adjust_ = true;
+    this->pending_adjust_control_ = this->focus_;
+    this->pending_adjust_setpoint_ = intent.value;
+    this->touch_();
+  }
   return intent;
+}
+
+float ClimateViewModel::effective_setpoint_(Control control) const {
+  if (this->pending_adjust_ && this->pending_adjust_control_ == control)
+    return this->pending_adjust_setpoint_;
+  return this->control_value_(control);
+}
+
+const std::string &ClimateViewModel::effective_mode_(bool fan) const {
+  const Control control = fan ? Control::FAN : Control::MODE;
+  if (this->pending_adjust_ && this->pending_adjust_control_ == control)
+    return this->pending_adjust_mode_;
+  return fan ? this->fan_mode_ : this->mode_;
 }
 
 // --- render queries ----------------------------------------------------------------
 
 float ClimateViewModel::displayed_setpoint(Control control) const {
-  float base = this->control_value_(control);
-  if (this->ui_state_ == UiState::SELECTED && control == this->focus_ && this->pending_ticks_ != 0 &&
-      this->encoder_preview_active_)
-    base += static_cast<float>(this->pending_ticks_) * this->temp_step_;
-  return this->clamp_setpoint(control, base);
+  return this->clamp_setpoint(control, this->effective_setpoint_(control));
 }
 
 std::string ClimateViewModel::displayed_mode() const {
-  if (this->ui_state_ == UiState::SELECTED && this->focus_ == Control::MODE && this->pending_ticks_ != 0 &&
-      this->encoder_preview_active_ && !this->hvac_modes_.empty()) {
-    // Preview the mode the commit will send: advance by the pending ticks.
-    size_t index = 0;
-    for (size_t i = 0; i < this->hvac_modes_.size(); i++) {
-      if (this->hvac_modes_[i] == this->mode_) {
-        index = i;
-        break;
-      }
-    }
-    const long n = static_cast<long>(this->hvac_modes_.size());
-    long next = (static_cast<long>(index) + this->pending_ticks_) % n;
-    if (next < 0)
-      next += n;
-    return this->hvac_modes_[static_cast<size_t>(next)];
-  }
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::MODE)
+    return this->pending_adjust_mode_;
   return this->mode_;
 }
 
 std::string ClimateViewModel::displayed_fan_mode() const {
-  if (this->ui_state_ == UiState::SELECTED && this->focus_ == Control::FAN && this->pending_ticks_ != 0 &&
-      this->encoder_preview_active_ && !this->fan_modes_.empty()) {
-    // Preview the fan mode the commit will send: advance by the pending
-    // ticks.
-    size_t index = 0;
-    for (size_t i = 0; i < this->fan_modes_.size(); i++) {
-      if (this->fan_modes_[i] == this->fan_mode_) {
-        index = i;
-        break;
-      }
-    }
-    const long n = static_cast<long>(this->fan_modes_.size());
-    long next = (static_cast<long>(index) + this->pending_ticks_) % n;
-    if (next < 0)
-      next += n;
-    return this->fan_modes_[static_cast<size_t>(next)];
-  }
+  if (this->pending_adjust_ && this->pending_adjust_control_ == Control::FAN)
+    return this->pending_adjust_mode_;
   return this->fan_mode_;
 }
 

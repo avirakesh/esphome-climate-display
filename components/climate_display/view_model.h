@@ -23,15 +23,16 @@ struct ControlOrder {
 ///   IDLE      - nothing highlighted; rotation starts highlighting.
 ///   HIGHLIGHT - one control is highlighted; rotation cycles the highlight,
 ///               press selects the highlighted control.
-///   SELECTED  - one control is selected; rotation nudges its value
-///               (debounced commit + live preview), press returns to HIGHLIGHT
-///               (committing any uncommitted encoder ticks).
+///   SELECTED  - one control is selected; each rotation detent commits one
+///               step immediately and shows it optimistically until Home
+///               Assistant's confirmed push arrives; press returns to
+///               HIGHLIGHT (the in-flight value stays displayed).
 enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
 
 /// Pure view model for the climate display. Holds the climate entity state
-/// and the interaction state, computes what the view should show (including
-/// live previews of uncommitted adjustments) and produces intents for the
-/// write path once debounced input settles.
+/// and the interaction state, computes what the view should show (an
+/// in-flight write stays displayed optimistically until Home Assistant's
+/// confirmed push lands) and returns an intent per write for the wiring.
 ///
 /// It has no LVGL or ESPHome dependencies and takes the current time as a
 /// parameter.
@@ -113,14 +114,19 @@ class ClimateViewModel {
 
   // --- interaction input ----------------------------------------------------
 
-  void encoder_tick(int32_t delta, uint32_t now);
+  /// A rotation detent. IDLE starts the highlight cycle, HIGHLIGHT cycles the
+  /// focus; SELECTED commits one step of the focused control immediately and
+  /// returns the intent for the write path. The committed value is displayed
+  /// optimistically until Home Assistant confirms it with a state push for
+  /// the matching attribute (no debounce pause: the HA round trip made a
+  /// deferred commit feel laggy and its revert-and-catch-up jumped).
+  Intent encoder_tick(int32_t delta, uint32_t now);
   /// Press: advances the interaction state (HIGHLIGHT selects, SELECTED
-  /// unselects); returns the intent if unselecting committed pending
-  /// encoder ticks.
-  Intent press(uint32_t now);
-  /// Housekeeping: commits debounced encoder ticks (returns the intent),
-  /// applies the inactivity timeout and the standby timeout.
-  Intent tick(uint32_t now);
+  /// unselects; an in-flight optimistic value stays displayed until HA
+  /// confirms it).
+  void press(uint32_t now);
+  /// Housekeeping: applies the inactivity timeout and the standby timeout.
+  void tick(uint32_t now);
 
   // --- standby (the display dims; the interaction states are untouched) ----
 
@@ -156,9 +162,15 @@ class ClimateViewModel {
   }
 
   /// The widget reports the HA connection state; a commit can only take
-  /// effect when connected (or in mock mode), which gates the encoder
-  /// preview.
-  void set_connected(bool connected) { this->connected_ = connected; }
+  /// effect when connected (or in mock mode), which gates the optimistic
+  /// display. Losing the connection also drops an in-flight optimistic
+  /// value: no push can confirm it, and the (re)connect pushes the real
+  /// state.
+  void set_connected(bool connected) {
+    if (!connected)
+      this->clear_pending_adjust_();
+    this->connected_ = connected;
+  }
   bool connected() const { return this->connected_; }
 
   // --- interaction state (queried by the view) --------------------------------
@@ -168,15 +180,15 @@ class ClimateViewModel {
   /// True if ``control`` is selectable in the current HVAC mode.
   bool control_active(Control control) const;
 
-  // --- render queries (previews included) ----------------------------------------
+  // --- render queries (optimistic display included) ---------------------------------
 
-  /// The value a setpoint control currently shows, including any pending
-  /// (uncommitted) encoder ticks.
+  /// The value a setpoint control currently shows: the pushed value, or the
+  /// optimistically-committed one while a write for it is in flight.
   float displayed_setpoint(Control control) const;
-  /// The mode the card currently shows, including any pending encoder ticks.
+  /// The mode the card currently shows (pushed value, or in-flight commit).
   std::string displayed_mode() const;
-  /// The fan mode the card currently shows, including any pending encoder
-  /// ticks.
+  /// The fan mode the card currently shows (pushed value, or in-flight
+  /// commit).
   std::string displayed_fan_mode() const;
 
   // --- mock mode (local HA simulation) ----------------------------------------------
@@ -202,10 +214,25 @@ class ClimateViewModel {
   void move_focus_(int dir, uint32_t now);
   /// Wake from standby: back to IDLE, both inactivity timers re-anchored.
   void wake_(uint32_t now);
-  /// Whether a commit of the focused control would take effect (a valid
-  /// current value exists to build on).
+  /// Whether the focused control has a current value the commit can build on.
   bool focused_value_valid() const;
-  Intent commit_encoder_();
+  /// Commit one rotation detent of the focused control: build the intent,
+  /// and - when the write will actually be sent - record it as the
+  /// optimistic override so consecutive detents build on it and the view
+  /// shows it until Home Assistant confirms.
+  Intent commit_encoder_(int32_t ticks);
+  /// The value a setpoint control shows / writes from: the optimistic
+  /// override while one is in flight for it, the pushed value otherwise.
+  float effective_setpoint_(Control control) const;
+  /// The mode / fan mode to build a cycle step on: the optimistic override
+  /// while one is in flight for that card, the pushed value otherwise.
+  const std::string &effective_mode_(bool fan) const;
+  void clear_pending_adjust_() {
+    if (this->pending_adjust_) {
+      this->pending_adjust_ = false;
+      this->touch_();
+    }
+  }
   float control_value_(Control control) const;
   void touch_() { ++this->version_; }
 
@@ -248,11 +275,17 @@ class ClimateViewModel {
   /// set_state_ without being input).
   uint32_t last_user_input_{0};
   bool standby_{false};
-  int32_t pending_ticks_{0};
-  uint32_t last_tick_time_{0};
-  /// Whether the pending encoder ticks are shown as a live preview (a commit
-  /// would actually take effect).
-  bool encoder_preview_active_{false};
+  /// The optimistic override: the last value committed for the control the
+  /// user is adjusting, shown instead of the (stale) pushed value until
+  /// Home Assistant confirms it with a state push for the matching
+  /// attribute (every state setter clears the override it confirms), the
+  /// focus moves elsewhere, or HA disconnects. One slot suffices: a detent
+  /// only ever adjusts the focused control.
+  bool pending_adjust_{false};
+  Control pending_adjust_control_{Control::TARGET};
+  float pending_adjust_setpoint_{0.0f};
+  /// The MODE/FAN card override (which card, per pending_adjust_control_).
+  std::string pending_adjust_mode_{};
 
   // Environment
   bool connected_{false};

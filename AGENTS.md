@@ -71,8 +71,9 @@ any input wakes it.
   (`climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
   `temperature_low` / `temperature_high`), gated by `homeassistant_services: true` in `api:`. The round trip
   closes itself: HA executes the action, the entity changes, and HA pushes the new state back to the same
-  `subscribe_homeassistant_state()` callbacks — so the panel refreshes with the confirmed state, no
-  optimistic UI or polling. Full remote (preset controls) is out of scope for now.
+  `subscribe_homeassistant_state()` callbacks — no polling. The push takes ~1 s to land, so the committed value
+  is displayed optimistically (by the view model's pending override, see section 2) until the confirmed state
+  arrives; nothing is polled. Full remote (preset controls) is out of scope for now.
   - **HA-side opt-in:** the user must check *"Allow the device to perform Home Assistant actions"* on the
     ESPHome integration's config page for this device. State subscriptions do not need this; actions do.
   - If HA is down, controls silently no-op (same failure mode as the frozen display).
@@ -161,10 +162,15 @@ any input wakes it.
     press selects the highlighted control.
   - `SELECTED` — one control is selected (solid white outline; the mode/fan cards brighten their fill, and
     the setpoint handles show a colored **center dot** in the handle's ring color — the handles never change
-    size, the outline/dot cues carry focus alone). Rotation nudges its value: encoder ticks are
-    accumulated and committed after a 500 ms pause so fast turns don't spam HA, and the uncommitted change is
-    shown live while a commit would actually take effect. Press returns to `HIGHLIGHT`, committing any
-    uncommitted encoder ticks so a quick unselect doesn't revert the dialed-in value.
+    size, the outline/dot cues carry focus alone). Rotation nudges its value: **every detent commits
+    immediately** (one HA service call per detent) and the committed value is displayed **optimistically** —
+    the view model holds a pending override for the focused control until HA's confirmed push for that
+    attribute lands (any push for it confirms or overrides the override), the focus moves, or HA disconnects.
+    Consecutive detents build on the override, so a fast turn advances one step per detent with no snap-back
+    to the stale pushed value (the earlier 500 ms-accumulated commit + revert-to-authoritative display jumped
+    visibly against real HA's ~1 s round trip; mock mode hides this because intents apply synchronously).
+    Press returns to `HIGHLIGHT`; the in-flight override stays displayed until confirmed, so a quick unselect
+    never reverts the dialed-in value.
   - The selectable controls depend on the HVAC mode: the mode card plus the single target handle in
     `heat`/`cool`, or the mode card plus the low/high handles in `heat_cool` — no setpoint control in
     the setpoint-less modes (`auto`/`dry`/`fan_only`/`off`, whose target row the view hides too) —
@@ -287,9 +293,11 @@ components/
     logic. `set_obj()` attaches the `DialView` and starts the housekeeping timer; `set_entity_id()` registers
     the state subscriptions (the generated code emits the setters after `set_obj`).
   - **`ClimateViewModel`** (pure C++ — no LVGL or ESPHome dependencies, and it takes `now` as a parameter)
-    holds the climate state (authoritative: only ever set from HA state pushes) and the interaction state
-    machine, computes what the view should show (including live previews of uncommitted adjustments), and
-    emits `Intent`s for the write path.
+    holds the climate state (authoritative: only ever set from HA state pushes) plus a single **pending
+    override** — the optimistically-displayed value for the control being adjusted, set by each immediate
+    commit and cleared by the matching HA push (which confirms or overrides it), a focus change, or
+    disconnection — and the interaction state machine; the `displayed_*` queries fold the override in, and
+    each write detent returns an `Intent` for the wiring.
   - **`DialView`** (owns all the LVGL objects) builds and positions the
     background canvas (first child, behind everything: panel fill, state-glow
     bands and dial track, pre-baked into one PSRAM RGB565 draw buf per glow
@@ -319,7 +327,7 @@ components/
     mode/fan card — the fonts are compile-time constants, so the only fix is
     the YAML's `size:`s.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
-    the debounced encoder commit, the idle timeout, the standby timeout (+ the backlight level sync,
+    the idle timeout, the standby timeout (+ the backlight level sync,
     `sync_standby_`/`apply_backlight_`; brightness **entity pushes** drive the same sync directly, on
     delivery), the connection poll (1 s) and the deferred dial
     rebuild (`DialView::poll_pending_box_`), and a separate mock timer
@@ -339,12 +347,13 @@ components/
     `StringRef` (parse floats where needed; `hvac_modes` / `fan_modes` arrive as a Python repr of a list — see
     section 4) and pushes it into the view model. Brightness **entity** configs register their own
     subscriptions (`set_*_brightness_entity`) feeding the same view-model setters.
-  - **Write (any input):** the view model emits an `Intent`; `apply_intent_()` calls the matching HA service —
+  - **Write (any input):** each SELECTED detent emits its `Intent` synchronously (`encoder_tick`'s return —
+    no accumulation window); `apply_intent_()` calls the matching HA service —
     `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with `temperature` /
     `temperature_low` / `temperature_high` — via `call_homeassistant_service()`. In mock mode the intent is
     applied to the local simulated state instead, and the offline pill stays hidden.
-  - The resulting HA state change comes back through the read subscriptions above, keeping the panel
-    authoritative without optimistic UI or polling.
+  - The resulting HA state change comes back through the read subscriptions above; until it lands, the panel
+    shows the view model's optimistic override for the control being adjusted (never polled).
   - The "HA offline" pill is shown/hidden from the connection poll (`is_connected()`, 1 s).
   - **Screenshot (dev-only, compile-switched):** the `screenshot_after: <seconds>` widget option compiles
     `screenshot.h/.cpp` in (guarded by `CLIMATE_DISPLAY_SCREENSHOT`, which the codegen only emits when the

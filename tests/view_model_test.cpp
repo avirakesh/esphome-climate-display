@@ -63,107 +63,130 @@ static void select(ecd::ClimateViewModel &vm, ecd::Control control, uint32_t now
   CHECK(vm.focus() == control);  // a control missing from the cycle fails here
 }
 
-// --- A2: a mode push remapping the focus must drop in-flight encoder ticks ---
+// --- a HA mode push remapping the focus must drop an in-flight adjust ------
 
-static void test_mode_push_mid_debounce_drops_debounced_commit() {
+static void test_mode_push_mid_adjust_drops_optimistic() {
   auto vm = make_heat();
   select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(3, 30);  // dialed 3 ticks into TARGET, inside the debounce
-  CHECK(vm.ui_state() == ecd::UiState::SELECTED);
-  CHECK(vm.focus() == ecd::Control::TARGET);
-
-  vm.set_mode("heat_cool");  // HA pushes a mode change mid-debounce
-  CHECK(vm.ui_state() == ecd::UiState::SELECTED);  // interaction is untouched
-  CHECK(vm.focus() == ecd::Control::HIGH);         // focus remapped
-  // The preview must not leak to the new control either:
-  CHECK(nearly(vm.displayed_setpoint(ecd::Control::HIGH), 26.0f));
-  CHECK(nearly(vm.displayed_setpoint(ecd::Control::LOW), 18.0f));
-
-  const auto intent = vm.tick(540);  // debounce expires
-  CHECK(intent.empty());             // ... and nothing commits
-}
-
-static void test_mode_push_mid_debounce_drops_press_commit() {
-  auto vm = make_heat();
-  select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(2, 30);
-  vm.set_mode("heat_cool");  // remaps TARGET -> HIGH
-  const auto intent = vm.press(40);  // unselect commits against current focus
-  CHECK(intent.empty());
-}
-
-static void test_mode_push_to_setpointless_mode_drops_mode_cycle() {
-  auto vm = make_heat();
-  select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(3, 30);
-  vm.set_mode("off");  // no setpoint control: focus remaps to MODE
-  CHECK(vm.focus() == ecd::Control::MODE);
-  // Without the fix the stale setpoint ticks would commit as a *mode* change.
-  CHECK(vm.displayed_mode() == "off");
-  const auto intent = vm.tick(540);
-  CHECK(intent.empty());
-}
-
-// --- regressions: the ordinary write paths keep working ----------------------
-
-static void test_debounced_setpoint_commit() {
-  auto vm = make_heat();
-  select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(3, 30);
-  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.5f));  // live preview
-  const auto intent = vm.tick(540);
+  const auto intent = vm.encoder_tick(3, 30);  // one detent, one commit
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
   CHECK(nearly(intent.value, 23.5f));
-  // The model stays authoritative only from HA's echo: the displayed value
-  // drops back to the pushed 22.0 until that arrives.
+  CHECK(vm.ui_state() == ecd::UiState::SELECTED);
+  CHECK(vm.focus() == ecd::Control::TARGET);
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.5f));  // optimistic
+
+  vm.set_mode("heat_cool");  // HA pushes a mode change before confirming
+  CHECK(vm.ui_state() == ecd::UiState::SELECTED);  // interaction is untouched
+  CHECK(vm.focus() == ecd::Control::HIGH);         // focus remapped
+  // The optimistic override must not leak to the new control either:
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::HIGH), 26.0f));
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::LOW), 18.0f));
+}
+
+static void test_mode_push_to_setpointless_mode_drops_adjust() {
+  auto vm = make_heat();
+  select(vm, ecd::Control::TARGET, 0);
+  const auto setpoint = vm.encoder_tick(3, 30);  // commits immediately
+  CHECK(setpoint.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
+  vm.set_mode("off");  // no setpoint control: focus remaps to MODE
+  CHECK(vm.focus() == ecd::Control::MODE);
+  CHECK(vm.displayed_mode() == "off");  // no stale mode preview
+}
+
+// --- the write path: immediate per-detent commits + optimistic display ------
+
+static void test_immediate_setpoint_commit_and_optimistic_display() {
+  auto vm = make_heat();
+  select(vm, ecd::Control::TARGET, 0);
+  const auto intent = vm.encoder_tick(3, 30);
+  CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
+  CHECK(nearly(intent.value, 23.5f));
+  // Optimistic: the dialed value stays displayed until HA's echo arrives -
+  // no drop back to the stale pushed 22.0 (the round trip is ~1 s).
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.5f));
+  // The echo (or any HA override of the attribute) ends the optimistic
+  // display: the pushed value takes over.
+  vm.set_temperature(23.0f);
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.0f));
+}
+
+static void test_consecutive_detents_build_on_the_optimistic_value() {
+  auto vm = make_heat();
+  select(vm, ecd::Control::TARGET, 0);
+  const auto first = vm.encoder_tick(1, 30);
+  CHECK(nearly(first.value, 22.5f));
+  // HA hasn't confirmed yet (temperature is still 22.0); the next detent
+  // must advance from the displayed 22.5, not the stale 22.0.
+  const auto second = vm.encoder_tick(1, 80);
+  CHECK(nearly(second.value, 23.0f));
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.0f));
+}
+
+static void test_press_unselect_keeps_in_flight_value_displayed() {
+  auto vm = make_heat();
+  select(vm, ecd::Control::TARGET, 0);
+  vm.encoder_tick(2, 30);  // commits: 23.0, optimistic
+  vm.press(40);            // unselect: HA hasn't confirmed yet
+  CHECK(vm.ui_state() == ecd::UiState::HIGHLIGHT);
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.0f));
+}
+
+static void test_optimistic_dropped_on_focus_change() {
+  auto vm = make_heat();
+  select(vm, ecd::Control::TARGET, 0);
+  vm.encoder_tick(2, 30);  // optimistic 23.0 on TARGET
+  vm.press(40);            // unselect (same focus: the override survives)
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.0f));
+  vm.encoder_tick(1, 50);  // cycle the focus to MODE
+  CHECK(vm.focus() == ecd::Control::MODE);
+  // The other control's adjust must not keep showing its override.
   CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 22.0f));
 }
 
-static void test_press_commit_keeps_dialed_value() {
+static void test_optimistic_dropped_on_disconnect() {
   auto vm = make_heat();
   select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(2, 30);
-  const auto intent = vm.press(40);  // quick unselect must not revert the dial
-  CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
-  CHECK(nearly(intent.value, 23.0f));
-  CHECK(vm.ui_state() == ecd::UiState::HIGHLIGHT);
+  vm.encoder_tick(2, 30);  // optimistic 23.0
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 23.0f));
+  vm.set_connected(false);  // HA gone: nothing can confirm the write
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 22.0f));
 }
 
 static void test_mode_card_commit() {
   auto vm = make_heat();
   select(vm, ecd::Control::MODE, 0);
-  vm.encoder_tick(1, 30);
-  const auto intent = vm.tick(540);
+  const auto intent = vm.encoder_tick(1, 30);
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_HVAC_MODE);
   CHECK(intent.mode == "cool");
+  CHECK(vm.displayed_mode() == "cool");  // optimistic until HA echoes
+  vm.set_mode("cool");                   // the echo replaces it
+  CHECK(vm.displayed_mode() == "cool");
 }
 
 static void test_setpoint_clamped_to_range() {
   auto vm = make_heat();
   select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(20, 30);  // +10.0 -> clamps to max 30
-  const auto intent = vm.tick(540);
+  const auto intent = vm.encoder_tick(20, 30);  // +10.0 -> clamps to max 30
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
   CHECK(nearly(intent.value, 30.0f));
 }
 
-static void test_unconnected_still_commits_without_preview() {
+static void test_unconnected_commits_without_optimism() {
   auto vm = make_heat();
   vm.set_connected(false);
   select(vm, ecd::Control::TARGET, 0);
-  vm.encoder_tick(2, 30);
-  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 22.0f));  // no preview
-  const auto intent = vm.tick(540);                                  // commit still goes out
+  const auto intent = vm.encoder_tick(2, 30);  // commit still goes out
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
   CHECK(nearly(intent.value, 23.0f));
+  // ... but the wiring drops it, so the panel must not show it.
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 22.0f));
 }
 
 static void test_idle_timeout() {
   auto vm = make_heat();
   select(vm, ecd::Control::TARGET, 0);
   vm.encoder_tick(1, 30);
-  const auto intent = vm.tick(30030);  // debounce AND idle timeout both due
-  CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TEMPERATURE);
+  vm.tick(30030);  // idle timeout due
   CHECK(vm.ui_state() == ecd::UiState::IDLE);
 }
 
@@ -191,8 +214,7 @@ static void test_standby_press_wake_reanchors() {
   auto vm = make_heat();
   vm.tick(300001);
   CHECK(vm.standby());
-  const auto intent = vm.press(300500);
-  CHECK(intent.empty());
+  vm.press(300500);
   CHECK(!vm.standby());
   CHECK(vm.ui_state() == ecd::UiState::IDLE);
   // The wake input re-anchors the timeout: not standby again until 5 min later.
@@ -287,9 +309,8 @@ static void test_heat_cool_pair_clamps_below_high() {
   CHECK((cycle == std::vector<ecd::Control>{ecd::Control::LOW, ecd::Control::HIGH, ecd::Control::MODE}));
   auto vm = make_heat_cool();
   select(vm, ecd::Control::LOW, 0);
-  vm.encoder_tick(20, 30);  // +10.0 from 18.0: range max is 30, pair max is high - step
+  const auto intent = vm.encoder_tick(20, 30);  // +10.0 from 18.0: range max is 30, pair max is high - step
   CHECK(nearly(vm.displayed_setpoint(ecd::Control::LOW), 25.5f));
-  const auto intent = vm.tick(540);
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TARGET_LOW);
   CHECK(nearly(intent.value, 25.5f));
 }
@@ -297,8 +318,7 @@ static void test_heat_cool_pair_clamps_below_high() {
 static void test_heat_cool_pair_clamps_above_low() {
   auto vm = make_heat_cool();
   select(vm, ecd::Control::HIGH, 0);
-  vm.encoder_tick(-20, 30);  // -10.0 from 26.0: pair min is low + step
-  const auto intent = vm.tick(540);
+  const auto intent = vm.encoder_tick(-20, 30);  // -10.0 from 26.0: pair min is low + step
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_TARGET_HIGH);
   CHECK(nearly(intent.value, 18.5f));
 }
@@ -312,17 +332,16 @@ static ecd::ClimateViewModel make_with_fan() {
   return vm;
 }
 
-static void test_fan_card_commit_cycles_and_previews_fan_modes() {
+static void test_fan_card_commit_cycles_and_shows_fan_modes() {
   auto cycle_vm = make_with_fan();
   const auto cycle = cycled_controls(cycle_vm, 0);
   CHECK(cycle.size() == 3 && cycle[2] == ecd::Control::FAN);  // the fan card joins the cycle (last)
   auto vm = make_with_fan();
   select(vm, ecd::Control::FAN, 0);
-  vm.encoder_tick(1, 30);
-  CHECK(vm.displayed_fan_mode() == "low");  // live preview of the mode to be sent
-  const auto intent = vm.tick(540);
+  const auto intent = vm.encoder_tick(1, 30);
   CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_FAN_MODE);
   CHECK(intent.mode == "low");
+  CHECK(vm.displayed_fan_mode() == "low");  // optimistic until HA echoes
 }
 
 static void test_fan_mode_cycle_wraps_both_ways() {
@@ -330,28 +349,36 @@ static void test_fan_mode_cycle_wraps_both_ways() {
     auto vm = make_with_fan();
     vm.set_fan_mode("high");
     select(vm, ecd::Control::FAN, 0);
-    vm.encoder_tick(1, 30);
+    const auto intent = vm.encoder_tick(1, 30);
     CHECK(vm.displayed_fan_mode() == "off");  // forward wrap
-    const auto intent = vm.tick(540);
     CHECK(intent.mode == "off");
   }
   {
     auto vm = make_with_fan();  // fan_mode "off"
     select(vm, ecd::Control::FAN, 0);
-    vm.encoder_tick(-1, 30);
+    const auto intent = vm.encoder_tick(-1, 30);
     CHECK(vm.displayed_fan_mode() == "high");  // backward wrap
-    const auto intent = vm.tick(540);
     CHECK(intent.mode == "high");
   }
 }
 
-static void test_mode_cycle_wraps_and_previews() {
+static void test_fan_mode_successive_detents_build_on_each_other() {
+  auto vm = make_with_fan();  // fan_mode "off": [off, low, high]
+  select(vm, ecd::Control::FAN, 0);
+  const auto first = vm.encoder_tick(1, 30);
+  CHECK(first.mode == "low");
+  // No echo in between: the next detent cycles from "low", not "off".
+  const auto second = vm.encoder_tick(1, 80);
+  CHECK(second.mode == "high");
+  CHECK(vm.displayed_fan_mode() == "high");
+}
+
+static void test_mode_cycle_wraps_and_shows() {
   {
     auto vm = make_heat();  // modes {off, heat, cool}, current heat
     select(vm, ecd::Control::MODE, 0);
-    vm.encoder_tick(2, 30);  // heat -> cool -> off
-    CHECK(vm.displayed_mode() == "off");  // preview advances by the pending ticks
-    const auto intent = vm.tick(540);
+    const auto intent = vm.encoder_tick(2, 30);  // heat -> cool -> off
+    CHECK(vm.displayed_mode() == "off");         // the committed mode shows at once
     CHECK(intent.type == ecd::ClimateViewModel::Intent::Type::SET_HVAC_MODE);
     CHECK(intent.mode == "off");
   }
@@ -359,8 +386,7 @@ static void test_mode_cycle_wraps_and_previews() {
     auto vm = make_heat();
     vm.set_mode("off");
     select(vm, ecd::Control::MODE, 0);
-    vm.encoder_tick(-1, 30);  // off -> cool (backward wrap)
-    const auto intent = vm.tick(540);
+    const auto intent = vm.encoder_tick(-1, 30);  // off -> cool (backward wrap)
     CHECK(intent.mode == "cool");
   }
 }
@@ -381,8 +407,7 @@ static void test_reverse_rotation_highlights_last_control() {
 
 static void test_press_in_idle_does_nothing() {
   auto vm = make_heat();
-  const auto intent = vm.press(0);
-  CHECK(intent.empty());
+  vm.press(0);
   CHECK(vm.ui_state() == ecd::UiState::IDLE);
 }
 
@@ -449,14 +474,16 @@ static void test_nan_pushes_are_ignored() {
 }
 
 int main() {
-  test_mode_push_mid_debounce_drops_debounced_commit();
-  test_mode_push_mid_debounce_drops_press_commit();
-  test_mode_push_to_setpointless_mode_drops_mode_cycle();
-  test_debounced_setpoint_commit();
-  test_press_commit_keeps_dialed_value();
+  test_mode_push_mid_adjust_drops_optimistic();
+  test_mode_push_to_setpointless_mode_drops_adjust();
+  test_immediate_setpoint_commit_and_optimistic_display();
+  test_consecutive_detents_build_on_the_optimistic_value();
+  test_press_unselect_keeps_in_flight_value_displayed();
+  test_optimistic_dropped_on_focus_change();
+  test_optimistic_dropped_on_disconnect();
   test_mode_card_commit();
   test_setpoint_clamped_to_range();
-  test_unconnected_still_commits_without_preview();
+  test_unconnected_commits_without_optimism();
   test_idle_timeout();
   test_standby_timeout_and_encoder_wake();
   test_standby_press_wake_reanchors();
@@ -466,9 +493,10 @@ int main() {
   test_standby_brightness_never_exceeds_active();
   test_heat_cool_pair_clamps_below_high();
   test_heat_cool_pair_clamps_above_low();
-  test_fan_card_commit_cycles_and_previews_fan_modes();
+  test_fan_card_commit_cycles_and_shows_fan_modes();
   test_fan_mode_cycle_wraps_both_ways();
-  test_mode_cycle_wraps_and_previews();
+  test_fan_mode_successive_detents_build_on_each_other();
+  test_mode_cycle_wraps_and_shows();
   test_reverse_rotation_highlights_last_control();
   test_press_in_idle_does_nothing();
   test_mock_seeds_a_heating_state_and_drifts_toward_target();

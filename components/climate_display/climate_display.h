@@ -54,9 +54,10 @@ namespace esphome::climate_display {
 ///   IDLE      - nothing highlighted; rotation starts highlighting.
 ///   HIGHLIGHT - one control is highlighted; rotation cycles the highlight,
 ///               press selects the highlighted control.
-///   SELECTED  - one control is selected; rotation nudges its value
-///               (debounced commit + live preview), press returns to HIGHLIGHT
-///               (committing any pending encoder ticks).
+///   SELECTED  - one control is selected; each rotation detent commits one
+///               step immediately and shows it optimistically until HA's
+///               confirmed push arrives, press returns to HIGHLIGHT (the
+///               in-flight value stays displayed).
 /// After 30 s without input the display returns to IDLE. After 5 min
 /// (``standby_timeout``, 0 disables) without any encoder/press input it
 /// enters standby: the optional ``backlight`` light is driven to
@@ -67,10 +68,14 @@ namespace esphome::climate_display {
 /// numeric state the widget subscribes to and follows live.
 ///
 /// Controls call the ``climate.set_hvac_mode``, ``climate.set_fan_mode`` and
-/// ``climate.set_temperature`` services. Home Assistant applies the change and
-/// pushes the confirmed state back through the same subscriptions, so the
-/// panel only ever shows what HA has actually set. While HA is unreachable,
-/// controls silently no-op and an "HA offline" indicator is shown.
+/// ``climate.set_temperature`` services. Home Assistant applies the change
+/// and pushes the confirmed state back through the same subscriptions. The
+/// confirmation round trip takes a second, so a committed change is shown
+/// optimistically (the view model holds the value it sent for the control
+/// being adjusted) until the push for that attribute lands - which settles
+/// the display even if HA rounds the value or a mode change rewrites the
+/// state meanwhile. While HA is unreachable, controls silently no-op (no
+/// optimistic display) and an "HA offline" indicator is shown.
 ///
 /// The class is a thin wiring layer: the state and interaction logic live in
 /// the pure :class:`ClimateViewModel`, the LVGL objects and geometry in the
@@ -202,7 +207,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
 
   // --- timers -------------------------------------------------------------------
 
-  /// Housekeeping: debounced encoder commit, idle timeout, connection poll.
+  /// Housekeeping: idle timeout, standby timeout, connection poll.
   static void on_housekeeping_timer_(lv_timer_t *timer);
   /// Mock mode: advance the simulated current temperature.
   static void on_mock_timer_(lv_timer_t *timer);

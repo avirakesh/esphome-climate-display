@@ -15,7 +15,7 @@ namespace {
 
 constexpr const char *TAG = "climate_display";
 
-/// Housekeeping period: encoder commit check, idle timeout, connection poll.
+/// Housekeeping period: idle timeout, standby timeout, connection poll.
 constexpr uint32_t HOUSEKEEPING_PERIOD_MS = 100;
 /// How often the HA connection state is checked for the offline indicator.
 constexpr uint32_t CONNECTION_POLL_PERIOD_MS = 1000;
@@ -119,8 +119,13 @@ void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {
     const int32_t delta = count - this->last_encoder_count_;
     this->last_encoder_count_ = count;
     if (delta != 0) {
-      this->vm_.encoder_tick(delta, millis());
+      // In SELECTED state a detent commits immediately: apply the returned
+      // intent right away so the write (or the mock state update) races no
+      // further than the optimistic display inside the view model.
+      const auto intent = this->vm_.encoder_tick(delta, millis());
       this->sync_standby_();  // a standby wake should brighten right away
+      if (!intent.empty())
+        this->apply_intent_(intent);
       this->maybe_render_();
     }
   });
@@ -131,10 +136,8 @@ void ClimateDisplay::set_press_button(binary_sensor::BinarySensor *button) {
     return;
   button->add_on_state_callback([this](bool state) {
     if (state) {
-      const auto intent = this->vm_.press(millis());
+      this->vm_.press(millis());
       this->sync_standby_();  // a standby wake should brighten right away
-      if (!intent.empty())
-        this->apply_intent_(intent);
       this->maybe_render_();
     }
   });
@@ -177,9 +180,7 @@ void ClimateDisplay::maybe_render_() {
 void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
   auto *self = static_cast<ClimateDisplay *>(lv_timer_get_user_data(timer));
   const uint32_t now = millis();
-  const auto intent = self->vm_.tick(now);
-  if (!intent.empty())
-    self->apply_intent_(intent);
+  self->vm_.tick(now);
   // Standby entry lands here (the housekeeping poll is what observes the
   // timeout); wake is usually applied earlier, from the input handlers.
   self->sync_standby_();
