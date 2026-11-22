@@ -75,9 +75,9 @@ void Screenshot::capture_() {
   // it the on-wire byte order of each 16-bit RGB565 pixel (derived above:
   // the snapshot's color format on LVGL 9.6+, LV_COLOR_16_SWAP on 9.5).
   ESP_LOGI(TAG,
-           "screenshot ready: addr=0x%08X w=%lu h=%lu stride=%lu cf=rgb565 swap=%lu bytes=%lu "
+           "screenshot ready: addr=0x%08lX w=%lu h=%lu stride=%lu cf=rgb565 swap=%lu bytes=%lu "
            "(read it with tools/screenshot.py over JTAG)",
-           addr, static_cast<unsigned long>(w), static_cast<unsigned long>(h),
+           static_cast<unsigned long>(addr), static_cast<unsigned long>(w), static_cast<unsigned long>(h),
            static_cast<unsigned long>(stride), static_cast<unsigned long>(swap),
            static_cast<unsigned long>(bytes));
 }

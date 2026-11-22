@@ -19,6 +19,37 @@ constexpr const char *TAG = "climate_display.dial";
 /// Size of the scratch buffers used to format label text.
 constexpr size_t TEXT_BUFFER_SIZE = 24;
 
+// Flag helpers bridging the LVGL 9.5→9.6 API fork: 9.6 deprecated the
+// generic lv_obj_add/clear_flag in favor of per-flag setters
+// (lv_obj_set_hidden etc.), which the supported-line floor (ESPHome
+// 2026.9.0 → LVGL 9.5) does not have. The gated helpers keep every call
+// site version-neutral; LVGL v10 removes the old API outright, so drop
+// the 9.5 branch once the supported floor moves past 9.6.
+#if LV_VERSION_CHECK(9, 6, 0)
+inline void set_hidden(lv_obj_t *obj, bool en) { lv_obj_set_hidden(obj, en); }
+inline void set_clickable(lv_obj_t *obj, bool en) { lv_obj_set_clickable(obj, en); }
+inline void set_scrollable(lv_obj_t *obj, bool en) { lv_obj_set_scrollable(obj, en); }
+#else
+inline void set_hidden(lv_obj_t *obj, bool en) {
+  if (en)
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+}
+inline void set_clickable(lv_obj_t *obj, bool en) {
+  if (en)
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+  else
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+}
+inline void set_scrollable(lv_obj_t *obj, bool en) {
+  if (en)
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+  else
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+}
+#endif
+
 // Dial angles; all pixel dimensions live in the geometry (dial_geometry.h).
 // The dial is a 270-degree arc with the gap at the bottom: 135 deg is
 // bottom-left, 270 deg is the top, 405 deg (=45) bottom-right. LVGL angles
@@ -157,7 +188,7 @@ void DialView::attach(lv_obj_t *parent) {
   // styles (light bg, 1 px border, padding) so no light border or gap shows
   // along its edges.
   lv_obj_remove_style_all(parent);
-  lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+  set_scrollable(parent, false);
 
   // Fixed dark background (the reference look; the widget fills its page).
   lv_obj_set_style_bg_color(parent, BG_COLOR, 0);
@@ -172,8 +203,8 @@ void DialView::attach(lv_obj_t *parent) {
   // primitive on this board. Variant 0 (no glow) covers idle/off: the canvas
   // can never be hidden, because the dial track is part of the bake.
   this->bg_canvas_ = lv_canvas_create(parent);
-  lv_obj_clear_flag(this->bg_canvas_, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(this->bg_canvas_, LV_OBJ_FLAG_SCROLLABLE);
+  set_clickable(this->bg_canvas_, false);
+  set_scrollable(this->bg_canvas_, false);
   // Bake only the plain variant (0) here: it is the base every session shows
   // (idle/off/unknown map to it, and the canvas can never be hidden), and
   // baking it first guarantees it exists before any PSRAM-tight glow bake can
@@ -235,7 +266,7 @@ void DialView::attach(lv_obj_t *parent) {
   this->temp_dec_label_ = lv_label_create(parent);
   lv_label_set_text(this->temp_dec_label_, "");
   lv_obj_set_style_text_color(this->temp_dec_label_, TEXT_COLOR, 0);
-  lv_obj_add_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(this->temp_dec_label_, true);
 
   this->temp_unit_label_ = lv_label_create(parent);
   lv_label_set_text(this->temp_unit_label_, "°C");
@@ -247,8 +278,8 @@ void DialView::attach(lv_obj_t *parent) {
   // No box: the default object style has a (white) background.
   lv_obj_remove_style_all(this->target_row_);
   lv_obj_set_size(this->target_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_CLICKABLE);
+  set_scrollable(this->target_row_, false);
+  set_clickable(this->target_row_, false);
   lv_obj_set_flex_flow(this->target_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->target_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->target_y_());
@@ -270,13 +301,13 @@ void DialView::attach(lv_obj_t *parent) {
   this->mode_icon_row_ = lv_obj_create(this->mode_card_);
   lv_obj_remove_style_all(this->mode_icon_row_);
   lv_obj_set_size(this->mode_icon_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_CLICKABLE);
+  set_scrollable(this->mode_icon_row_, false);
+  set_clickable(this->mode_icon_row_, false);
   lv_obj_set_flex_flow(this->mode_icon_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->mode_icon_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(this->mode_icon_row_, this->geom_.card_pad_column, 0);
   lv_obj_center(this->mode_icon_row_);
-  lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(this->mode_icon_row_, true);
   this->mode_card_icon_ = lv_label_create(this->mode_icon_row_);
   this->mode_card_icon2_ = lv_label_create(this->mode_icon_row_);
   lv_label_set_text(this->mode_card_icon_, "");
@@ -289,18 +320,18 @@ void DialView::attach(lv_obj_t *parent) {
   this->fan_row_ = lv_obj_create(this->fan_card_);
   lv_obj_remove_style_all(this->fan_row_);
   lv_obj_set_size(this->fan_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_clear_flag(this->fan_row_, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(this->fan_row_, LV_OBJ_FLAG_CLICKABLE);
+  set_scrollable(this->fan_row_, false);
+  set_clickable(this->fan_row_, false);
   lv_obj_set_flex_flow(this->fan_row_, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(this->fan_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(this->fan_row_, this->geom_.card_pad_column, 0);
   lv_obj_center(this->fan_row_);
   this->fan_icon_ = lv_label_create(this->fan_row_);
   lv_label_set_text(this->fan_icon_, "");
-  lv_obj_add_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(this->fan_icon_, true);
   lv_obj_set_parent(this->fan_card_label_, this->fan_row_);
   // Hidden until the entity exposes fan modes (render() toggles this).
-  lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(this->fan_card_, true);
 
   // --- offline pill ----------------------------------------------------------------
   this->offline_pill_ = lv_obj_create(parent);
@@ -309,13 +340,13 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_set_style_radius(this->offline_pill_, this->pill_h_() / 2, 0);
   lv_obj_set_style_bg_color(this->offline_pill_, lv_palette_main(LV_PALETTE_RED), 0);
   lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
-  lv_obj_clear_flag(this->offline_pill_, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(this->offline_pill_, LV_OBJ_FLAG_CLICKABLE);
+  set_scrollable(this->offline_pill_, false);
+  set_clickable(this->offline_pill_, false);
   lv_obj_t *offline_text = lv_label_create(this->offline_pill_);
   lv_obj_center(offline_text);
   lv_label_set_text(offline_text, "HA offline");
   lv_obj_set_style_text_color(offline_text, lv_color_white(), 0);
-  lv_obj_add_flag(this->offline_pill_, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(this->offline_pill_, true);
 
   // Initial placement of the temperature group ("--" state).
   this->layout_temp_();
@@ -430,7 +461,8 @@ void DialView::apply_box_(int32_t w, int32_t h) {
     return;
   if (w == this->geom_.panel_w && h == this->geom_.panel_h)
     return;
-  ESP_LOGI(TAG, "dial rescaled to the widget box %dx%d (seeded for %d px)", w, h, this->geom_.base);
+  ESP_LOGI(TAG, "dial rescaled to the widget box %dx%d (seeded for %d px)", static_cast<int>(w),
+           static_cast<int>(h), static_cast<int>(this->geom_.base));
 
   const int shown_glow = this->drawn_glow_;
   this->geom_ = DialGeometry::from_box(w, h);
@@ -560,9 +592,9 @@ void DialView::set_offline(bool offline) {
   if (this->offline_pill_ == nullptr)
     return;
   if (offline)
-    lv_obj_clear_flag(this->offline_pill_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->offline_pill_, false);
   else
-    lv_obj_add_flag(this->offline_pill_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->offline_pill_, true);
 }
 
 // --- rendering --------------------------------------------------------------------
@@ -683,9 +715,9 @@ void DialView::render_target_row_(const ClimateViewModel &vm) {
   // target would imply a setpoint the mode does not have.
   const bool heat_cool = vm.heat_cool();
   if (!vm.setpoint_mode()) {
-    lv_obj_add_flag(this->target_row_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->target_row_, true);
   } else {
-    lv_obj_clear_flag(this->target_row_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->target_row_, false);
     if (heat_cool) {
       if (vm.target_low_valid() && vm.target_high_valid()) {
         snprintf(buf, sizeof(buf), "%.1f \u00B7 %.1f", vm.displayed_setpoint(Control::LOW),
@@ -715,12 +747,12 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     set_text_if_changed_(this->mode_card_icon_, this->drawn_mode_icon_, icon.first);
     if (icon.second != nullptr) {
       set_text_if_changed_(this->mode_card_icon2_, this->drawn_mode_icon2_, icon.second);
-      lv_obj_clear_flag(this->mode_card_icon2_, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(this->mode_card_icon2_, false);
     } else {
-      lv_obj_add_flag(this->mode_card_icon2_, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(this->mode_card_icon2_, true);
     }
-    lv_obj_clear_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->mode_icon_row_, false);
+    set_hidden(this->mode_card_label_, true);
   } else {
     // The cache stores the RAW mode, not the formatted text: card_label_
     // only runs when the mode actually changed. The label text is a pure
@@ -730,8 +762,8 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
       this->drawn_mode_label_ = mode;
       lv_label_set_text(this->mode_card_label_, card_label_(mode).c_str());
     }
-    lv_obj_add_flag(this->mode_icon_row_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(this->mode_card_label_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->mode_icon_row_, true);
+    set_hidden(this->mode_card_label_, false);
   }
   // The card pair layout (mode/fan side by side, or the mode card centered
   // alone): re-align only when the fan control's presence changes.
@@ -741,11 +773,11 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     if (fan_enabled) {
       // Symmetric pair: mode at the "−" position, fan at the "+" position.
       lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -this->geom_.mode_card_x, this->geom_.card_y);
-      lv_obj_clear_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(this->fan_card_, false);
     } else {
       // Center the mode card alone while the fan card is hidden.
       lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, 0, this->geom_.card_y);
-      lv_obj_add_flag(this->fan_card_, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(this->fan_card_, true);
     }
   }
   if (fan_enabled) {
@@ -761,7 +793,7 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
         lv_label_set_text(this->fan_icon_, fan == "off" ? "\uEC17" : "\uF168");  // mode_fan_off / mode_fan
     }
     if (this->font_mode_icon_ != nullptr)
-      lv_obj_clear_flag(this->fan_icon_, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(this->fan_icon_, false);
   }
 }
 
@@ -781,11 +813,11 @@ void DialView::render_temperature_(const ClimateViewModel &vm) {
       char dec[TEXT_BUFFER_SIZE];
       snprintf(dec, sizeof(dec), ".%s", dot + 1);
       temp_changed |= set_text_if_changed_(this->temp_dec_label_, this->drawn_temp_dec_, dec);
-      lv_obj_clear_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(this->temp_dec_label_, false);
     }
   } else {
     temp_changed = set_text_if_changed_(this->temp_int_label_, this->drawn_temp_int_, "--");
-    lv_obj_add_flag(this->temp_dec_label_, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(this->temp_dec_label_, true);
   }
   if (temp_changed)
     this->layout_temp_();
@@ -830,7 +862,7 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
   // Center dots rest hidden; a focused handle shows its dot below (flag
   // writes are internally change-guarded - no gating cache needed).
   for (lv_obj_t *dot : {this->handle_dot_target_, this->handle_dot_low_, this->handle_dot_high_})
-    lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(dot, true);
   // Cards rest at their resting surface/label tone; the selected card gets a
   // brighter fill and label below.
   lv_obj_set_style_bg_color(this->mode_card_, CARD_BG_COLOR, 0);
@@ -891,7 +923,7 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
     } else {
       // The dot plus the white outline is the whole selection cue: the
       // handle never changes size, pressing only adds the dot.
-      lv_obj_clear_flag(focus_dot, LV_OBJ_FLAG_HIDDEN);
+      set_hidden(focus_dot, false);
     }
   } else if (vm.ui_state() == UiState::HIGHLIGHT) {
     if (focus_obj == this->mode_card_ || focus_obj == this->fan_card_) {
@@ -935,8 +967,8 @@ lv_obj_t *DialView::create_zone_arc_(const lv_color_t &color) {
   lv_obj_t *arc = lv_arc_create(this->parent_);
   lv_obj_set_size(arc, this->geom_.dial_size, this->geom_.dial_size);
   lv_obj_center(arc);
-  lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(arc, LV_OBJ_FLAG_SCROLLABLE);
+  set_clickable(arc, false);
+  set_scrollable(arc, false);
   // No track, no knob of its own; render() sets the visible span. The bg
   // span is kept empty: with a non-empty span, LVGL's draw-dsc init quirk
   // would still draw a black ring from the (transparent) MAIN part.
@@ -963,8 +995,8 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring, lv_obj_t **dot) {
   lv_obj_set_style_border_width(handle, this->geom_.handle_ring_width, 0);
   lv_obj_set_style_border_color(handle, ring, 0);
   lv_obj_set_style_outline_color(handle, ring, 0);
-  lv_obj_clear_flag(handle, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(handle, LV_OBJ_FLAG_HIDDEN);
+  set_scrollable(handle, false);
+  set_hidden(handle, true);
   // The center dot: a child of the handle, so it rides the handle's position
   // and hidden state, and stays centered on its own (aligned children
   // re-align when the parent resizes; the dot size follows the box via
@@ -976,7 +1008,7 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring, lv_obj_t **dot) {
   lv_obj_set_style_bg_color(*dot, ring, 0);
   lv_obj_set_style_bg_opa(*dot, LV_OPA_COVER, 0);
   lv_obj_center(*dot);
-  lv_obj_add_flag(*dot, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(*dot, true);
   return handle;
 }
 
@@ -1000,8 +1032,8 @@ lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
   lv_grad_init_stops(&this->pip_grad_, PIP_STOP_COLORS, PIP_STOP_OPAS, PIP_STOP_FRACS, 2);
   lv_obj_set_style_bg_grad(pip, &this->pip_grad_, 0);
   lv_obj_set_style_bg_opa(pip, LV_OPA_COVER, 0);
-  lv_obj_clear_flag(pip, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(pip, LV_OBJ_FLAG_HIDDEN);
+  set_scrollable(pip, false);
+  set_hidden(pip, true);
   return pip;
 }
 
@@ -1032,10 +1064,10 @@ void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float
     return;
   cache = RingDotState{true, visible, temp, vmin, vmax};
   if (!visible) {
-    lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+    set_hidden(dot, true);
     return;
   }
-  lv_obj_clear_flag(dot, LV_OBJ_FLAG_HIDDEN);
+  set_hidden(dot, false);
   const float rad = this->angle_for_(temp) * PI / 180.0f;
   // Aligned to the widget center (the dial is centered in the widget);
   // LV_ALIGN_CENTER offsets the object's center, so no half-size correction.

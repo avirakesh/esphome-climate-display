@@ -626,6 +626,12 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   LVGL 8. There is no `LV_TIMER_ONCE` flag and no `lv_timer_set_flag`, so the one-shot idiom is
   `lv_timer_set_repeat_count(timer, 1)`; `lv_snapshot_take` (the screenshot path) needs
   `add_lv_use("snapshot")` to compile it in.
+- **LVGL 9.6 deprecated the generic object-flag API** (`lv_obj_add_flag` / `lv_obj_remove_flag` /
+  `lv_obj_set_flag` / `lv_obj_has_flag*` → dedicated per-flag setters like `lv_obj_set_hidden`), which the
+  supported-line floor (ESPHome 2026.9.0 → LVGL 9.5) does not have — so every flag write goes through the
+  `set_hidden` / `set_clickable` / `set_scrollable` helpers in `dial_view.cpp` (gated on
+  `LV_VERSION_CHECK(9, 6, 0)`). LVGL v10 removes the old API outright: drop the 9.5 branch when the
+  supported floor moves past 9.6.
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
   against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed fork: 9.6 removed
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format
