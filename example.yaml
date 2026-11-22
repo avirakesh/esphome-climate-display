@@ -25,11 +25,10 @@ esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
 
-  # CrowPanel: PSRAM is OPI, flash stays DIO (vendor platformio options).
-  platformio_options:
-    build_flags: "-DBOARD_HAS_PSRAM"
-    board_build.esp-idf.memory_type: qio_opi
-    board_build.flash_mode: dio
+  # CrowPanel: PSRAM is OPI (psram: mode: octal below), flash stays DIO
+  # (esp32: flash_mode). The vendor examples set these as
+  # platformio_options, which the native esp-idf toolchain ignores.
+  build_flags: "-DBOARD_HAS_PSRAM"
 
   on_boot:
     priority: 800
@@ -60,10 +59,11 @@ climate_display:
 
 esp32:
   board: esp32-s3-devkitc1-n16r8  # 16 MB flash / 8 MB octal PSRAM (R8)
+  flash_mode: dio
+  cpu_frequency: 240MHz
   framework:
     type: esp-idf
     sdkconfig_options:
-      CONFIG_ESP32S3_DEFAULT_CPU_FREQ_240: y
       CONFIG_ESP32S3_DATA_CACHE_64KB: y
       CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
       CONFIG_SPIRAM_RODATA: y
