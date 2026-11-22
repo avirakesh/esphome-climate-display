@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <map>
 
+#include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -71,6 +72,19 @@ float parse_or_nan_(StringRef state) {
     return NAN;
   return value;
 }
+
+#ifdef USE_NUMBER
+/// A bound number entity's published value as a 0-255 level, the same scale
+/// the brightness options use (-1: ignore this publish). Out-of-range values
+/// clamp - an entity declared wider must not reach the light call with a
+/// level the light cannot represent; NaN (a never-published entity) drops.
+int level_from_number_(float value) {
+  if (!std::isfinite(value))
+    return -1;
+  const float rounded = std::lround(value);
+  return rounded < 0 ? 0 : (rounded > 255 ? 255 : static_cast<int>(rounded));
+}
+#endif  // USE_NUMBER
 
 /// The intent type's HA-service-style name, for the log lines.
 const char *intent_name(const ClimateViewModel::Intent &intent) {
@@ -405,61 +419,68 @@ void ClimateDisplay::poll_connection_() {
   this->dial_.set_offline(!connected);
 }
 
-// --- standby (display dimming) ---------------------------------------------------------------
+// --- level sources (the device's own number entities) ----------------------------------------
 
-void ClimateDisplay::set_active_brightness_entity(const std::string &entity_id) {
-  ESP_LOGD(TAG, "following active_brightness entity %s", entity_id.c_str());
-  this->subscribe_homeassistant_state(&ClimateDisplay::on_active_brightness_, entity_id);
+#ifdef USE_NUMBER
+void ClimateDisplay::set_active_brightness_number(number::Number *number) {
+  number->add_on_state_callback([this](float value) { this->apply_active_brightness_number_(value); });
+  // The number publishes its initial/restored value in its own setup(); bind
+  // order aside, seed from whatever it already holds.
+  if (number->has_state())
+    this->apply_active_brightness_number_(number->state);
 }
 
-void ClimateDisplay::set_standby_brightness_entity(const std::string &entity_id) {
-  ESP_LOGD(TAG, "following standby_brightness entity %s", entity_id.c_str());
-  this->subscribe_homeassistant_state(&ClimateDisplay::on_standby_brightness_, entity_id);
+void ClimateDisplay::set_standby_brightness_number(number::Number *number) {
+  number->add_on_state_callback([this](float value) { this->apply_standby_brightness_number_(value); });
+  if (number->has_state())
+    this->apply_standby_brightness_number_(number->state);
 }
 
-void ClimateDisplay::set_ambient_brightness_entity(const std::string &entity_id) {
-  ESP_LOGD(TAG, "following ambient_brightness entity %s", entity_id.c_str());
-  this->subscribe_homeassistant_state(&ClimateDisplay::on_ambient_brightness_, entity_id);
-}
-
-/// HA pushes states as text; a brightness entity's state is a number on the
-/// 0-255 scale (input_number/number/sensor helpers). Anything unparsable
-/// ("unavailable", an on/off entity) is ignored, keeping the last level.
-void ClimateDisplay::on_active_brightness_(StringRef state) {
-  const float value = parse_or_nan_(state);
-  if (std::isnan(value)) {
-    ESP_LOGW(TAG, "unparsable active_brightness state: '%s'", state.str().c_str());
+void ClimateDisplay::apply_active_brightness_number_(float value) {
+  const int level = level_from_number_(value);
+  if (level < 0)
     return;
-  }
-  this->vm_.set_active_brightness(static_cast<int>(std::lround(value)));
-  this->sync_standby_();  // follow the entity live
+  this->vm_.set_active_brightness(level);
+  this->sync_standby_();  // apply at once, dimmed or not
 }
 
-void ClimateDisplay::on_standby_brightness_(StringRef state) {
-  const float value = parse_or_nan_(state);
-  if (std::isnan(value)) {
-    ESP_LOGW(TAG, "unparsable standby_brightness state: '%s'", state.str().c_str());
+void ClimateDisplay::apply_standby_brightness_number_(float value) {
+  const int level = level_from_number_(value);
+  if (level < 0)
     return;
-  }
-  this->vm_.set_standby_brightness(static_cast<int>(std::lround(value)));
-  this->sync_standby_();  // re-applies immediately while the panel is dimmed
+  this->vm_.set_standby_brightness(level);
+  this->sync_standby_();  // a new standby level re-applies while dimmed
 }
 
-void ClimateDisplay::on_ambient_brightness_(StringRef state) {
-  const float value = parse_or_nan_(state);
-  if (std::isnan(value)) {
-    ESP_LOGW(TAG, "unparsable ambient_brightness state: '%s'", state.str().c_str());
+#if defined(USE_LIGHT) && defined(USE_NUMBER)
+void ClimateDisplay::set_ambient_brightness_number(number::Number *number) {
+  number->add_on_state_callback([this](float value) { this->apply_ambient_brightness_number_(value); });
+  if (number->has_state())
+    this->apply_ambient_brightness_number_(number->state);
+}
+
+void ClimateDisplay::apply_ambient_brightness_number_(float value) {
+  const int level = level_from_number_(value);
+  if (level < 0)
     return;
-  }
-  // Same 0-255 scale as the backlight levels; the clamp keeps an
-  // out-of-range HA state from reaching the light call.
-  const int level = value < 0 ? 0 : (value > 255 ? 255 : static_cast<int>(std::lround(value)));
   this->ambient_brightness_ = level;
-  this->sync_ambient_();  // follow the entity live, mid-action too
+  this->sync_ambient_();  // re-commands the ring, mid-action included
 }
+#endif
+#endif  // USE_NUMBER
+
+// --- standby (display dimming) ---------------------------------------------------------------
 
 void ClimateDisplay::sync_standby_() {
 #ifdef USE_LIGHT
+  // Never command a light before the component setup pass is over: a bound
+  // number entity publishes its initial/restored value from its own
+  // setup(), and a light whose setup() has not run yet crashes when a
+  // LightCall starts its effect (the effect resolves the light's output,
+  // which is still null). The level is already stored; the first
+  // housekeeping poll after setup applies it.
+  if (!App.is_setup_complete())
+    return;
   if (this->backlight_ == nullptr)
     return;
   const bool standby = this->vm_.standby();
@@ -510,6 +531,13 @@ void ClimateDisplay::apply_backlight_(int level) {
 void ClimateDisplay::sync_ambient_() {
 #ifdef USE_LIGHT
   if (this->ambient_light_ == nullptr)
+    return;
+  // Same setup-phase deferral as sync_standby_: a number-driven level change
+  // must not command a light whose setup() has not run yet (starting an
+  // effect on an uninitialized LightState dereferences its null output and
+  // crashes). The level is already stored; the first housekeeping poll
+  // after setup applies it.
+  if (!App.is_setup_complete())
     return;
   // Same action->glow mapping the dial paints, minus the drying tint the
   // LEDs do not carry: heating shows the configured heat color, cooling the

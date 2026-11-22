@@ -33,6 +33,12 @@
 #include "esphome/components/light/light_state.h"
 #endif
 
+// Only when a number component is loaded: Number::publish_state (and the
+// state bookkeeping the seeding reads) is compiled in number.cpp, not inline.
+#ifdef USE_NUMBER
+#include "esphome/components/number/number.h"
+#endif
+
 #include "dial_view.h"
 #include "view_model.h"
 
@@ -166,21 +172,29 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_ambient_heat_color(uint32_t rgb) { this->ambient_heat_ = rgb; }
   void set_ambient_cool_color(uint32_t rgb) { this->ambient_cool_ = rgb; }
   /// Ambient LED brightness (0-255, the Home Assistant scale; unset: never
-  /// touch the light's own brightness, so a level set from HA stands). The
-  /// entity variant subscribes over the API and follows the level live,
-  /// re-commanding the ring on every push.
+  /// touch the light's own brightness, so a level set from HA stands).
   void set_ambient_brightness(int level) { this->ambient_brightness_ = level; }
-  void set_ambient_brightness_entity(const std::string &entity_id);
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
   /// Brightness levels (0-255, the Home Assistant scale), forwarded to the
-  /// view model; entity variants subscribe over the API instead and feed
-  /// the same model state from HA pushes, so moving the entity re-applies
-  /// the brightness live (even while the panel is dimmed).
+  /// view model.
   void set_active_brightness(int level) { this->vm_.set_active_brightness(level); }
   void set_standby_brightness(int level) { this->vm_.set_standby_brightness(level); }
-  void set_active_brightness_entity(const std::string &entity_id);
-  void set_standby_brightness_entity(const std::string &entity_id);
+#ifdef USE_NUMBER
+  /// Levels carried by the device's own number entities (whose sliders HA
+  /// shows): every publish feeds the same path as the matching static
+  /// option, so the level also works with Home Assistant disconnected and
+  /// in mock mode. Values are on the 0-255 scale (declare the number
+  /// 0-255); out-of-range values clamp, a NaN payload is ignored. Once the
+  /// number publishes it owns the level - the static option is the
+  /// fallback before that (its setup() publishes the initial/restored
+  /// value, which lands before the first light command).
+  void set_active_brightness_number(number::Number *number);
+  void set_standby_brightness_number(number::Number *number);
+#if defined(USE_LIGHT) && defined(USE_NUMBER)
+  void set_ambient_brightness_number(number::Number *number);
+#endif
+#endif
 
   /// Enable local mock mode (simulate HA for panel testing without a server).
   /// Must be called after set_obj(); starts the simulation immediately.
@@ -230,9 +244,18 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_fan_modes_(StringRef state);
   void on_min_temp_(StringRef state);
   void on_max_temp_(StringRef state);
-  void on_active_brightness_(StringRef state);
-  void on_standby_brightness_(StringRef state);
-  void on_ambient_brightness_(StringRef state);
+
+#ifdef USE_NUMBER
+  // A bound number entity's published level: clamped and applied through
+  // the same path as the matching static option. The setters also seed
+  // from the number's current state, so nothing depends on whether the
+  // number's setup() published before or after the binding.
+  void apply_active_brightness_number_(float value);
+  void apply_standby_brightness_number_(float value);
+#if defined(USE_LIGHT) && defined(USE_NUMBER)
+  void apply_ambient_brightness_number_(float value);
+#endif
+#endif
 
   // --- timers -------------------------------------------------------------------
 

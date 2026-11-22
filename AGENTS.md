@@ -204,16 +204,20 @@ any input wakes it.
   input itself is consumed (it does not start the highlight cycle or select); the wake restores
   `active_brightness`, or the level the light had before dimming when no active level is configured (with
   `active_brightness` set, the widget *owns* the active level and drives the light to it continuously). Both
-  levels are either an absolute int 0-255 (HA brightness scale) or a **Home Assistant entity id** whose
-  numeric state the widget subscribes to via `subscribe_homeassistant_state()` and follows live — a push
-  feeds the view model (same clamped setter as the config) and re-applies the level immediately, even while
-  dimmed. **Ordering rule: the standby level never exceeds the active one** — static int pairs fail config
+  levels are an absolute int 0-255 (HA brightness scale); `active_brightness_number` /
+  `standby_brightness_number` instead carry each level on a **number entity of the device itself**
+  (`cv.use_id(number.Number)`, declared `platform: template` 0-255 with `restore_value: true` — HA
+  shows a slider, automations have a target). The widget listens via `add_on_state_callback`, feeds
+  the same view-model setters and re-applies the level immediately, even while dimmed — **locally**,
+  so the levels work with HA disconnected and in mock mode too; a bound number owns its level from
+  its first publish (`setup()` pushes the initial/restored value) and out-of-range values clamp.
+  **Ordering rule: the standby level never exceeds the active one** — static int pairs fail config
   validation (`standby_brightness must not be higher than active_brightness`), and `standby_brightness()`
-  returns the *effective* value capped at the active level (raw kept, so raising active uncaps; entity-fed
+  returns the *effective* value capped at the active level (raw kept, so raising active uncaps; number-fed
   pairs can invert at runtime and are covered by the cap alone). The standby timeout anchors on user input
   only (`last_user_input_`, separate from the idle timeout's `last_input_time_`): HA state pushes and the
-  idle-timeout `set_state_` never delay standby. Entity-followed levels need real HA
-  (no pushes arrive in mock mode).
+  idle-timeout `set_state_` never delay standby. Number-driven light commands are deferred until the
+  component setup pass completes ([troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)).
   Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; equality-
   gated against a last-applied cache, and skipped while the light is off, so an externally-off backlight
   stays off and a re-lit one is re-driven).
@@ -229,13 +233,15 @@ any input wakes it.
   (a CSS color name or `0xRRGGBB`, validated/resolved by the light component's color helper — see
   `lvgl_compat.py` — defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`, stored as `0xRRGGBB` members
   and split into the light's 0.0–1.0 RGB channels at command time). The level is
-  `ambient_brightness` — an int 0-255 (HA scale) **or an HA entity id followed live**, the same
-  discriminator and validator as the backlight levels (`_brightness`); unset leaves the light's own
-  level alone (one set from HA stands). It lives in the wiring layer, not the view model (unlike the
-  backlight it has no dim/wake state machine), an entity push calls `sync_ambient_()` directly (like
-  the backlight pushes call `sync_standby_()`), and the equality gate covers `(action, level)` so a
+  `ambient_brightness` — an int 0-255 (HA scale) — or `ambient_brightness_number`, binding one of the
+  device's own number entities (same option shape as the backlight levels' `*_brightness_number`
+  options; unset leaves the light's own level alone, one set from HA stands). It lives in the wiring
+  layer, not the view model (unlike the backlight it has no dim/wake state machine), a number
+  publish calls `sync_ambient_()` directly (like
+  the backlight bindings call `sync_standby_()`), and the equality gate covers `(action, level)` so a
   level move re-commands mid-action — while a level-only change to an already-off ring is absorbed
-  silently for the next cue. Entity-followed levels need real HA (mock mode delivers no pushes).
+  silently for the next cue. The levels being local numbers (not HA subscriptions), mock mode drives
+  them too ([troubleshooting entry on the setup-phase gate](troubleshooting/number-publish-in-setup-crashes-light.md)).
   Board-side, the 1.46"
   ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels to light, and that rail
   must come up only *after* panel init — verified on-panel (mock mode: ring breathes orange/red while
@@ -260,8 +266,8 @@ version-specific findings that shaped it; the version-tolerance decision is in s
 exercised without a real HA server via the widget's
 `mock: true` option (a local HA simulation). Remaining
 work: finish the real-HA on-panel verification (the first field test verified HA integration and
-mode/fan control; re-verify the setpoint pair-send fix, and live verification of the
-brightness-entity following has not happened yet), stand up the multi-version config+compile matrix
+mode/fan control; re-verify the setpoint pair-send fix; the brightness levels now ride the device's own
+number entities — mock-mode verified on the 1.46", real-HA verification pending), stand up the multi-version config+compile matrix
 (internals report option D — the README already states the supported line). The user-facing README
 exists (README.md) — keep it in sync as the project evolves.
 
@@ -296,10 +302,11 @@ components/
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
   `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, standby
-  `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` — the levels are int-or-entity-id,
-  discriminated by YAML type, ambient `ambient_light`/`ambient_effect`/`ambient_heat_color`/
-  `ambient_cool_color`/`ambient_brightness` (the level is int-or-entity-id like the standby ones,
-  and the ambient-only keys are rejected without `ambient_light`), optional `font`, optional `mock` for a local HA
+  `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` plus the `*_brightness_number`
+  bindings (`cv.use_id(number.Number)`) that carry the same levels on the device's own number entities,
+  ambient `ambient_light`/`ambient_effect`/`ambient_heat_color`/
+  `ambient_cool_color`/`ambient_brightness`/`ambient_brightness_number` (the ambient-only keys are
+  rejected without `ambient_light`), optional `font`, optional `mock` for a local HA
   simulation, and optional dev-only `screenshot_after` — see the screenshot module below); the
   `required_component` hook requires the `api`
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
@@ -373,8 +380,9 @@ components/
     the YAML's `size:`s.
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the idle timeout, the standby timeout (+ the backlight level sync,
-    `sync_standby_`/`apply_backlight_`; brightness **entity pushes** drive the same sync directly, on
-    delivery), the ambient action-LED sync (`sync_ambient_`, equality-gated), the connection poll (1 s) and the deferred dial
+    `sync_standby_`/`apply_backlight_`; brightness **number publishes** drive the same sync directly, on
+    delivery — both syncs also skip while the component setup pass is still running, see
+    [troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)), the ambient action-LED sync (`sync_ambient_`, equality-gated), the connection poll (1 s) and the deferred dial
     rebuild (`DialView::poll_pending_box_`), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
@@ -390,8 +398,9 @@ components/
     attributes `current_temperature`, `temperature`, `target_temp_low`, `target_temp_high`, `hvac_action`,
     `hvac_modes`, `fan_mode`, `fan_modes` and `min_temp` / `max_temp`. Each callback receives the value as a
     `StringRef` (parse floats where needed; `hvac_modes` / `fan_modes` arrive as a Python repr of a list — see
-    section 4) and pushes it into the view model. Brightness **entity** configs register their own
-    subscriptions (`set_*_brightness_entity`) feeding the same view-model setters.
+    section 4) and pushes it into the view model. Brightness **number bindings** (`set_*_brightness_number`)
+    attach a state callback to the device's own number entities, feeding the same view-model setters
+    (and seeding from the number's current state, so bind order relative to its setup() publish is moot).
   - **Write (any input):** each SELECTED detent emits its `Intent` synchronously (`encoder_tick`'s return —
     no accumulation window); `apply_intent_()` calls the matching HA service —
     `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with the action's own
@@ -439,13 +448,19 @@ The consuming device needs:
 - (Optional, standby) a `light:` entity driving the panel backlight, referenced as the widget's
   `backlight:` — the widget dims it in standby and restores it on wake; without it the standby timeout
   has no visible effect. Brightness levels (`active_brightness`/`standby_brightness`) are absolute
-  0-255 ints or HA entity ids followed live; the standby level never exceeds the active one
+  0-255 ints; the standby level never exceeds the active one. To adjust a level live, carry it on one
+  of **this device's own number entities** with `active_brightness_number`/`standby_brightness_number`
+  (declare a `platform: template` number `min_value: 0`/`max_value: 255`, `optimistic: true`,
+  `restore_value: true`) — HA shows a slider for it, any automation can set it, and the widget follows
+  it locally (works with HA disconnected and in `mock` mode); the bound number owns its level from its
+  first publish and out-of-range values clamp
 - (Optional, ambient LEDs) a `light:` entity for addressable action LEDs referenced as `ambient_light:` —
   it pulses (ESPHome's built-in `pulse` effect) orange/red while heating, blue while cooling, and stays
   off otherwise; the light must define the `pulse` effect (CrowPanel 1.46": `esp32_rmt_led_strip`, 8 px
   WS2812 on GPIO48). `ambient_effect` swaps the effect, `ambient_heat_color`/`ambient_cool_color`
-  the two colors (CSS name or `0xRRGGBB`), `ambient_brightness` the level (0-255 int or an HA
-  entity id followed live; unset = the light's own level). On the 1.46" the config must also
+  the two colors (CSS name or `0xRRGGBB`), `ambient_brightness` the level (0-255 int; unset =
+  the light's own level) or `ambient_brightness_number` one of this device's number entities
+  (a slider in HA, followed locally, like the standby levels). On the 1.46" the config must also
   drive the ring's power gate: GPIO17 HIGH (a `switch` `restore_mode: ALWAYS_OFF` + a
   `switch.turn_on` from `on_boot` **after** panel init — powering the rail
   during init garbles the LCD; asserting at setup time also needs `on_boot priority: -1000`, see the
@@ -548,14 +563,19 @@ lvgl:
             press_button: knob_press  # optional: a binary_sensor
             backlight: display_backlight  # optional: a light entity to dim in standby
             # standby_timeout: 5min   # optional: time without input before standby (0s disables)
-            # standby_brightness: 51  # optional: standby level, 0-255 int or an HA entity id
-            # active_brightness: 255  # optional: active level, same forms (unset: leave the
-            #                         # light alone outside standby; entity: follow it live)
+            # standby_brightness: 51  # optional: standby level, 0-255 int
+            # active_brightness: 255  # optional: active level (unset: leave the
+            #                         # light alone outside standby)
+            # active_brightness_number: display_active_level   # optional: carry the
+            # standby_brightness_number: display_standby_level # levels on the device's
+            #                         # own number entities (HA sliders, followed
+            #                         # locally - see the example configs)
             # ambient_light: ambient_ring   # optional: a light for the action LEDs
             # ambient_effect: pulse         # optional: cue effect by name (any the light defines)
             # ambient_heat_color: 0xFF4D1A  # optional: action colors (CSS name or 0xRRGGBB)
             # ambient_cool_color: 0x1A8CFF
-            # ambient_brightness: 128       # optional: 0-255 int or an HA entity id to follow
+            # ambient_brightness: 128       # optional: 0-255 int (unset: the light's own level)
+            # ambient_brightness_number: ambient_ring_level  # optional: a number entity
             # hvac_modes: [off, heat, cool, heat_cool]  # optional fallback (default: [off, heat, cool]);
             #                                            # the entity's own list takes over once HA pushes it
             # fan_modes: [off, low, medium, high]       # optional fallback (default: [] — fan control hidden
@@ -671,6 +691,16 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   pixel write — so one configured level dims `pulse` (the sine envelope rides on top of it) and an
   `addressable_lambda` alike. (Related C++ detail: `turn_on()` returns a `LightCall` **by value**, so
   an `auto` local that conditionally adds fields is a copy — safe to keep chaining on it.)
+- **A number entity publishes from its `setup()`, inside the component setup pass** (2026.11.0):
+  `template.number`'s `setup()` publishes the initial/restored value and `Number::publish_state`
+  fires `add_on_state_callback` synchronously — bind order aside, a level callback can therefore run
+  before the light it commands has set up, and `LightCall::perform()` with an effect then crashes in
+  `start_effect_` → the effect's `get_output()` on an uninitialized `LightState`. Gate light
+  commands on `App.is_setup_complete()` (the bit flips at the very end of `Application::setup()`) —
+  store the level immediately, apply from the housekeeping poll. `Number`'s C++ surface is public
+  (`state`, `has_state()`, `add_on_state_callback` inline/template; `publish_state` compiled in
+  `number.cpp`); `USE_NUMBER` is a real define, so the `number.h` include and the members share the
+  guard, exactly like the `USE_LIGHT` rule.
 - **Codegen ordering:** the widget variable's pstorage declaration (`alignas(ClimateDisplay) static
   ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace

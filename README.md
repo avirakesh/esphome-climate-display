@@ -25,8 +25,9 @@ pip on the ring, and the mode/fan cards.*
   service call per detent) and shows the new value right away — the optimistic display holds it
   until HA's confirmed state push lands (~1 s) and settles the display from there.
 - **Standby:** after 5 minutes without knob input (configurable) the panel backlight dims; any
-  input wakes it. The dim/active brightness levels can be absolute values or Home Assistant
-  entities the panel follows live.
+  input wakes it. The dim/active brightness levels can be absolute values, or carried by number
+  entities of the device itself — sliders in Home Assistant that the panel follows locally (they
+  work with HA disconnected and in mock mode too).
 - **Ambient LEDs** (optional `ambient_light:`): an addressable LED ring breathes (or spins, or
   whatever effect you pick) in your heating color while the climate is heating and in your
   cooling color while it is cooling, and stays off otherwise.
@@ -144,15 +145,20 @@ lvgl:
             # fan_modes: []         # fan-control fallback (empty: hidden until
             #                       # the entity exposes fan modes)
             # standby_timeout: 5min # 0s disables standby
-            # standby_brightness: 51   # 0-255 int, or an HA entity id to follow
-            # active_brightness: 255   # same forms; unset = leave the light
-            #                          # alone outside standby
+            # standby_brightness: 51   # 0-255 int
+            # active_brightness: 255   # unset = leave the light alone
+            #                          # outside standby
+            # *_brightness_number options (below) put the levels on this
+            # device's number entities instead - sliders in HA, followed
+            # locally (mock mode and HA-down included).
+            # active_brightness_number: display_active_level
+            # standby_brightness_number: display_standby_level
             # ambient_light: ambient_ring  # a light for the action LEDs
             # ambient_effect: pulse   # cue effect by name (any the light defines)
             # ambient_heat_color: 0xFF4D1A  # action colors: CSS name or 0xRRGGBB
             # ambient_cool_color: 0x1A8CFF
-            # ambient_brightness: 128  # 0-255 int, or an HA entity id to
-            #                          # follow (unset: the light's own level)
+            # ambient_brightness: 128  # 0-255 int (unset: the light's own level)
+            # ambient_brightness_number: ambient_ring_level  # or a number entity
             # mock: true            # local HA simulation (panel testing)
 ```
 
@@ -165,10 +171,13 @@ Notes:
   design. If you scale the widget (or use a different panel), scale the font `size:`s with it
   (≈ ×0.75 for 360 on 480 — verified on the CrowPanel 1.46") — or the center stack won't fit. When
   something overflows, the device logs a `text does not fit …` warning naming what to scale.
-- **Brightness levels** (`active_brightness`/`standby_brightness`) are an absolute 0–255 integer or
-  a **Home Assistant entity id** (e.g. an `input_number` helper) whose numeric state the panel
-  subscribes to and follows live — change the helper in HA and a dimmed panel re-applies the level
-  immediately. The standby level is always capped at the active one.
+- **Brightness levels** (`active_brightness`/`standby_brightness`) are an absolute 0–255 integer.
+  To adjust them live, bind the device's own number entities with `active_brightness_number` /
+  `standby_brightness_number` — declare them as `platform: template` numbers (0–255, `restore_value:
+  true`): Home Assistant shows a slider for each, automations can set them, and the panel follows
+  them locally, so this works with HA disconnected and in mock mode too. A bound number owns its
+  level from its first publish; out-of-range values clamp. The standby level is always capped at
+  the active one.
 - **Ambient LEDs** (`ambient_light`) are any light entity; give it ESPHome's built-in `pulse`
   effect for the breathing look (e.g. an `esp32_rmt_led_strip` WS2812 ring). The panel drives
   color + effect from the HVAC action: the heating color while heating, the cooling color while
@@ -177,9 +186,10 @@ Notes:
   works; on an addressable ring, an `addressable_lambda` like a rotating dark pixel ("spin")
   keeps the action tint. `ambient_heat_color` / `ambient_cool_color` set the two colors
   (a CSS name or `0xRRGGBB`; defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`), and
-  `ambient_brightness` the level — a `0-255` int or a Home Assistant entity id followed live,
-  exactly like the backlight levels; unset leaves whatever level the light has (set it from
-  HA). The effect rides on top of that level (`pulse`'s breath is an envelope over it).
+  `ambient_brightness` the level — a `0-255` int; unset leaves whatever level the light has
+  (set it from HA). `ambient_brightness_number` instead binds one of the device's number
+  entities (a slider in HA, followed locally, like the backlight levels). The effect rides on
+  top of that level (`pulse`'s breath is an envelope over it).
   On the CrowPanel 1.46" the ring's power sits behind a gate transistor on GPIO17 — the example
   config drives it (OFF at setup, energized ~1.5 s after boot; powering it during panel init
   garbles the LCD).

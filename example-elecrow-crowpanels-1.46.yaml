@@ -390,17 +390,45 @@ lvgl:
             # encoder/press input the backlight light drops to
             # standby_brightness; any input wakes the display back to idle
             # (the wake input is consumed) and restores the active level.
-            # Brightness values are an absolute integer 0-255 or a Home
-            # Assistant entity id whose numeric state (e.g. an
-            # input_number helper) the widget subscribes to and follows
-            # live; active_brightness unset keeps the widget from driving
-            # the light outside standby. Without backlight nothing visibly
-            # dims; set standby_timeout: 0s to disable standby.
+            # Brightness values are absolute integers 0-255; active_brightness
+            # unset keeps the widget from driving the light outside standby.
+            # Without backlight nothing visibly dims; set standby_timeout: 0s
+            # to disable standby.
             backlight: display_backlight
             # standby_timeout: 5min
-            # standby_brightness: 51   # = 20% of 255, or an HA entity:
-            #                          # standby_brightness: input_number.panel_standby_brightness
-            # active_brightness: 255   # or: active_brightness: input_number.panel_brightness
+            # standby_brightness: 51   # = 20% of 255
+            # active_brightness: 255
+            # To adjust the levels live, carry them on this device's own
+            # number entities instead: Home Assistant shows a slider for
+            # each, any automation can set them, and the widget follows
+            # them locally (works in mock mode and with HA disconnected
+            # too; the standby level stays capped at the active one).
+            # Add this top-level block and uncomment the bindings:
+            #
+            #   number:
+            #     - platform: template
+            #       name: "Display active level"
+            #       id: display_active_level
+            #       min_value: 0
+            #       max_value: 255
+            #       step: 1
+            #       mode: slider
+            #       optimistic: true
+            #       initial_value: 200
+            #       restore_value: true
+            #     - platform: template
+            #       name: "Display standby level"
+            #       id: display_standby_level
+            #       min_value: 0
+            #       max_value: 255
+            #       step: 1
+            #       mode: slider
+            #       optimistic: true
+            #       initial_value: 51
+            #       restore_value: true
+            #
+            # active_brightness_number: display_active_level
+            # standby_brightness_number: display_standby_level
 
             # Ambient action LEDs (optional): the ring shows the heating
             # color while heating, the cooling color while cooling, and
@@ -416,10 +444,14 @@ lvgl:
             # name or a 0xRRGGBB value.
             # ambient_heat_color: 0xFF4D1A
             # ambient_cool_color: 0x1A8CFF
-            # Ring level: 0-255 int, or an HA entity id to follow live
-            # (unset: the light's own level - a level set from HA stands).
-            # The effect's own envelope (pulse's breathing) rides on top.
+            # Ring level: 0-255 int (unset: the light's own level - a
+            # level set from HA stands). The effect's own envelope
+            # (pulse's breathing) rides on top. ambient_brightness_number
+            # instead binds one of this device's number entities (a
+            # slider in HA, followed locally - see the number: block
+            # sketch in the standby notes above).
             # ambient_brightness: 128
+            # ambient_brightness_number: ambient_ring_level
 
             # Development options:
             #   mock: true    - simulate HA locally (no server needed)

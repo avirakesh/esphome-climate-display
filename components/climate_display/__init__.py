@@ -25,8 +25,11 @@ the display enters standby: the ``backlight`` light drops to
 itself is consumed (it wakes the display, it does not start the highlight
 cycle or select) - and restores ``active_brightness`` (or the level the
 light had before dimming, when no active level is configured). Both
-brightness values are an absolute integer 0-255 or a Home Assistant entity
-id whose numeric state the widget subscribes to and follows live. The
+levels are an absolute integer 0-255, optionally carried by a number
+entity of this device (``active_brightness_number`` /
+``standby_brightness_number``) so the level is a slider in Home
+Assistant and any automation can set it; the widget listens locally, so
+that works with Home Assistant disconnected and in mock mode too. The
 standby level never exceeds the active one: static int pairs are checked
 at config time, and the view model caps the effective standby level at
 runtime (whatever feeds the pair). Without a ``backlight`` the timeout has
@@ -39,8 +42,9 @@ with ``ambient_effect`` (default ``pulse``; any effect the light defines -
 on an addressable light e.g. an ``addressable_lambda`` "spin"), the two
 action colors with ``ambient_heat_color`` / ``ambient_cool_color`` (a CSS
 color name or ``0xRRGGBB``), and the level with ``ambient_brightness`` (an
-absolute 0-255 value or a Home Assistant entity id followed live; unset
-leaves the light's own level alone).
+absolute 0-255 value; unset leaves the light's own level alone) or
+``ambient_brightness_number`` (one of this device's number entities, so
+HA gets a slider and automations a target).
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -79,6 +83,7 @@ import esphome.config_validation as cv
 from esphome.components.binary_sensor import BinarySensor
 from esphome.components.font import Font
 from esphome.components.light import LightState
+from esphome.components.number import Number
 from esphome.components.rotary_encoder.sensor import RotaryEncoderSensor
 from esphome.const import (
     CONF_ENTITY_ID,
@@ -135,7 +140,9 @@ CONF_AMBIENT_EFFECT = "ambient_effect"
 CONF_AMBIENT_HEAT_COLOR = "ambient_heat_color"
 CONF_AMBIENT_COOL_COLOR = "ambient_cool_color"
 CONF_AMBIENT_BRIGHTNESS = "ambient_brightness"
+CONF_AMBIENT_BRIGHTNESS_NUMBER = "ambient_brightness_number"
 CONF_ACTIVE_BRIGHTNESS = "active_brightness"
+CONF_ACTIVE_BRIGHTNESS_NUMBER = "active_brightness_number"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
@@ -143,6 +150,7 @@ CONF_MOCK = "mock"
 CONF_PRESS_BUTTON = "press_button"
 CONF_SCREENSHOT_AFTER = "screenshot_after"
 CONF_STANDBY_BRIGHTNESS = "standby_brightness"
+CONF_STANDBY_BRIGHTNESS_NUMBER = "standby_brightness_number"
 CONF_STANDBY_TIMEOUT = "standby_timeout"
 CONF_STEP = "step"
 
@@ -168,20 +176,24 @@ def _fan_mode(value):
 
 
 def _brightness(value):
-    # A brightness level is either an absolute integer 0-255 (the Home
-    # Assistant brightness scale) or a Home Assistant entity id whose
-    # numeric state carries the level - YAML types tell them apart.
-    if isinstance(value, bool):
-        raise cv.Invalid(
-            "brightness must be an integer 0-255 or a Home Assistant entity id"
-        )
-    if isinstance(value, int):
+    # A brightness level is an absolute integer on the Home Assistant
+    # brightness scale (0-255). A level the user adjusts live is a number
+    # entity of this device (see the *_brightness_number options): local, so
+    # it works with Home Assistant disconnected and in mock mode too.
+    try:
         return cv.int_range(min=0, max=255)(value)
-    if isinstance(value, str):
-        return cv.entity_id(value)
-    raise cv.Invalid(
-        "brightness must be an integer 0-255 or a Home Assistant entity id"
-    )
+    except cv.Invalid as exc:
+        raise cv.Invalid(
+            "brightness must be an integer 0-255; for a level to adjust live, "
+            "bind one of this device's number entities with "
+            "*_brightness_number"
+        ) from exc
+
+
+def _number_id(value):
+    # A number entity that carries a level (a template number with
+    # min_value: 0 / max_value: 255 is the usual shape).
+    return cv.use_id(Number)(value)
 
 
 def _ambient_color(value):
@@ -248,28 +260,33 @@ SCHEMA = {
     # while heating, blue while cooling.
     cv.Optional(CONF_AMBIENT_HEAT_COLOR, default=0xFF4D1A): _ambient_color,
     cv.Optional(CONF_AMBIENT_COOL_COLOR, default=0x1A8CFF): _ambient_color,
-    # Ambient LED brightness: an absolute integer 0-255 (the Home Assistant
-    # brightness scale) or the id of a Home Assistant entity whose state is
-    # a number in that range - followed live, so moving the entity
-    # re-commands the ring at once. Unset: the light's own level stands
-    # (a level set from HA, an automation or the light's defaults is left
-    # alone).
+    # Ambient LED level: an absolute integer 0-255 (unset: the light's own
+    # level stands - one set from HA, an automation or the light's defaults
+    # is left alone), or ambient_brightness_number binding one of this
+    # device's number entities, followed live.
     cv.Optional(CONF_AMBIENT_BRIGHTNESS): _brightness,
+    cv.Optional(CONF_AMBIENT_BRIGHTNESS_NUMBER): _number_id,
     cv.Optional(CONF_STANDBY_TIMEOUT, default="5min"):
         cv.positive_time_period_milliseconds,
-    # Backlight levels: an absolute integer 0-255 (the Home Assistant
-    # brightness scale) or the id of a Home Assistant entity whose state is
-    # a number in that range (e.g. an input_number / number helper) - the
-    # widget subscribes over the API and follows the entity live, including
-    # while the panel is dimmed. standby_brightness defaults to 51 (= 20%
-    # of 255). active_brightness unset means the widget leaves the light
-    # alone outside standby, restoring the level the light had before
-    # dimming on wake; set means it owns and drives that level.
+    # Backlight levels: absolute integers 0-255 (the Home Assistant
+    # brightness scale). standby_brightness defaults to 51 (= 20% of 255).
+    # active_brightness unset means the widget leaves the light alone outside
+    # standby, restoring the level the light had before dimming on wake; set
+    # means it owns and drives that level.
     # standby_brightness must never exceed active_brightness: static int
     # pairs are checked at config time, and the view model caps the
     # effective standby level at the active one whatever feeds them.
     cv.Optional(CONF_ACTIVE_BRIGHTNESS): _brightness,
     cv.Optional(CONF_STANDBY_BRIGHTNESS, default=51): _brightness,
+    # The same levels carried by number entities of this device (declare
+    # them `platform: template` with min_value 0 / max_value 255): HA shows
+    # sliders for them, the dashboard or any automation sets them, and each
+    # publish is applied at once - including while the panel is dimmed. A
+    # bound number owns its level from its first publish (its setup() pushes
+    # the initial/restored value); the static options above are the fallback
+    # before that, and out-of-range values clamp.
+    cv.Optional(CONF_ACTIVE_BRIGHTNESS_NUMBER): _number_id,
+    cv.Optional(CONF_STANDBY_BRIGHTNESS_NUMBER): _number_id,
     # Fonts for the center stack (optional; the LVGL default font is used
     # when not set):
     #   font          -> the large current-temperature digits
@@ -329,10 +346,10 @@ class ClimateDisplayWidget(WidgetType):
         if value.get(CONF_MIN_TEMPERATURE, 10.0) >= value.get(CONF_MAX_TEMPERATURE, 30.0):
             raise cv.Invalid("min_temperature must be lower than max_temperature")
         # The standby level must not exceed the active level. Only the
-        # static pair can be compared here (validate() runs before
-        # defaults, and entity ids carry no value at config time); the
-        # view model caps the effective standby level at runtime, so an
-        # entity-fed pair can never invert either.
+        # static int pair can be compared here (validate() runs before
+        # defaults; a *_brightness_number binding carries no value at config
+        # time); the view model caps the effective standby level at runtime,
+        # so a number-fed pair can never invert either.
         active = value.get(CONF_ACTIVE_BRIGHTNESS)
         standby = value.get(CONF_STANDBY_BRIGHTNESS, 51)
         if isinstance(active, int) and isinstance(standby, int) and standby > active:
@@ -347,11 +364,12 @@ class ClimateDisplayWidget(WidgetType):
             CONF_AMBIENT_HEAT_COLOR,
             CONF_AMBIENT_COOL_COLOR,
             CONF_AMBIENT_BRIGHTNESS,
+            CONF_AMBIENT_BRIGHTNESS_NUMBER,
         )
         if CONF_AMBIENT_LIGHT not in value and any(k in value for k in ambient_only):
             raise cv.Invalid(
                 "ambient_effect/ambient_heat_color/ambient_cool_color/"
-                "ambient_brightness need ambient_light (the light to drive)"
+                "ambient_brightness[_number] need ambient_light (the light to drive)"
             )
         # The dial scales to the widget's resolved box, but the box must be
         # explicit: without width/height LVGL's default 100x50 applies and
@@ -432,9 +450,9 @@ class ClimateDisplayWidget(WidgetType):
         if (button := config.get(CONF_PRESS_BUTTON)) is not None:
             lv_add(var.set_press_button(await cg.get_variable(button)))
         # Standby dimming: the backlight light (optional) plus the view
-        # model's standby settings. Brightness config values arrive either
-        # as an int (absolute level -> plain setter) or as an entity id
-        # (subscribe-and-follow setter); YAML type is the discriminator.
+        # model's standby settings. A level is either a static int (plain
+        # setter) or carried by one of the device's own number entities
+        # (a *_brightness_number binding, wired below).
         if (backlight := config.get(CONF_BACKLIGHT)) is not None:
             lv_add(var.set_backlight(await cg.get_variable(backlight)))
         if (ambient := config.get(CONF_AMBIENT_LIGHT)) is not None:
@@ -443,18 +461,24 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_ambient_heat_color(config[CONF_AMBIENT_HEAT_COLOR]))
             lv_add(var.set_ambient_cool_color(config[CONF_AMBIENT_COOL_COLOR]))
         lv_add(var.set_standby_timeout(config[CONF_STANDBY_TIMEOUT]))
-        for conf_key, level_setter, entity_setter in (
-            (CONF_ACTIVE_BRIGHTNESS, "set_active_brightness", "set_active_brightness_entity"),
-            (CONF_STANDBY_BRIGHTNESS, "set_standby_brightness", "set_standby_brightness_entity"),
-            (CONF_AMBIENT_BRIGHTNESS, "set_ambient_brightness", "set_ambient_brightness_entity"),
+        # Levels: the static values first, then the number entities that
+        # carry the same levels (the widget listens to those locally, so a
+        # slider move or the entity's own setup() publish drives the level
+        # with no Home Assistant round trip - mock mode included).
+        for conf_key, setter in (
+            (CONF_ACTIVE_BRIGHTNESS, var.set_active_brightness),
+            (CONF_STANDBY_BRIGHTNESS, var.set_standby_brightness),
+            (CONF_AMBIENT_BRIGHTNESS, var.set_ambient_brightness),
         ):
-            value = config.get(conf_key)
-            if value is None:
-                continue
-            if isinstance(value, int):
-                lv_add(getattr(var, level_setter)(value))
-            else:
-                lv_add(getattr(var, entity_setter)(value))
+            if (level := config.get(conf_key)) is not None:
+                lv_add(setter(level))
+        for conf_key, setter in (
+            (CONF_ACTIVE_BRIGHTNESS_NUMBER, var.set_active_brightness_number),
+            (CONF_STANDBY_BRIGHTNESS_NUMBER, var.set_standby_brightness_number),
+            (CONF_AMBIENT_BRIGHTNESS_NUMBER, var.set_ambient_brightness_number),
+        ):
+            if (num := config.get(conf_key)) is not None:
+                lv_add(setter(await cg.get_variable(num)))
         # Last: set_mock() starts the simulation and needs the UI (built by
         # set_obj) and the other configuration setters to have run.
         if config.get(CONF_MOCK):
