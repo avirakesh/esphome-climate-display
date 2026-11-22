@@ -165,6 +165,9 @@ Notes:
 - **Ambient LEDs** (`ambient_light`) are any light entity; give it ESPHome's built-in `pulse`
   effect for the breathing look (e.g. an `esp32_rmt_led_strip` WS2812 ring). The panel drives
   color + effect from the HVAC action: orange/red heating, blue cooling, off otherwise.
+  `ambient_effect` picks the effect by name (default `pulse`) — any effect the light defines
+  works; on an addressable ring, an `addressable_lambda` like a rotating dark pixel ("spin")
+  keeps the heat/cool tint.
   On the CrowPanel 1.46" the ring's power sits behind a gate transistor on GPIO17 — the example
   config drives it (OFF at setup, energized ~1.5 s after boot; powering it during panel init
   garbles the LCD).

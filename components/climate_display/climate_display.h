@@ -152,6 +152,13 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// pulsing (built-in "pulse" effect) orange/red while heating, blue
   /// while cooling, off otherwise.
   void set_ambient_light(light::LightState *ambient_light) { this->ambient_light_ = ambient_light; }
+  /// Effect name for the action cue (default "pulse", ESPHome's built-in
+  /// breathing look). Matched case-insensitively against the light's
+  /// effects, so the light must define one with this name (an
+  /// `addressable_lambda` "spin" or the built-in scanner work too on an
+  /// addressable light; an unknown name logs a light-component warning
+  /// and leaves the ring solid-tinted).
+  void set_ambient_effect(const std::string &effect) { this->ambient_effect_ = effect; }
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
   /// Brightness levels (0-255, the Home Assistant scale), forwarded to the
@@ -231,10 +238,11 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// off, which invalidates the applied-level cache so a re-lit light is
   /// re-driven).
   void apply_backlight_(int level);
-  /// Drive the ambient LEDs from the view model's action: pulsing
-  /// (ESPHome's built-in "pulse" effect - the breathing look) orange/red
-  /// while heating, pulsing blue while cooling, off in every other action
-  /// (idle/off/fan/dry/unknown) and without HA state. Equality-gated
+  /// Drive the ambient LEDs from the view model's action: the configured
+  /// ``ambient_effect_`` (default: ESPHome's built-in "pulse" - the
+  /// breathing look) on an orange/red color while heating, blue while
+  /// cooling, off in every other action (idle/off/fan/dry/unknown) and
+  /// without HA state. Equality-gated
   /// against applied_ambient_, so polling it is cheap.
   void sync_ambient_();
 
@@ -277,6 +285,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   // (AMBIENT_OFF/HEAT/COOL; -1: never commanded) so the housekeeping poll
   // only touches the light on an actual action change.
   light::LightState *ambient_light_{nullptr};
+  std::string ambient_effect_{"pulse"};
   int applied_ambient_{-1};
 #endif
 

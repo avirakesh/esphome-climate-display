@@ -504,10 +504,10 @@ void ClimateDisplay::sync_ambient_() {
   this->applied_ambient_ = want;
   if (want == AMBIENT_HEAT) {
     ESP_LOGI(TAG, "ambient: heating - pulsing orange/red");
-    this->ambient_light_->turn_on().set_rgb(1.0f, 0.30f, 0.10f).set_effect("pulse").perform();
+    this->ambient_light_->turn_on().set_rgb(1.0f, 0.30f, 0.10f).set_effect(this->ambient_effect_).perform();
   } else if (want == AMBIENT_COOL) {
     ESP_LOGI(TAG, "ambient: cooling - pulsing blue");
-    this->ambient_light_->turn_on().set_rgb(0.10f, 0.55f, 1.0f).set_effect("pulse").perform();
+    this->ambient_light_->turn_on().set_rgb(0.10f, 0.55f, 1.0f).set_effect(this->ambient_effect_).perform();
   } else {
     ESP_LOGI(TAG, "ambient: action '%s' - ring off", action.c_str());
     this->ambient_light_->turn_off().perform();

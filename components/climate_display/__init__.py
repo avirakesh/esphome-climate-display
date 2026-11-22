@@ -34,7 +34,9 @@ no visible effect; ``standby_timeout: 0s`` disables standby.
 
 An optional ``ambient_light`` (e.g. the CrowPanel's WS2812 ring) tracks the
 HVAC action: pulsing (breathing) orange/red while heating, pulsing blue
-while cooling, off in every other action.
+while cooling, off in every other action. The effect name is selectable
+with ``ambient_effect`` (default ``pulse``; any effect the light defines -
+on an addressable light e.g. an ``addressable_lambda`` "spin").
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -123,6 +125,7 @@ CONF_FONT_CHIP = "font_chip"
 CONF_FONT_MODE_ICON = "font_mode_icon"
 CONF_BACKLIGHT = "backlight"
 CONF_AMBIENT_LIGHT = "ambient_light"
+CONF_AMBIENT_EFFECT = "ambient_effect"
 CONF_ACTIVE_BRIGHTNESS = "active_brightness"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
@@ -217,6 +220,11 @@ SCHEMA = {
     # off in every other action. The light should define the built-in
     # "pulse" effect (the breathing look); the widget sets effect+color.
     cv.Optional(CONF_AMBIENT_LIGHT): cv.use_id(LightState),
+    # Effect name for the ambient cue (matched case-insensitively against
+    # the light's effects; the light must define one with this name).
+    # Default "pulse"; any ESPHome light effect works - on an addressable
+    # light e.g. an addressable_lambda "spin" or "scanner".
+    cv.Optional(CONF_AMBIENT_EFFECT, default="pulse"): cv.string,
     cv.Optional(CONF_STANDBY_TIMEOUT, default="5min"):
         cv.positive_time_period_milliseconds,
     # Backlight levels: an absolute integer 0-255 (the Home Assistant
@@ -387,6 +395,7 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_backlight(await cg.get_variable(backlight)))
         if (ambient := config.get(CONF_AMBIENT_LIGHT)) is not None:
             lv_add(var.set_ambient_light(await cg.get_variable(ambient)))
+            lv_add(var.set_ambient_effect(config[CONF_AMBIENT_EFFECT]))
         lv_add(var.set_standby_timeout(config[CONF_STANDBY_TIMEOUT]))
         for conf_key, level_setter, entity_setter in (
             (CONF_ACTIVE_BRIGHTNESS, "set_active_brightness", "set_active_brightness_entity"),

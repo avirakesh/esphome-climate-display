@@ -176,6 +176,19 @@ light:
       - pulse:
           transition_length: 1.5s
           update_interval: 500ms
+      # Optional alternative cue ("spin"): one dark pixel rotating over
+      # the action tint (current_color is what the widget sets). Enable
+      # it with ambient_effect: Spin in the widget block below.
+      # - addressable_lambda:
+      #     name: "Spin"
+      #     update_interval: 200ms
+      #     lambda: |-
+      #       static uint32_t spin = 0;
+      #       for (int32_t i = 0; i < it.size(); i++) {
+      #         it[i] = (spin % static_cast<uint32_t>(it.size()) == static_cast<uint32_t>(i))
+      #                 ? Color::BLACK : current_color;
+      #       }
+      #       spin++;
 
 # ST77961 panel: command AND pixel data on this one SPI bus (the 2.1"'s
 # RGB-parallel bus does not exist here).
@@ -393,6 +406,11 @@ lvgl:
             # while heating, blue while cooling, and stays off for every
             # other action. Needs the "pulse" effect on the light (above).
             ambient_light: ambient_ring
+            # Effect name for the action cue (default: pulse - the
+            # breathing look). Any effect the light defines works; on an
+            # addressable ring an addressable_lambda "spin" (a rotating
+            # dark pixel over the action tint) is a nice alternative.
+            # ambient_effect: pulse
 
             # Development options:
             #   mock: true    - simulate HA locally (no server needed)

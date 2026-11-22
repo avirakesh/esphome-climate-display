@@ -222,7 +222,10 @@ any input wakes it.
   effect (the breathing look) on an orange/red color while `heating`, on a blue color while `cooling`,
   `turn_off` for every other action (idle/off/fan/dry/unknown, pre-first-push). Driven from the housekeeping
   poll (`sync_ambient_`, equality-gated against a last-commanded cache like the backlight), so it follows
-  real HA pushes and mock mode alike. Colors are fixed component constants for now. Board-side, the 1.46"
+  real HA pushes and mock mode alike. Colors are fixed component constants for now; the effect name is
+  the `ambient_effect` widget option (default `pulse`, matched case-insensitively against the light's
+  effects — an `addressable_lambda` "spin" (rotating dark pixel, tinted by the action color) is
+  mock-verified on the 1.46"). Board-side, the 1.46"
   ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels to light, and that rail
   must come up only *after* panel init — verified on-panel (mock mode: ring breathes orange/red while
   heating); see [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
