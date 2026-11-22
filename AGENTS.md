@@ -6,11 +6,13 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 > **Status:** implementation in progress — the component (a Material-3-style radial thermostat with a local
 > `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel test config are built
 > and compile clean (`esphome compile`,
-> ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0), and the firmware has been flashed to the
-> reference CrowPanel (currently running the `mock: true` config; the standby dim → wake cycle was verified on
-> it with a 45 s timeout); on-hardware testing against a real HA
-> climate entity is pending. This file is the working document for the project (agent-facing); a user-facing
-> README will be written once the project shape is settled.
+> ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0, zero warnings), and the firmware has been
+> flashed to the reference CrowPanel (currently running a real-HA config; the standby dim → wake cycle was
+> verified with a 45 s timeout). The first real-HA field test is done: HA integration/offline diagnosis and
+> mode/fan-mode control verified on the panel, and it surfaced the setpoint service-parameter bug (fixed —
+> troubleshooting/setpoint-calls-silently-dropped-by-ha.md; the pair-send fix awaits on-panel re-verification).
+> This file is the working document for the project (agent-facing); the user-facing README lives at
+> README.md — keep it in sync with AGENTS.md.
 
 ## Troubleshooting
 
@@ -223,12 +225,12 @@ any input wakes it.
 **Still open:** none — all design items decided, and the component is implemented (see section 4 for the
 version-specific findings that shaped it; the version-tolerance decision is in section 1). The UI can be
 exercised without a real HA server via the widget's
-`mock: true` option (a local HA simulation), which is what the reference CrowPanel currently runs. Remaining
-work: verify rendering/controls against a real HA climate entity (including live verification of the
-brightness-entity following — the bench panel's wifi secrets are placeholders, so mock mode never receives
-the pushes), document the font-size pairing for
-non-480 panels, stand up the multi-version config+compile matrix and state the supported ESPHome line
-(internals report option D), then write the user-facing README.
+`mock: true` option (a local HA simulation). Remaining
+work: finish the real-HA on-panel verification (the first field test verified HA integration and
+mode/fan control; re-verify the setpoint pair-send fix, and live verification of the
+brightness-entity following has not happened yet), stand up the multi-version config+compile matrix
+(internals report option D — the README already states the supported line). The user-facing README
+exists (README.md) — keep it in sync as the project evolves.
 
 **Backlog (tracked, to tackle later):**
 
@@ -731,6 +733,7 @@ Builder now. CLI remains the interface for component development.
 ```
 .
 ├── AGENTS.md
+├── README.md                # user-facing docs (what/why, setup, common issues)
 ├── LICENSE
 ├── example.yaml             # full reference consumer config (CrowPanel; validated)
 ├── components/
