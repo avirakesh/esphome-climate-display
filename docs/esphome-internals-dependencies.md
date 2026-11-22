@@ -30,6 +30,7 @@ when they do.
 | `esphome.codegen` (`cg`), `esphome.config_validation` (`cv`), `esphome.const` | `__init__.py` throughout | The documented external-component surface |
 | `api::CustomAPIDevice` — `subscribe_homeassistant_state()`, `call_homeassistant_service()`, `is_connected()` | `climate_display.h:12`, `climate_display.cpp` | Documented hook for custom components. Good news: 2026.9.1 carries **both** `StringRef` and `std::string` callback overloads (`custom_api_device.h:137–194`), so the read path compiles against either generation's signature |
 | `binary_sensor::BinarySensor`, `rotary_encoder::RotaryEncoderSensor`, `font::Font` classes | `__init__.py:54,56,61`, `climate_display.h:24-25` | Stable public component classes; only inline methods used, so no link-time coupling |
+| `light.automation.validate_color` + `components.const.css_colors.CSS_COLORS` | imported in `lvgl_compat.py`, used by the ambient color option | ESPHome's "CSS name or `0xRRGGBB`" color surface (the same one the built-in light color options use). Kept behind the compat module anyway, so a move fails in the one version-anchored place |
 | `esphome/core/defines.h`, `log.h`, `helpers.h`, `macros.h` | C++ throughout | Core build glue; `VERSION_CODE` + `ESPHOME_VERSION_CODE` (`macros.h`, `version.h`) are the *documented* version-guard mechanism for external components |
 
 ### 1.2 LVGL Python internals (the fragile core — no stability promise)

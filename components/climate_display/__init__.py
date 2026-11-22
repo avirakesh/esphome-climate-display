@@ -36,7 +36,9 @@ An optional ``ambient_light`` (e.g. the CrowPanel's WS2812 ring) tracks the
 HVAC action: pulsing (breathing) orange/red while heating, pulsing blue
 while cooling, off in every other action. The effect name is selectable
 with ``ambient_effect`` (default ``pulse``; any effect the light defines -
-on an addressable light e.g. an ``addressable_lambda`` "spin").
+on an addressable light e.g. an ``addressable_lambda`` "spin"), and the two
+action colors with ``ambient_heat_color`` / ``ambient_cool_color`` (a CSS
+color name or ``0xRRGGBB``).
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -91,10 +93,12 @@ from .lvgl_compat import (
     CONF_MAIN,
     add_define,
     add_lv_use,
+    CSS_COLORS,
     lv_add,
     lv_expr,
     LvCompound,
     LvType,
+    validate_color,
     Widget,
     WidgetType,
 )
@@ -126,6 +130,8 @@ CONF_FONT_MODE_ICON = "font_mode_icon"
 CONF_BACKLIGHT = "backlight"
 CONF_AMBIENT_LIGHT = "ambient_light"
 CONF_AMBIENT_EFFECT = "ambient_effect"
+CONF_AMBIENT_HEAT_COLOR = "ambient_heat_color"
+CONF_AMBIENT_COOL_COLOR = "ambient_cool_color"
 CONF_ACTIVE_BRIGHTNESS = "active_brightness"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
@@ -175,6 +181,14 @@ def _brightness(value):
     )
 
 
+def _ambient_color(value):
+    # A CSS color name or a 0xRRGGBB value - the same surface ESPHome's own
+    # light color options take - resolved to the 0xRRGGBB integer the C++
+    # side splits into the light's RGB channels.
+    color = validate_color(value)
+    return color if isinstance(color, int) else CSS_COLORS[color]
+
+
 # Plain dict (not a cv.Schema): LVGL merges this into the obj schema, which
 # requires dict-based schemas.
 SCHEMA = {
@@ -215,16 +229,22 @@ SCHEMA = {
     # standby.
     cv.Optional(CONF_BACKLIGHT): cv.use_id(LightState),
     # Ambient action LEDs (optional): a light entity (e.g. an ESPHome
-    # esp32_rmt_led_strip WS2812 ring) driven from the HVAC action -
-    # pulsing orange/red while heating, pulsing blue while cooling,
-    # off in every other action. The light should define the built-in
-    # "pulse" effect (the breathing look); the widget sets effect+color.
+    # esp32_rmt_led_strip WS2812 ring) driven from the HVAC action - the
+    # configured effect over the configured action color while heating /
+    # cooling, off in every other action. The light should define the
+    # built-in "pulse" effect (the breathing look); the widget sets
+    # effect+color.
     cv.Optional(CONF_AMBIENT_LIGHT): cv.use_id(LightState),
     # Effect name for the ambient cue (matched case-insensitively against
     # the light's effects; the light must define one with this name).
     # Default "pulse"; any ESPHome light effect works - on an addressable
     # light e.g. an addressable_lambda "spin" or "scanner".
     cv.Optional(CONF_AMBIENT_EFFECT, default="pulse"): cv.string,
+    # Action-LED colors: a CSS color name or a 0xRRGGBB value (the same
+    # surface ESPHome's light color options take). Defaults: orange/red
+    # while heating, blue while cooling.
+    cv.Optional(CONF_AMBIENT_HEAT_COLOR, default=0xFF4D1A): _ambient_color,
+    cv.Optional(CONF_AMBIENT_COOL_COLOR, default=0x1A8CFF): _ambient_color,
     cv.Optional(CONF_STANDBY_TIMEOUT, default="5min"):
         cv.positive_time_period_milliseconds,
     # Backlight levels: an absolute integer 0-255 (the Home Assistant
@@ -396,6 +416,8 @@ class ClimateDisplayWidget(WidgetType):
         if (ambient := config.get(CONF_AMBIENT_LIGHT)) is not None:
             lv_add(var.set_ambient_light(await cg.get_variable(ambient)))
             lv_add(var.set_ambient_effect(config[CONF_AMBIENT_EFFECT]))
+            lv_add(var.set_ambient_heat_color(config[CONF_AMBIENT_HEAT_COLOR]))
+            lv_add(var.set_ambient_cool_color(config[CONF_AMBIENT_COOL_COLOR]))
         lv_add(var.set_standby_timeout(config[CONF_STANDBY_TIMEOUT]))
         for conf_key, level_setter, entity_setter in (
             (CONF_ACTIVE_BRIGHTNESS, "set_active_brightness", "set_active_brightness_entity"),

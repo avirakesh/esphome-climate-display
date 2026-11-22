@@ -219,13 +219,16 @@ any input wakes it.
   stays off and a re-lit one is re-driven).
 - **Ambient action LEDs:** the optional `ambient_light:` widget option (any light entity; on the 1.46" the
   WS2812 ring — 8 pixels on GPIO48, `esp32_rmt_led_strip`) tracks the HVAC action: the built-in `pulse`
-  effect (the breathing look) on an orange/red color while `heating`, on a blue color while `cooling`,
+  effect (the breathing look) on the heating color while `heating`, on the cooling color while `cooling`,
   `turn_off` for every other action (idle/off/fan/dry/unknown, pre-first-push). Driven from the housekeeping
   poll (`sync_ambient_`, equality-gated against a last-commanded cache like the backlight), so it follows
-  real HA pushes and mock mode alike. Colors are fixed component constants for now; the effect name is
-  the `ambient_effect` widget option (default `pulse`, matched case-insensitively against the light's
+  real HA pushes and mock mode alike. The cue is configurable on both axes: the effect name is the
+  `ambient_effect` widget option (default `pulse`, matched case-insensitively against the light's
   effects — an `addressable_lambda` "spin" (rotating dark pixel, tinted by the action color) is
-  mock-verified on the 1.46"). Board-side, the 1.46"
+  mock-verified on the 1.46"), and the colors are `ambient_heat_color` / `ambient_cool_color`
+  (a CSS color name or `0xRRGGBB`, validated/resolved by the light component's color helper — see
+  `lvgl_compat.py` — defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`, stored as `0xRRGGBB` members
+  and split into the light's 0.0–1.0 RGB channels at command time). Board-side, the 1.46"
   ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels to light, and that rail
   must come up only *after* panel init — verified on-panel (mock mode: ring breathes orange/red while
   heating); see [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
@@ -286,7 +289,8 @@ components/
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
   `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, standby
   `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` — the levels are int-or-entity-id,
-  discriminated by YAML type, optional `font`, optional `mock` for a local HA
+  discriminated by YAML type, ambient `ambient_light`/`ambient_effect`/`ambient_heat_color`/
+  `ambient_cool_color`, optional `font`, optional `mock` for a local HA
   simulation, and optional dev-only `screenshot_after` — see the screenshot module below); the
   `required_component` hook requires the `api`
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
@@ -430,8 +434,10 @@ The consuming device needs:
 - (Optional, ambient LEDs) a `light:` entity for addressable action LEDs referenced as `ambient_light:` —
   it pulses (ESPHome's built-in `pulse` effect) orange/red while heating, blue while cooling, and stays
   off otherwise; the light must define the `pulse` effect (CrowPanel 1.46": `esp32_rmt_led_strip`, 8 px
-  WS2812 on GPIO48). On the 1.46" the config must also drive the ring's power gate: GPIO17 HIGH (a `switch`
-  `restore_mode: ALWAYS_OFF` + a `switch.turn_on` from `on_boot` **after** panel init — powering the rail
+  WS2812 on GPIO48). `ambient_effect` swaps the effect, `ambient_heat_color`/`ambient_cool_color`
+  the two colors (CSS name or `0xRRGGBB`). On the 1.46" the config must also drive the ring's power
+  gate: GPIO17 HIGH (a `switch` `restore_mode: ALWAYS_OFF` + a `switch.turn_on` from `on_boot`
+  **after** panel init — powering the rail
   during init garbles the LCD; asserting at setup time also needs `on_boot priority: -1000`, see the
   two LED-ring troubleshooting entries)
 - `lvgl:` component with at least one page (plus the panel's fonts) — a page is
@@ -535,6 +541,10 @@ lvgl:
             # standby_brightness: 51  # optional: standby level, 0-255 int or an HA entity id
             # active_brightness: 255  # optional: active level, same forms (unset: leave the
             #                         # light alone outside standby; entity: follow it live)
+            # ambient_light: ambient_ring   # optional: a light for the action LEDs
+            # ambient_effect: pulse         # optional: cue effect by name (any the light defines)
+            # ambient_heat_color: 0xFF4D1A  # optional: action colors (CSS name or 0xRRGGBB)
+            # ambient_cool_color: 0x1A8CFF
             # hvac_modes: [off, heat, cool, heat_cool]  # optional fallback (default: [off, heat, cool]);
             #                                            # the entity's own list takes over once HA pushes it
             # fan_modes: [off, low, medium, high]       # optional fallback (default: [] — fan control hidden

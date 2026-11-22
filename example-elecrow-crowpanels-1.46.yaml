@@ -402,15 +402,20 @@ lvgl:
             #                          # standby_brightness: input_number.panel_standby_brightness
             # active_brightness: 255   # or: active_brightness: input_number.panel_brightness
 
-            # Ambient action LEDs (optional): the ring breathes orange/red
-            # while heating, blue while cooling, and stays off for every
-            # other action. Needs the "pulse" effect on the light (above).
+            # Ambient action LEDs (optional): the ring shows the heating
+            # color while heating, the cooling color while cooling, and
+            # stays off for every other action. Needs the "pulse" effect
+            # on the light (above).
             ambient_light: ambient_ring
             # Effect name for the action cue (default: pulse - the
             # breathing look). Any effect the light defines works; on an
             # addressable ring an addressable_lambda "spin" (a rotating
             # dark pixel over the action tint) is a nice alternative.
             # ambient_effect: pulse
+            # Action colors (default orange/red and blue). A CSS color
+            # name or a 0xRRGGBB value.
+            # ambient_heat_color: 0xFF4D1A
+            # ambient_cool_color: 0x1A8CFF
 
             # Development options:
             #   mock: true    - simulate HA locally (no server needed)

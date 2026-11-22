@@ -1,11 +1,12 @@
-"""Single aggregation point for ESPHome's LVGL Python-internals imports.
+"""Single aggregation point for ESPHome's Python-internals imports.
 
 Registering ``climate_display`` as an LVGL widget type builds on ESPHome's
 private LVGL machinery - the widget registry, the lvcode codegen DSL, the
 define/lv_use emission (see docs/esphome-internals-dependencies.md, section
 1.2). Those modules carry no stability promise: ESPHome's own widgets are
 their only intended consumer, and the internals are refactored between
-release families.
+release families. The same holds for the smaller helpers the component uses
+outside LVGL (the light component's color validator).
 
 So no other module in this component imports them directly: every internals
 symbol is re-exported from here, version-anchored. When an upgrade moves a
@@ -72,6 +73,26 @@ except ImportError as exc:
     _msg = (
         f"climate_display: could not import ESPHome's private LVGL widget "
         f"internals ({exc}). This component builds against ESPHome "
+        f"{'.'.join(str(p) for p in SUPPORTED_FROM)}- "
+        f"{'.'.join(str(p) for p in SUPPORTED_THROUGH)} (running "
+        f"{ESPHOME_VERSION}); update components/climate_display/lvgl_compat.py "
+        f"to the moved symbol's new location, or pin a supported ESPHome "
+        f"version."
+    )
+    LOGGER.error("%s", _msg)
+    raise ImportError(_msg) from exc
+
+try:
+    # The color surface for the ambient action-LED options: the light
+    # component's "CSS name or 0xRRGGBB" validator and the CSS table used to
+    # resolve a name to a value. Not LVGL internals, but the aggregation rule
+    # is the same - these are ESPHome helper locations, not a public API.
+    from esphome.components.const.css_colors import CSS_COLORS
+    from esphome.components.light.automation import validate_color
+except ImportError as exc:
+    _msg = (
+        f"climate_display: could not import ESPHome's light color helpers "
+        f"({exc}). This component builds against ESPHome "
         f"{'.'.join(str(p) for p in SUPPORTED_FROM)}- "
         f"{'.'.join(str(p) for p in SUPPORTED_THROUGH)} (running "
         f"{ESPHOME_VERSION}); update components/climate_display/lvgl_compat.py "

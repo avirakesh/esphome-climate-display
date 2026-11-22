@@ -27,8 +27,9 @@ pip on the ring, and the mode/fan cards.*
 - **Standby:** after 5 minutes without knob input (configurable) the panel backlight dims; any
   input wakes it. The dim/active brightness levels can be absolute values or Home Assistant
   entities the panel follows live.
-- **Ambient LEDs** (optional `ambient_light:`): an addressable LED ring breathes orange/red while
-  the climate is heating and blue while it is cooling, and stays off otherwise.
+- **Ambient LEDs** (optional `ambient_light:`): an addressable LED ring breathes (or spins, or
+  whatever effect you pick) in your heating color while the climate is heating and in your
+  cooling color while it is cooling, and stays off otherwise.
 - **Mock mode** (`mock: true`) simulates HA locally, so the whole UI can be exercised on the panel
   with no server at all — handy while wiring and testing.
 
@@ -146,6 +147,10 @@ lvgl:
             # standby_brightness: 51   # 0-255 int, or an HA entity id to follow
             # active_brightness: 255   # same forms; unset = leave the light
             #                          # alone outside standby
+            # ambient_light: ambient_ring  # a light for the action LEDs
+            # ambient_effect: pulse   # cue effect by name (any the light defines)
+            # ambient_heat_color: 0xFF4D1A  # action colors: CSS name or 0xRRGGBB
+            # ambient_cool_color: 0x1A8CFF
             # mock: true            # local HA simulation (panel testing)
 ```
 
@@ -164,10 +169,12 @@ Notes:
   immediately. The standby level is always capped at the active one.
 - **Ambient LEDs** (`ambient_light`) are any light entity; give it ESPHome's built-in `pulse`
   effect for the breathing look (e.g. an `esp32_rmt_led_strip` WS2812 ring). The panel drives
-  color + effect from the HVAC action: orange/red heating, blue cooling, off otherwise.
+  color + effect from the HVAC action: the heating color while heating, the cooling color while
+  cooling, off otherwise.
   `ambient_effect` picks the effect by name (default `pulse`) — any effect the light defines
   works; on an addressable ring, an `addressable_lambda` like a rotating dark pixel ("spin")
-  keeps the heat/cool tint.
+  keeps the action tint. `ambient_heat_color` / `ambient_cool_color` set the two colors
+  (a CSS name or `0xRRGGBB`; defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`).
   On the CrowPanel 1.46" the ring's power sits behind a gate transistor on GPIO17 — the example
   config drives it (OFF at setup, energized ~1.5 s after boot; powering it during panel init
   garbles the LCD).

@@ -494,24 +494,27 @@ void ClimateDisplay::sync_ambient_() {
   if (this->ambient_light_ == nullptr)
     return;
   // Same action->glow mapping the dial paints, minus the drying tint the
-  // LEDs do not carry: heat breathes orange/red, cool breathes blue,
-  // everything else (idle/off/fan/dry/unknown, and the pre-first-push
-  // state) leaves the ring off.
+  // LEDs do not carry: heating shows the configured heat color, cooling the
+  // configured cool color, everything else (idle/off/fan/dry/unknown, and
+  // the pre-first-push state) leaves the ring off.
   const std::string &action = this->vm_.hvac_action();
   const int want = action == "heating" ? AMBIENT_HEAT : action == "cooling" ? AMBIENT_COOL : AMBIENT_OFF;
   if (want == this->applied_ambient_)
     return;
   this->applied_ambient_ = want;
-  if (want == AMBIENT_HEAT) {
-    ESP_LOGI(TAG, "ambient: heating - pulsing orange/red");
-    this->ambient_light_->turn_on().set_rgb(1.0f, 0.30f, 0.10f).set_effect(this->ambient_effect_).perform();
-  } else if (want == AMBIENT_COOL) {
-    ESP_LOGI(TAG, "ambient: cooling - pulsing blue");
-    this->ambient_light_->turn_on().set_rgb(0.10f, 0.55f, 1.0f).set_effect(this->ambient_effect_).perform();
-  } else {
+  if (want == AMBIENT_OFF) {
     ESP_LOGI(TAG, "ambient: action '%s' - ring off", action.c_str());
     this->ambient_light_->turn_off().perform();
+    return;
   }
+  const uint32_t rgb = want == AMBIENT_HEAT ? this->ambient_heat_ : this->ambient_cool_;
+  ESP_LOGI(TAG, "ambient: %s - 0x%06X over the '%s' effect", action.c_str(), rgb,
+           this->ambient_effect_.c_str());
+  // The light's RGB channels are 0.0-1.0, so split the configured 0xRRGGBB.
+  this->ambient_light_->turn_on()
+      .set_rgb(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f)
+      .set_effect(this->ambient_effect_)
+      .perform();
 #endif
 }
 
