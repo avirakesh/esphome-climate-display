@@ -2,21 +2,15 @@
 
 Registering ``climate_display`` as an LVGL widget type builds on ESPHome's
 private LVGL machinery - the widget registry, the lvcode codegen DSL, the
-define/lv_use emission (see docs/esphome-internals-dependencies.md, section
-1.2). Those modules carry no stability promise: ESPHome's own widgets are
-their only intended consumer, and the internals are refactored between
-release families. The same holds for the smaller helpers the component uses
-outside LVGL (the light component's color validator).
-
-So no other module in this component imports them directly: every internals
-symbol is re-exported from here, version-anchored. When an upgrade moves a
-symbol, *this file alone* fails, with an error naming the supported line and
-the failing import - the one place to update on an ESPHome bump.
+define/lv_use emission (see docs/esphome-internals-dependencies.md) - plus a
+few helper locations outside LVGL (the light component's color validator).
+None of it carries a stability promise, so no other module in this component
+imports it directly: every symbol is re-exported from here, version-anchored.
+When an upgrade moves a symbol, *this file alone* fails, with an error naming
+the supported line and the failing import.
 
 Do not add ESPHome-internals imports elsewhere in the component; extend this
-module (with a fallback to the older path if one exists) instead. The C++
-side has the same seam for the firmware's LVGL version forks:
-``lvgl_compat.h``.
+module instead. The C++ side has the same seam: ``lvgl_compat.h``.
 """
 
 import logging
@@ -66,10 +60,9 @@ try:
     from esphome.components.lvgl.types import LvCompound, LvType
     from esphome.components.lvgl.widgets import Widget, WidgetType
 except ImportError as exc:
-    # The loader logs a failed component-module import and then surfaces the
-    # much later "Unknown widget type" (troubleshooting/
-    # external-components-local-path.md), so the full explanation belongs
-    # here, at the failing import.
+    # The loader would surface this only as the much later "Unknown widget
+    # type" (troubleshooting/external-components-local-path.md), so the full
+    # explanation belongs here, at the failing import.
     _msg = (
         f"climate_display: could not import ESPHome's private LVGL widget "
         f"internals ({exc}). This component builds against ESPHome "
@@ -83,10 +76,9 @@ except ImportError as exc:
     raise ImportError(_msg) from exc
 
 try:
-    # The color surface for the ambient action-LED options: the light
-    # component's "CSS name or 0xRRGGBB" validator and the CSS table used to
-    # resolve a name to a value. Not LVGL internals, but the aggregation rule
-    # is the same - these are ESPHome helper locations, not a public API.
+    # The light component's "CSS name or 0xRRGGBB" color validator and the
+    # CSS table. Not LVGL internals, but the aggregation rule is the same:
+    # these are ESPHome helper locations, not a public API.
     from esphome.components.const.css_colors import CSS_COLORS
     from esphome.components.light.automation import validate_color
 except ImportError as exc:
@@ -102,10 +94,9 @@ except ImportError as exc:
     LOGGER.error("%s", _msg)
     raise ImportError(_msg) from exc
 
-# Soft-gated on purpose (unlike the symbols above): this component calls
-# add_lv_use only for the dev-only screenshot_after capture, so a release
-# where that binding moved must degrade the capture, not break the user's
-# whole config. Callers must check for None.
+# Soft-gated on purpose: only the dev-only screenshot_after calls it, so a
+# release where the binding moved must degrade the capture, not break the
+# user's config. Callers must check for None.
 try:
     from esphome.components.lvgl.defines import add_lv_use
 except ImportError:

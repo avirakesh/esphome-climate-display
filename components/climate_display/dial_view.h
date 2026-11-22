@@ -85,27 +85,23 @@ class DialView {
   /// fill, the state-glow bands (skipped for variant 0, the plain variant),
   /// and the dial track ring. Variant index = glow tint index + 1.
   void bake_background_(int variant);
-  /// LV_EVENT_SIZE_CHANGED handler for the parent: records the widget's
-  /// resolved box when it differs from the build-time seed (sub-page px
-  /// sizes, or a panel whose seed codegen could not resolve). The rebuild
-  /// itself is deferred to poll_pending_box_ - see the note there.
+  /// LV_EVENT_SIZE_CHANGED handler for the parent: records the resolved box
+  /// when it differs from the build-time seed. The rebuild itself is
+  /// deferred - see poll_pending_box_ and the pending_*_ fields.
   static void on_size_changed_(lv_event_t *event);
   void apply_box_(int32_t w, int32_t h);
-  /// The ink metrics of ``letter`` in ``font`` (all zeros when the font or
-  /// the glyph is unavailable).
+  /// The ink metrics of ``letter`` in ``font`` (all zeros when either is
+  /// unavailable).
   GlyphInk ink_for_(const lv_font_t *font, uint32_t letter) const;
-  /// The action label's y offset: derived from the fonts' ink metrics and
-  /// geom_.action_ink_gap (action ink bottom -> digits ink top), so the
-  /// vertical rhythm of the center stack holds when the user's font sizes do
+  /// The action label's y offset, derived from the fonts' ink metrics plus
+  /// geom_.action_ink_gap, so the vertical rhythm holds when font sizes do
   /// not scale exactly with the dial. Falls back to geom_.action_y without
-  /// usable ink metrics.
+  /// usable metrics.
   int32_t action_y_() const;
-  /// The target row's y offset, the same derivation below the digits
-  /// (digits ink bottom -> target ink top).
+  /// The target row's y offset, the same derivation below the digits.
   int32_t target_y_() const;
-  /// The offline pill's height: at least geom_.pill_h, but never smaller
-  /// than its (unscaled, LVGL-default) label font's line height plus a
-  /// breathing gap - a scaled-down pill must still fit its fixed text.
+  /// The offline pill's height: geom_.pill_h, but never below its
+  /// (unscaled, LVGL-default) label font's line height plus a gap.
   int32_t pill_h_() const;
   /// Re-align the objects whose placement is font-metric-derived (after
   /// attach, a font change, or a box rebuild).
@@ -136,12 +132,11 @@ class DialView {
   static void format_(float value, char *buf, size_t size);
 
   lv_obj_t *parent_{nullptr};
-  /// The latest box reported by LV_EVENT_SIZE_CHANGED (0: none pending), and
-  /// the box seen on the previous poll: the rebuild fires only once a value
-  /// is stable across a poll, because boot-time layout passes report
-  /// transient sizes, and resizing from inside LVGL's layout pass re-enters
-  /// layout (a boot crash loop under the task watchdog - see
-  /// troubleshooting/resize-rebuild-inside-layout-crash.md).
+  /// The latest box from LV_EVENT_SIZE_CHANGED (0: none pending) and the
+  /// previous poll's: the rebuild fires only on a value stable across a
+  /// poll, because boot-time layout passes report transient sizes and
+  /// resizing inside the layout pass re-enters layout (troubleshooting/
+  /// resize-rebuild-inside-layout-crash.md).
   int32_t pending_w_{0};
   int32_t pending_h_{0};
   int32_t checked_w_{0};
@@ -150,20 +145,14 @@ class DialView {
   /// design base) and corrected to the widget's resolved box by apply_box_
   /// when they differ.
   DialGeometry geom_{DialGeometry::from_base(CLIMATE_DISPLAY_BASE_SIZE)};
-  /// Pre-baked background: the dark panel fill, the state glow (concentric
-  /// solid-fill annuli — a real full-panel radial gradient blows the task
-  /// watchdog) and the dial track, baked into an RGB565 draw buffer (PSRAM)
-  /// per glow tint and shown through one canvas object. The plain variant
-  /// (index 0; glow tint index + 1 is the buffer index) bakes at attach —
-  /// the guaranteed base every session shows — and each glow variant bakes
-  /// lazily on first use, keeping the eager PSRAM cost at one buffer
-  /// instead of BG_VARIANT_COUNT. Live bands would be re-drawn by every
-  /// partial refresh (any dirty rect intersects an object spanning the
-  /// panel, and full-circle masks are the software renderer's most
-  /// expensive primitive on this board); a canvas swap on an action change
-  /// is a pointer assignment and its per-refresh blit is a memcpy-class
-  /// copy. The canvas is always visible — the track lives in the bake too,
-  /// and the parent's plain bg fill can't show it.
+  /// Pre-baked background: the dark panel fill, the state-glow edge vignette
+  /// (concentric solid-fill annuli — a true full-panel radial gradient blows
+  /// the task watchdog) and the dial track, baked into one RGB565 draw buf
+  /// per glow tint (PSRAM) and shown through one canvas. Variant 0 (plain)
+  /// bakes at attach, glow variants lazily on first use. Live bands would be
+  /// re-drawn by every partial refresh; a canvas swap is a pointer
+  /// assignment. The canvas is never hidden — the dial track lives in the
+  /// bake too.
   static constexpr int GLOW_TINT_COUNT = 3;  // heat, cool, dry
   static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;
   lv_obj_t *bg_canvas_{nullptr};
@@ -175,21 +164,18 @@ class DialView {
   /// Current-temperature pip on the ring (translucent, above the zone arcs,
   /// below the setpoint handles). Hidden until a current temperature exists.
   lv_obj_t *pip_current_{nullptr};
-  /// The pip's radial-gradient descriptor. A member because LVGL stores the
-  /// pointer (the style keeps ``&grad``, it does not copy the struct): a
-  /// function-local static would be aliased by every DialView instance, so
-  /// two widgets would share one descriptor.
+  /// The pip's radial-gradient descriptor. The style stores the pointer, so
+  /// it must outlive create_pip_: a member (a function-local static would be
+  /// shared by every DialView instance).
   lv_grad_dsc_t pip_grad_{};
   lv_obj_t *handle_target_{nullptr};
   lv_obj_t *handle_low_{nullptr};
   lv_obj_t *handle_high_{nullptr};
-  /// The handles' colored center dots (children of the handles): shown while
-  /// a handle's control is SELECTED (selection adds the dot and the white
-  /// outline; handles never change size at any focus state), making
-  /// obvious which setpoint the encoder is driving. Their
-  /// color follows the handle's ring (the target's follows the mode); their
-  /// visibility is driven by render_focus_ (lv_obj_add/clear_flag are
-  /// internally change-guarded, so no gating cache is needed).
+  /// The handles' colored center dots (children of the handles, riding their
+  /// position and hidden state): shown while a handle's control is SELECTED.
+  /// Handles never change size — the outline/dot cues carry focus alone.
+  /// Their color follows the handle's ring; visibility is driven by
+  /// render_focus_ (flag writes are internally change-guarded).
   lv_obj_t *handle_dot_target_{nullptr};
   lv_obj_t *handle_dot_low_{nullptr};
   lv_obj_t *handle_dot_high_{nullptr};
@@ -211,16 +197,15 @@ class DialView {
   lv_obj_t *mode_card_label_{nullptr};
   /// The mode card's Material 3 icon(s): a centered flex row of one or two
   /// icon labels (shown when the icon font is set and the mode has a
-  /// mapping; the text label is used otherwise). heat_cool fills both labels
-  /// so the flame and the snowflake can carry different colors.
+  /// mapping). heat_cool fills both labels so the flame and the snowflake
+  /// can carry different colors.
   lv_obj_t *mode_icon_row_{nullptr};
   lv_obj_t *mode_card_icon_{nullptr};
   lv_obj_t *mode_card_icon2_{nullptr};
   /// Hidden while the entity exposes no fan modes.
   lv_obj_t *fan_card_{nullptr};
-  /// Fan card contents in a flex row: a Material 3 fan glyph (when the icon
-  /// font is set; the fan_off variant while the fan mode is off) next to the
-  /// fan mode text.
+  /// Fan card contents in a flex row: a Material 3 fan glyph next to the
+  /// fan mode text (the fan_off variant while the fan mode is off).
   lv_obj_t *fan_row_{nullptr};
   lv_obj_t *fan_icon_{nullptr};
   lv_obj_t *fan_card_label_{nullptr};

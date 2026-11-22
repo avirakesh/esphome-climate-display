@@ -178,21 +178,17 @@ Notes:
   them locally, so this works with HA disconnected and in mock mode too. A bound number owns its
   level from its first publish; out-of-range values clamp. The standby level is always capped at
   the active one.
-- **Ambient LEDs** (`ambient_light`) are any light entity; give it ESPHome's built-in `pulse`
-  effect for the breathing look (e.g. an `esp32_rmt_led_strip` WS2812 ring). The panel drives
-  color + effect from the HVAC action: the heating color while heating, the cooling color while
-  cooling, off otherwise.
-  `ambient_effect` picks the effect by name (default `pulse`) — any effect the light defines
-  works; on an addressable ring, an `addressable_lambda` like a rotating dark pixel ("spin")
-  keeps the action tint. `ambient_heat_color` / `ambient_cool_color` set the two colors
-  (a CSS name or `0xRRGGBB`; defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`), and
-  `ambient_brightness` the level — a `0-255` int; unset leaves whatever level the light has
-  (set it from HA). `ambient_brightness_number` instead binds one of the device's number
-  entities (a slider in HA, followed locally, like the backlight levels). The effect rides on
-  top of that level (`pulse`'s breath is an envelope over it).
-  On the CrowPanel 1.46" the ring's power sits behind a gate transistor on GPIO17 — the example
-  config drives it (OFF at setup, energized ~1.5 s after boot; powering it during panel init
-  garbles the LCD).
+- **Ambient LEDs** (`ambient_light`): any light entity — e.g. an `esp32_rmt_led_strip` WS2812
+  ring. The panel drives color and effect from the HVAC action: heating color while heating,
+  cooling color while cooling, off otherwise. `ambient_effect` picks the effect by name
+  (default `pulse`, ESPHome's built-in breathing look; an `addressable_lambda` like a rotating
+  dark pixel "spin" works too, keeping the action tint). `ambient_heat_color` /
+  `ambient_cool_color` set the two colors (CSS name or `0xRRGGBB`; defaults orange/red
+  `0xFF4D1A` and blue `0x1A8CFF`); `ambient_brightness` sets the 0–255 level (unset: the
+  light's own level stands) or `ambient_brightness_number` binds one of the device's number
+  entities, like the backlight levels. The effect rides on top of that level — `pulse`'s
+  breath is an envelope over it. On the CrowPanel 1.46" the ring's power sits behind a
+  GPIO17 gate that must come up only after panel init — the example config drives it.
 
 ## Using the knob
 

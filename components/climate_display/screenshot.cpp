@@ -21,8 +21,8 @@ constexpr const char *TAG = "climate_display.screenshot";
 }  // namespace
 
 void Screenshot::setup(uint32_t delay_seconds) {
-  // One-shot: this LVGL build has no LV_TIMER_ONCE flag, so a repeat count of
-  // one makes the timer fire once and then stop (the idiom lv_async uses).
+  // One-shot: no LV_TIMER_ONCE flag in this LVGL build, so a repeat count
+  // of one makes the timer fire once and stop.
   this->timer_ = lv_timer_create(&Screenshot::on_timer_, static_cast<uint32_t>(delay_seconds) * 1000, this);
   lv_timer_set_repeat_count(this->timer_, 1);
   ESP_LOGI(TAG, "screenshot armed: capturing in %lu s", static_cast<unsigned long>(delay_seconds));
@@ -53,13 +53,11 @@ void Screenshot::capture_() {
   const uint32_t h = snap->header.h;
   const uint32_t stride = snap->header.stride;
   const uint32_t bytes = stride * h;
-  // The on-wire byte order of the RGB565 pixels (the LVGL 9.5/9.6 fork and
-  // why the buffer's configured format beats the draw buf header live in
-  // lvgl_compat.h's rgb565_data_swapped).
+  // On-wire byte order of the RGB565 pixels (see rgb565_data_swapped in
+  // lvgl_compat.h).
   const uint32_t swap = rgb565_data_swapped(snap->header.cf) ? 1 : 0;
-  // The host parses this line (tools/screenshot.py): addr is where the pixel
-  // data lives, bytes = stride * h is the exact size to read, and swap tells
-  // it the on-wire byte order of each 16-bit RGB565 pixel (derived above).
+  // The host parses this line (tools/screenshot.py): addr + bytes = stride*h
+  // is the exact read, and swap gives the pixel byte order.
   ESP_LOGI(TAG,
            "screenshot ready: addr=0x%08lX w=%lu h=%lu stride=%lu cf=rgb565 swap=%lu bytes=%lu "
            "(read it with tools/screenshot.py over JTAG)",

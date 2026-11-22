@@ -25,8 +25,8 @@ float clampf(float value, float lowest, float highest) {
   return value < lowest ? lowest : (value > highest ? highest : value);
 }
 
-/// Clamp a 0-255 brightness level (entity payloads and config values share
-/// this, so an out-of-range HA state never reaches the backlight call).
+/// Clamp a 0-255 brightness level (shared by config and entity payloads,
+/// so an out-of-range value never reaches the light call).
 int clamp_brightness(int level) { return level < 0 ? 0 : (level > 255 ? 255 : level); }
 
 }  // namespace
@@ -37,13 +37,10 @@ void ClimateViewModel::set_mode(const std::string &mode) {
   if (mode.empty())
     return;
   this->mode_ = mode;
-  // Any mode push is Home Assistant speaking authoritatively about the mode:
-  // it confirms (or overrides) an in-flight MODE-card commit.
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::MODE)
     this->clear_pending_adjust_();
-  // The set of selectable controls changed with the mode; remap the focus if
-  // it is no longer active (the setpoint controls differ per mode, and modes
-  // without a setpoint fall back to the always-present mode card).
+  // The mode changed the selectable controls; remap the focus if it is no
+  // longer active (modes without a setpoint fall back to the mode card).
   if (!this->control_active(this->focus_)) {
     if (this->heat_cool())
       this->focus_ = Control::HIGH;
@@ -51,9 +48,9 @@ void ClimateViewModel::set_mode(const std::string &mode) {
       this->focus_ = Control::TARGET;
     else
       this->focus_ = Control::MODE;
-    // A state push is not user input (last_input_time_ stays untouched), but
-    // an in-flight optimistic value must not survive the remap either: it
-    // was dialed into the control that just lost the focus.
+    // A push is not user input (last_input_time_ stays untouched), and a
+    // value dialed into the control that just lost focus must not survive
+    // the remap.
     this->clear_pending_adjust_();
   }
   this->touch_();
@@ -70,7 +67,6 @@ void ClimateViewModel::set_fan_mode(const std::string &mode) {
   if (mode.empty())
     return;
   this->fan_mode_ = mode;
-  // The push confirms (or overrides) an in-flight fan-card commit.
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::FAN)
     this->clear_pending_adjust_();
   this->touch_();
@@ -96,7 +92,6 @@ void ClimateViewModel::set_temperature(float value) {
     return;
   this->temperature_ = value;
   this->temperature_valid_ = true;
-  // The push confirms (or overrides) an in-flight TARGET commit.
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::TARGET)
     this->clear_pending_adjust_();
   this->touch_();
@@ -107,7 +102,6 @@ void ClimateViewModel::set_target_low(float value) {
     return;
   this->target_low_ = value;
   this->target_low_valid_ = true;
-  // The push confirms (or overrides) an in-flight LOW commit.
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::LOW)
     this->clear_pending_adjust_();
   this->touch_();
@@ -118,7 +112,6 @@ void ClimateViewModel::set_target_high(float value) {
     return;
   this->target_high_ = value;
   this->target_high_valid_ = true;
-  // The push confirms (or overrides) an in-flight HIGH commit.
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::HIGH)
     this->clear_pending_adjust_();
   this->touch_();
@@ -173,16 +166,14 @@ bool ClimateViewModel::setpoint_mode() const { return this->single_setpoint_mode
 
 ClimateViewModel::Intent ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {
   if (this->standby_) {
-    // Standby wake: the rotation is consumed — it wakes the display to
-    // IDLE, it does not start the highlight cycle.
-    this->wake_(now);
+    this->wake_(now);  // the rotation is consumed: it wakes, it does not highlight
     return Intent{};
   }
   this->last_input_time_ = now;
   this->last_user_input_ = now;
   const int dir = delta > 0 ? 1 : -1;
   if (this->ui_state_ == UiState::IDLE) {
-    // First rotation starts highlighting; each further detent cycles it.
+    // First rotation starts the highlight cycle; further detents cycle it.
     const auto order = this->control_order();
     this->set_state_(UiState::HIGHLIGHT, dir > 0 ? order.items[0] : order.items[order.count - 1], now);
     return Intent{};
@@ -191,20 +182,15 @@ ClimateViewModel::Intent ClimateViewModel::encoder_tick(int32_t delta, uint32_t 
     this->move_focus_(dir, now);
     return Intent{};
   }
-  // SELECTED: every detent commits right away. (Accumulating behind a pause
-  // used to batch the HA calls, but with the ~1 s confirmation round trip
-  // the commit dropped the preview back to the stale pushed value until the
-  // echo landed - a visible jump on every pause. Immediate commits plus the
-  // optimistic override keep the dialed value on screen; one service call
-  // per detent is well within what HA handles.)
+  // SELECTED: commit every detent right away, shown optimistically until HA
+  // confirms. Batching behind a pause was tried - with HA's ~1 s round trip
+  // the preview snapped back to the stale value on every pause (AGENTS.md §1).
   return this->commit_encoder_(delta);
 }
 
 void ClimateViewModel::press(uint32_t now) {
   if (this->standby_) {
-    // Standby wake: the press is consumed (it wakes to IDLE; it does not
-    // select even if a control would be highlighted).
-    this->wake_(now);
+    this->wake_(now);  // consumed: it wakes, it does not select
     return;
   }
   this->last_input_time_ = now;
@@ -212,11 +198,10 @@ void ClimateViewModel::press(uint32_t now) {
   if (this->ui_state_ == UiState::HIGHLIGHT)
     this->set_state_(UiState::SELECTED, this->focus_, now);
   else if (this->ui_state_ == UiState::SELECTED)
-    // Unselect: every detent already went out, so there is nothing to
-    // commit; the in-flight optimistic value stays displayed (same focus)
-    // until Home Assistant confirms it.
+    // Unselect: every detent already went out, nothing to commit; the
+    // in-flight value (same focus) stays displayed until HA confirms.
     this->set_state_(UiState::HIGHLIGHT, this->focus_, now);
-  // IDLE: press does nothing; rotation starts highlighting.
+  // IDLE: press does nothing.
 }
 
 void ClimateViewModel::tick(uint32_t now) {
@@ -245,8 +230,7 @@ ControlOrder ClimateViewModel::control_order() const {
   order.items[order.count++] = Control::MODE;
   if (this->fan_mode_enabled())
     order.items[order.count++] = Control::FAN;
-  // Modes without a setpoint (auto, dry, fan_only, off) offer no setpoint
-  // control at all - HA sets no target temperature in them.
+  // Modes without a setpoint contribute no setpoint control.
   return order;
 }
 
@@ -255,27 +239,20 @@ bool ClimateViewModel::control_active(Control control) const {
     case Control::MODE:
       return true;
     case Control::FAN:
-      // The fan control only exists when the entity exposes fan modes.
       return this->fan_mode_enabled();
     case Control::TARGET:
-      // TARGET is the single-setpoint control; it exists only in heat/cool
-      // (HA has no target temperature in auto/dry/fan_only/off).
       return this->single_setpoint_mode();
     case Control::LOW:
     case Control::HIGH:
       return this->heat_cool();
   }
-  // Exhaustive over Control: a new enumerator must add its case here (-Wswitch
-  // flags this function). Unknown values are not active.
+  // Exhaustive over Control (-Wswitch flags new enumerators).
   return false;
 }
 
 void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
-  if (focus != this->focus_) {
-    // An in-flight optimistic override belongs to the control the user was
-    // adjusting; it must never be shown (or built on) for a different one.
-    this->clear_pending_adjust_();
-  }
+  if (focus != this->focus_)
+    this->clear_pending_adjust_();  // an override must never show for another control
   this->ui_state_ = state;
   this->focus_ = focus;
   this->last_input_time_ = now;
@@ -284,11 +261,9 @@ void ClimateViewModel::set_state_(UiState state, Control focus, uint32_t now) {
 
 void ClimateViewModel::wake_(uint32_t now) {
   this->standby_ = false;
-  // Any input wakes to IDLE: the interaction state is reset (with the
-  // default 5 min standby timeout the 30 s idle timeout has long returned
-  // to IDLE; forcing it matters only for a shorter configured timeout,
-  // where standby can arrive mid-interaction), and both inactivity timers
-  // re-anchor on the wake input.
+  // Any input wakes to IDLE - normally the 30 s idle timeout already got
+  // there; forcing it matters when a short standby timeout arrives
+  // mid-interaction. Both inactivity timers re-anchor on the wake input.
   this->set_state_(UiState::IDLE, this->focus_, now);
   this->last_user_input_ = now;
 }
@@ -305,8 +280,7 @@ void ClimateViewModel::move_focus_(int dir, uint32_t now) {
   int next = (static_cast<int>(index) + dir) % static_cast<int>(order.count);
   if (next < 0)
     next += static_cast<int>(order.count);
-  // Same HIGHLIGHT state, different focus: routed through set_state_ so the
-  // focus change also drops any stale in-flight ticks.
+  // Routed through set_state_ so the focus change also drops the override.
   this->set_state_(UiState::HIGHLIGHT, order.items[static_cast<uint8_t>(next)], now);
 }
 
@@ -323,22 +297,20 @@ bool ClimateViewModel::focused_value_valid() const {
       // String lists, always committable.
       return true;
   }
-  // Exhaustive over Control: see control_active().
+  // Exhaustive; see control_active().
   return false;
 }
 
 ClimateViewModel::Intent ClimateViewModel::commit_encoder_(int32_t ticks) {
   Intent intent;
   if (ticks == 0)
-    return intent;  // nothing was dialed in
-  // The optimistic override only mirrors a write that will actually go out
-  // (the wiring drops what it can't: an unreachable HA, or a setpoint the
-  // entity never gave a value for).
+    return intent;
+  // Only mirror a write that will actually go out (the wiring drops what it
+  // can't: an unreachable HA, or a setpoint the entity never gave a value for).
   const bool optimistic = (this->mock_ || this->connected_) && this->focused_value_valid();
   if (this->focus_ == Control::MODE || this->focus_ == Control::FAN) {
-    // Advance the mode by the detent's ticks (negative allowed). MODE
-    // cycles hvac_modes, FAN cycles fan_modes; consecutive detents cycle
-    // from the value the previous one committed, not the stale pushed one.
+    // Cycle the mode list (hvac_modes or fan_modes) by the detent's ticks;
+    // consecutive detents build on the previous commit, not the stale push.
     const bool fan = this->focus_ == Control::FAN;
     const std::vector<std::string> &modes = fan ? this->fan_modes_ : this->hvac_modes_;
     const std::string &current = this->effective_mode_(fan);
@@ -378,9 +350,8 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_(int32_t ticks) {
       break;
     case Control::MODE:
     case Control::FAN:
-      break;  // cycled as lists above; unreachable here
+      break;  // cycled as lists above
   }
-  // A Control with no setpoint write path sends nothing.
   if (intent.type == Intent::Type::NONE)
     return intent;
   intent.value = this->clamp_setpoint(this->focus_, this->effective_setpoint_(this->focus_) + delta);
@@ -459,8 +430,8 @@ float ClimateViewModel::control_value_(Control control) const {
 
 void ClimateViewModel::start_mock() {
   this->mock_ = true;
-  // Seed a state through the same setters real HA state pushes use, so the
-  // simulation exercises exactly the same path.
+  // Seed through the same setters real HA pushes use: the simulation
+  // exercises exactly the same path.
   this->mock_current_ = MOCK_INITIAL_CURRENT_TEMPERATURE;
   this->set_current_temperature(this->mock_current_);
   this->set_mode("heat");
@@ -468,9 +439,8 @@ void ClimateViewModel::start_mock() {
   this->set_target_low(MOCK_INITIAL_TARGET_LOW);
   this->set_target_high(MOCK_INITIAL_TARGET_HIGH);
   this->set_hvac_action("heating");
-  // Seed a fan mode when a fan_modes list is configured: no attribute push
-  // arrives in mock mode, so the configured list is what the simulation
-  // cycles.
+  // No attribute pushes arrive in mock mode: seed a fan mode from the
+  // configured list when there is one.
   if (!this->fan_modes_.empty())
     this->set_fan_mode(this->fan_modes_.front());
 }

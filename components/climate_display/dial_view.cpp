@@ -109,12 +109,11 @@ int glow_index_for_action_(const std::string &action) {
 /// The glow tints, in the order of glow_index_for_action_().
 const lv_color_t GLOW_TINTS[] = {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR};
 
-/// The Material Symbols codepoints (as UTF-8) of the HVAC mode icon. The icon
-/// font (see the widget's font_mode_icon) carries these glyphs — the official
-/// Material Symbols codepoints, so any full Material Symbols font works;
-/// modes without a mapping fall back to the card's text label. The second
-/// glyph is only set for heat_cool: a two-color pair (red flame, blue
-/// snowflake) that needs a label per glyph, unlike a single colored label.
+/// The HVAC mode icons as Material Symbols codepoints (UTF-8) - any full
+/// Material Symbols font carries these glyphs; modes without a mapping fall
+/// back to the card's text label. The second glyph is only set for
+/// heat_cool: its two-color pair (red flame, blue snowflake) needs a label
+/// per glyph.
 std::pair<const char *, const char *> mode_icon_(const std::string &mode) {
   if (mode == "off")
     return {"\uF8C7", nullptr};  // power_settings_new
@@ -166,34 +165,29 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
   // --- state background (first child: draws behind everything) ------------------
-  // The dark panel fill, the state-glow edge vignette and the dial track are
-  // static per action tint, so they are baked once into one RGB565 draw buf
-  // per tint (PSRAM) and shown through a single canvas: live bands/track
-  // would be re-drawn by every partial refresh (their boxes intersect any
-  // dirty rect) and 480px circle masks are the SW renderer's most expensive
-  // primitive on this board. Variant 0 (no glow) covers idle/off: the canvas
-  // can never be hidden, because the dial track is part of the bake.
+  // Panel fill, glow vignette and dial track are baked per action tint and
+  // shown through one canvas: live bands would be re-drawn by every partial
+  // refresh (their boxes intersect any dirty rect) and 480 px circle masks
+  // are the SW renderer's most expensive primitive on this board
+  // (troubleshooting/full-panel-radial-gradient-watchdog.md). Only the plain
+  // variant bakes here - it is the base every session shows, so it is
+  // guaranteed before any PSRAM-tight glow bake can fail; the glow variants
+  // bake lazily in render_background_.
+  // NB: this bake's cost lands before the mock/screenshot timers are created,
+  // and a fixed-delay capture point shifts one mock tick when attach's cost
+  // changes - see troubleshooting/screenshot-capture-mock-tick-skew.md.
   this->bg_canvas_ = lv_canvas_create(parent);
   set_clickable(this->bg_canvas_, false);
   set_scrollable(this->bg_canvas_, false);
-  // Bake only the plain variant (0) here: it is the base every session shows
-  // (idle/off/unknown map to it, and the canvas can never be hidden), and
-  // baking it first guarantees it exists before any PSRAM-tight glow bake can
-  // fail. The glow variants bake lazily on first use in render_background_
-  // (eagerly = 4 x 460,800 B of PSRAM; a typical session needs ~2 live).
-  // NB: this bake's cost lands before the mock/screenshot timers are created
-  // (the setters run after set_obj), and the fixed-delay capture point shifts
-  // one mock tick when attach's cost changes - see
-  // troubleshooting/screenshot-capture-mock-tick-skew.md.
+  // Eagerly baking all four variants would cost 4 x 460,800 B of PSRAM;
+  // a typical session needs ~2 live.
   this->bake_background_(0);
 
-  // The widget's width/height styles are applied by codegen *after*
-  // set_obj() (confirmed in the generated main.cpp), so the box only
-  // resolves at the first layout. Record size changes and rebuild from the
-  // housekeeping poll once settled (DialView::poll_pending_box_): a rebuild
-  // run synchronously in the event re-enters layout and crash-looped the
-  // boot. user_data is `this` - safe under the lifetime invariant (widget
-  // objects live until reboot; see the ClimateDisplay class comment).
+  // The width/height styles are applied by codegen after set_obj(), so the
+  // box only resolves at the first layout. Size changes are recorded and
+  // rebuilt from the housekeeping poll once settled - a rebuild run
+  // synchronously in the event re-enters layout and crash-looped the boot
+  // (troubleshooting/resize-rebuild-inside-layout-crash.md).
   lv_obj_add_event_cb(parent, &DialView::on_size_changed_, LV_EVENT_SIZE_CHANGED, this);
 
   // --- heat-zone arc + cool-zone arc (on top of the baked track) ---------------
@@ -326,10 +320,8 @@ void DialView::attach(lv_obj_t *parent) {
 // --- background baking -----------------------------------------------------------------
 
 // The glow's stacked band opacities: the widths are geometry
-// (geom_.glow_band_width - the bands span from the track's inner edge out to
-// geom_.glow_outer, each ending at glow_outer), and stacked opacities read
-// as a gradient. The opacities are not a pixel dimension, so they live
-// here; each stays >= ~16 because the RGB565 blend rounds smaller steps
+// (geom_.glow_band_width), the opacities are not a pixel dimension so they
+// live here. Each stays >= ~16 because the RGB565 blend rounds smaller steps
 // away (troubleshooting/glow-bands-invisible-low-opa.md), and stacked bands
 // beat a true full-panel radial gradient because that trips the task
 // watchdog (troubleshooting/full-panel-radial-gradient-watchdog.md).
@@ -337,12 +329,10 @@ static const lv_opa_t GLOW_BAND_OPAS[DialGeometry::GLOW_BAND_COUNT] = {18, 24, 3
 
 void DialView::bake_background_(int variant) {
   // Variant index = glow tint index + 1; variant 0 is the plain (unglowed)
-  // panel. One opaque RGB565 image per variant (LVGL allocates draw bufs
-  // from PSRAM when the panel is large): variant 0 bakes at attach, the
-  // glow variants bake lazily on first use. On allocation failure log and
-  // leave the slot null: the canvas is only repointed after a successful
-  // allocation, so a failed bake can never leave the panel on a half-
-  // baked or unintended variant.
+  // panel. Draw bufs come from PSRAM on large panels; on allocation failure
+  // log and leave the slot null - the canvas is only repointed after a
+  // successful bake, so a failed bake can never leave the panel on a
+  // half-baked or unintended variant.
   lv_draw_buf_t *buf =
       lv_draw_buf_create(this->geom_.panel_w, this->geom_.panel_h, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
   if (buf == nullptr) {
@@ -398,10 +388,9 @@ void DialView::bake_background_(int variant) {
 // --- geometry correction on a resolved box ----------------------------------------
 
 void DialView::on_size_changed_(lv_event_t *event) {
-  // Record only: the layout pass that is firing this event is still running,
-  // and boot-time passes report transient intermediate sizes (the first
-  // synchronous-rebuild attempt here crash-looped the boot under the task
-  // watchdog). The rebuild waits for poll_pending_box_.
+  // Record only: this event fires inside a still-running layout pass, and
+  // boot passes report transient sizes. The rebuild waits for
+  // poll_pending_box_.
   auto *self = static_cast<DialView *>(lv_event_get_user_data(event));
   auto *parent = static_cast<lv_obj_t *>(lv_event_get_target(event));
   const int32_t w = lv_obj_get_width(parent), h = lv_obj_get_height(parent);
@@ -473,15 +462,13 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
 
-  // Re-bake the background for the new box. The old draw bufs must be freed
-  // only *after* the canvas has been re-pointed at the new ones:
+  // Re-bake the background for the new box. The old draw bufs may only be
+  // freed after the canvas has been re-pointed at the new ones:
   // lv_canvas_set_draw_buf drops the image-cache entry of the src it
-  // replaces by resolving that src's type, so destroying the buffer the
-  // canvas still points at first makes it read a freed header - LVGL logs
-  // "image src ... invalid magic" and it is a use-after-free read. Stash the
-  // old bufs, bake the new ones (each set_draw_buf then drops a still-live
-  // src), then free the stashed ones. Everything here is on the single
-  // main-loop task, so no render can observe the intermediate state.
+  // replaces by resolving that src's type, so freeing the buffer the canvas
+  // still points at first is a use-after-free read (troubleshooting/
+  // canvas-drawbuf-freed-before-repoint.md). Stash the old, bake the new
+  // (each set_draw_buf then drops a still-live src), then free the stash.
   lv_draw_buf_t *old_bufs[BG_VARIANT_COUNT];
   for (int i = 0; i < BG_VARIANT_COUNT; i++) {
     old_bufs[i] = this->bg_bufs_[i];
@@ -597,23 +584,19 @@ void DialView::render(const ClimateViewModel &vm) {
 }
 
 void DialView::render_background_(const ClimateViewModel &vm) {
-  // The state background: swap the pre-baked glow panel when the action's
-  // tint changes (swapping buffers is a pointer change, while live
-  // full-panel arcs would repaint on every partial refresh). The canvas is
-  // never hidden: the dial track lives in the bake, so variant 0 (plain)
-  // covers idle/off.
+  // The state background: swap the pre-baked panel when the action's tint
+  // changes. The canvas is never hidden: the dial track lives in the bake,
+  // so idle/off use the plain variant.
   const int glow = glow_index_for_action_(vm.hvac_action());
   if (glow == this->drawn_glow_)
     return;
   const int variant = glow + 1;
-  // Glow variants bake on first use (attach baked only the plain base).
-  // The bake repoints the canvas and fills it in one synchronous pass, so
-  // no refresh can see a half-drawn variant.
+  // Glow variants bake on first use; the bake repoints the canvas and fills
+  // it in one synchronous pass, so no refresh can see a half-drawn variant.
   if (this->bg_bufs_[variant] == nullptr)
     this->bake_background_(variant);
-  // Accept the new tint only when a buffer exists to show it: a failed
-  // bake leaves the previous variant on the canvas and keeps drawn_glow_,
-  // so the next render retries.
+  // Accept the new tint only when a buffer exists: a failed bake keeps
+  // drawn_glow_, so the next render retries.
   if (this->bg_bufs_[variant] == nullptr)
     return;
   this->drawn_glow_ = glow;
@@ -733,10 +716,8 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     set_hidden(this->mode_icon_row_, false);
     set_hidden(this->mode_card_label_, true);
   } else {
-    // The cache stores the RAW mode, not the formatted text: card_label_
-    // only runs when the mode actually changed. The label text is a pure
-    // function of the raw mode, so unchanged raw means unchanged text — the
-    // gate can only ever skip redundant formatting.
+    // Cache holds the RAW mode: the label text is a pure function of it, so
+    // an unchanged raw value means card_label_ would produce the same text.
     if (mode != this->drawn_mode_label_) {
       this->drawn_mode_label_ = mode;
       lv_label_set_text(this->mode_card_label_, card_label_(mode).c_str());
@@ -761,9 +742,8 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
   }
   if (fan_enabled) {
     // displayed_fan_mode() returns by value (it may be a preview): take it
-    // once. The label cache stores the raw mode (formatting only runs on a
-    // real change). The fan glyph is a function of the fan mode alone
-    // (off vs. not), so it refreshes in the same gate — no second cache.
+    // once. Same raw-value label cache as the mode card; the fan glyph
+    // (off vs. not) rides the same gate.
     const std::string fan = vm.displayed_fan_mode();
     if (fan != this->drawn_fan_label_) {
       this->drawn_fan_label_ = fan;
@@ -803,10 +783,10 @@ void DialView::render_temperature_(const ClimateViewModel &vm) {
 }
 
 void DialView::render_action_(const ClimateViewModel &vm) {
-  // The HVAC action, first letter capitalized (the reference shows "Idle").
-  // The cache stores the raw pushed value (capitalize_ would allocate on
-  // every render otherwise); the empty-action "--" is also the label's
-  // creation text, so the initial "" state needs no write.
+  // The HVAC action, first letter capitalized. The cache holds the raw
+  // pushed value (capitalize_ would allocate on every render); the empty
+  // action's "--" is the label's creation text, so the initial state needs
+  // no write.
   const std::string &action = vm.hvac_action();
   if (action == this->drawn_action_)
     return;
@@ -842,8 +822,8 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
   // writes are internally change-guarded - no gating cache needed).
   for (lv_obj_t *dot : {this->handle_dot_target_, this->handle_dot_low_, this->handle_dot_high_})
     set_hidden(dot, true);
-  // Cards rest at their resting surface/label tone; the selected card gets a
-  // brighter fill and label below.
+  // Cards rest at their resting surface/label tone; the selected card gets
+  // a brighter fill and label below.
   lv_obj_set_style_bg_color(this->mode_card_, CARD_BG_COLOR, 0);
   lv_obj_set_style_bg_color(this->fan_card_, CARD_BG_COLOR, 0);
   // The mode card's icon is always tinted by the mode (heat red, cool blue,
@@ -900,8 +880,7 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
       } else if (!mode_icon_shown)
         lv_obj_set_style_text_color(this->mode_card_label_, TEXT_COLOR, 0);
     } else {
-      // The dot plus the white outline is the whole selection cue: the
-      // handle never changes size, pressing only adds the dot.
+      // The dot plus the white outline is the whole selection cue.
       set_hidden(focus_dot, false);
     }
   } else if (vm.ui_state() == UiState::HIGHLIGHT) {
@@ -910,9 +889,8 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
       lv_obj_set_style_outline_opa(focus_obj, 160, 0);
       lv_obj_set_style_outline_pad(focus_obj, this->geom_.outline_highlight_card_pad, 0);
     } else {
-      // Handles read as small marks on the dark ring: a 2 px 63% outline is
-      // nearly invisible there, so highlight with a full-opacity ring - the
-      // outline alone is the cue, the handle stays at its resting size.
+      // Handles are small marks on the dark ring: a dim outline is nearly
+      // invisible there, so highlight with a full-opacity ring.
       lv_obj_set_style_outline_width(focus_obj, this->geom_.outline_highlight_handle_w, 0);
       lv_obj_set_style_outline_opa(focus_obj, LV_OPA_COVER, 0);
       lv_obj_set_style_outline_pad(focus_obj, this->geom_.outline_highlight_handle_pad, 0);
@@ -977,9 +955,8 @@ lv_obj_t *DialView::create_handle_(const lv_color_t &ring, lv_obj_t **dot) {
   set_scrollable(handle, false);
   set_hidden(handle, true);
   // The center dot: a child of the handle, so it rides the handle's position
-  // and hidden state, and stays centered on its own (aligned children
-  // re-align when the parent resizes; the dot size follows the box via
-  // apply_box_). Hidden until the handle's control is selected.
+  // and hidden state (its size follows the box via apply_box_). Hidden
+  // until the handle's control is selected.
   *dot = lv_obj_create(handle);
   lv_obj_remove_style_all(*dot);
   lv_obj_set_size(*dot, this->geom_.handle_dot_size, this->geom_.handle_dot_size);
@@ -996,15 +973,12 @@ lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
   lv_obj_remove_style_all(pip);
   lv_obj_set_size(pip, this->geom_.pip_size, this->geom_.pip_size);
   lv_obj_set_style_radius(pip, LV_RADIUS_CIRCLE, 0);
-  // Soft-edged dot: a radial gradient from an opaque core to fully
-  // transparent at the pip's edge (percent coordinates: end circle centered
-  // in the object, its edge at 50% - i.e. the pip's edge; the area outside
-  // the end circle pads transparent, inside the core radius stays opaque).
-  // lv_grad_radial_init's end radius is the distance from the end center
-  // (center_x, center_y) to (to_x, to_y) - passing the center twice gives a
-  // zero radius and trips LVGL's assert (crash-loop on the render pass).
-  // The descriptor lives in pip_grad_ (see the header note): the style
-  // stores the pointer, so it must outlive this function.
+  // Soft-edged dot: a radial gradient, opaque core to fully transparent at
+  // the pip's edge. Note lv_grad_radial_init's end radius is the distance
+  // from the end center to (to_x, to_y) - passing the center twice gives a
+  // zero radius and trips LVGL's assert (troubleshooting/
+  // radial-gradient-zero-end-radius.md). The descriptor lives in pip_grad_:
+  // the style stores the pointer, so it must outlive this function.
   lv_grad_radial_init(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100), LV_GRAD_CENTER,
                       LV_GRAD_EXTEND_PAD);
   lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, this->geom_.pip_core_radius);
@@ -1030,11 +1004,10 @@ float DialView::angle_for_(float temp) const {
 void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float temp) {
   // Skip unchanged placements: lv_obj_align invalidates the dot's box even
   // for the same position, and any invalidation drags a re-draw of every
-  // object that intersects it. The dial range participates because it
-  // feeds angle_for_; the value fields only matter while visible (hidden
-  // callers pass a dummy), and this object is the only writer of the dot's
-  // hidden flag — a raw hide elsewhere would desync the cache and make a
-  // later re-show be skipped.
+  // intersecting object. The dial range participates because angle_for_
+  // feeds on it. This is the only writer of the dot's hidden flag - a raw
+  // hide elsewhere would desync the cache and make a later re-show be
+  // skipped.
   RingDotState &cache = this->ring_dots_[which];
   const float vmin = this->vm_ != nullptr ? this->vm_->min_temperature() : 0.0f;
   const float vmax = this->vm_ != nullptr ? this->vm_->max_temperature() : 0.0f;
@@ -1081,13 +1054,12 @@ DialView::GlyphInk DialView::ink_for_(const lv_font_t *font, uint32_t letter) co
 
 // --- font-metric-derived center-stack placement -----------------------------------
 //
-// The action label and target row sit at fixed geometry offsets only as a
-// fallback: the real placement derives from the fonts' ink metrics so the
-// vertical rhythm (ink gaps) holds when the user scales the fonts without an
-// exactly proportional line height - fonts' ascent/descent ratios differ
-// across sizes and families, and the geometry constants encode one font
-// family's metrics at 480. At the design pairing (the reference fonts at
-// 480) the derivation reproduces the design constants exactly.
+// The action label and target row use the fixed geometry offsets only as a
+// fallback: the real placement derives from the fonts' ink metrics, so the
+// vertical rhythm (ink gaps) holds when the user scales fonts without a
+// proportional line height (those ratios differ across font families, and
+// the geometry constants encode one family's metrics at 480). At the design
+// pairing the derivation reproduces the design constants exactly.
 
 int32_t DialView::action_y_() const {
   const lv_font_t *large = this->font_large_ == nullptr ? nullptr : this->font_large_->get_lv_font();
@@ -1117,9 +1089,9 @@ int32_t DialView::target_y_() const {
 }
 
 int32_t DialView::pill_h_() const {
-  // The pill's label carries the (fixed-size) LVGL default font: a shrunk
-  // pill must never clip it. Design height wins whenever it clears the text
-  // (at 480: 28 >= 17 + 4, pixels unchanged).
+  // The pill's label carries the fixed-size LVGL default font, so a shrunk
+  // pill must never clip it; the design height wins whenever it clears the
+  // text.
   const lv_font_t *lf = lv_obj_get_style_text_font(this->offline_pill_, LV_PART_MAIN);
   const int32_t min_h = (lf == nullptr ? 0 : lf->line_height) + 4;
   return std::max(this->geom_.pill_h, min_h);
@@ -1137,10 +1109,9 @@ void DialView::relayout_stack_() {
 // --- fit warnings -------------------------------------------------------------------
 //
 // The dial geometry scales with the box, the fonts are user-supplied
-// compile-time sizes: a consumer that resizes the widget without scaling the
-// fonts gets text that no longer fits. Geometry can't fix that (the fonts are
-// fixed), so say so once - the fix is the font sizes (roughly scale them with
-// the widget, e.g. x0.75 for a 360 box on a 480 panel).
+// compile-time sizes: resize the widget without scaling the fonts and the
+// text no longer fits. Geometry can't fix that, so say so once - the fix is
+// the font sizes (roughly x0.75 for a 360 box on a 480 panel).
 
 void DialView::warn_fit_() {
   // A text box is inside the ring when its worst corner clears the circle of
@@ -1170,12 +1141,10 @@ void DialView::warn_fit_() {
   }
   if (outside_ring(lv_obj_get_width(this->target_row_), lv_obj_get_height(this->target_row_), this->target_y_()))
     report += "target row overflows the dial ring; ";
-  // Cards have fixed sizes: their content (icon row or text, for the mode
-  // card) overflows past a card's edge when wider or taller than it. The
-  // fan card's text is entity-driven ("Medium", "Sleep", ... - any length),
-  // and icon fonts are fixed px sizes like the text fonts, so height
-  // overflows are as common as width ones on a shrunken dial. Checked only
-  // while actually shown.
+  // Cards have fixed sizes: their content overflows past a card's edge when
+  // wider or taller than it. Fan text is entity-driven (any length), and
+  // icon fonts are fixed px sizes like the text fonts. Checked only while
+  // actually shown.
   lv_obj_t *mode_content = nullptr;
   if (lv_obj_is_visible(this->mode_icon_row_))
     mode_content = this->mode_icon_row_;
@@ -1202,8 +1171,8 @@ void DialView::layout_temp_() {
   //
   // A label's LV_SIZE_CONTENT box is only recomputed in a layout pass, so
   // measuring right after set_text would see the *previous* text's width -
-  // and on the very first state render there has been no pass at all (widths
-  // 0, column over the digits). Flush the pending layout before measuring.
+  // 0 on the very first render. Flush the pending layout before measuring
+  // (troubleshooting/first-render-overlapping-temperature-column.md).
   lv_obj_update_layout(this->temp_int_label_);
   const int32_t w_int = lv_obj_get_width(this->temp_int_label_);
   const int32_t w_unit = lv_obj_get_width(this->temp_unit_label_);

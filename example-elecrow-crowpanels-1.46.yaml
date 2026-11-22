@@ -32,11 +32,9 @@ esphome:
 
   on_boot:
     # -1000 = the scheduler's AFTER constant: run after all component
-    # setup(). The board rails are ALWAYS_ON switches driven by their own
-    # setup() (see the switch block); component-control actions queued
-    # here at the vendor examples' priority 800 never reach raw-GPIO
-    # outputs - and the ring rail must come up only after the panel is
-    # initialized (see troubleshooting/on-boot-priority-drops-component-writes.md).
+    # setup(). Component-control actions queued at the vendor examples'
+    # priority 800 never reach raw-GPIO outputs, and the ring rail must
+    # come up only after panel init (troubleshooting/on-boot-priority-drops-component-writes.md).
     priority: -1000
     then:
       # Backlight once the encoder lines have settled.
@@ -117,8 +115,8 @@ output:
 switch:
   # Board rails driven by their OWN component setup (restore_mode), like
   # the vendor Arduino writes them in setup(): an output.turn_on queued
-  # from on_boot before the output component's setup is silently dropped
-  # (raw-GPIO outputs do not latch pre-setup writes).
+  # from on_boot before the output's setup() is silently dropped (raw-GPIO
+  # outputs do not latch pre-setup writes).
   - platform: gpio
     id: vcc_5
     name: "VCC_5 Control"
@@ -386,14 +384,13 @@ lvgl:
             # fan_modes: []   # empty hides the fan control until the
             #                 # entity exposes fan modes
 
-            # Standby (defaults shown): after standby_timeout without any
-            # encoder/press input the backlight light drops to
-            # standby_brightness; any input wakes the display back to idle
-            # (the wake input is consumed) and restores the active level.
-            # Brightness values are absolute integers 0-255; active_brightness
-            # unset keeps the widget from driving the light outside standby.
-            # Without backlight nothing visibly dims; set standby_timeout: 0s
-            # to disable standby.
+            # Standby (defaults shown): after standby_timeout without knob
+            # input the backlight drops to standby_brightness; any input
+            # wakes to idle (the wake input is consumed) and restores the
+            # active level. Levels are absolute ints 0-255; without
+            # active_brightness the widget leaves the light alone outside
+            # standby. Without backlight nothing visibly dims;
+            # standby_timeout: 0s disables standby.
             backlight: display_backlight
             # standby_timeout: 5min
             # standby_brightness: 51   # = 20% of 255

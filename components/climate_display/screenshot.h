@@ -10,16 +10,14 @@
 namespace esphome::climate_display {
 
 /// Development-only: after a configurable delay, snapshot the active LVGL
-/// screen into a draw buffer that is kept alive for the device's lifetime
-/// (never freed) and log its address, dimensions, stride and byte count.
-/// The host reads that memory over JTAG (OpenOCD) and turns it into a PNG —
-/// see tools/screenshot.py.
+/// screen into a draw buffer that is never freed, and log its address,
+/// dimensions, stride and byte count. The host reads that memory over JTAG
+/// (OpenOCD) and turns it into a PNG — see tools/screenshot.py.
 ///
-/// Unlike a console-streaming approach this does no serial I/O, no on-device
-/// PNG encoding and touches no peripheral interrupts: it is just a snapshot
-/// and a log line, so it cannot disturb the console. The whole module is
-/// compiled out when CLIMATE_DISPLAY_SCREENSHOT is not defined (set by the
-/// widget's ``screenshot_after`` option).
+/// It is just a snapshot and one log line — no serial pixel transfer, no
+/// on-device PNG encoding — so it cannot disturb the console. The whole
+/// module is compiled out unless CLIMATE_DISPLAY_SCREENSHOT is defined (by
+/// the widget's ``screenshot_after`` option).
 class Screenshot {
  public:
   /// Arm a one-shot capture: ``delay_seconds`` after boot, snapshot the active

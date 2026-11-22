@@ -375,14 +375,13 @@ lvgl:
             # fan_modes: []   # empty hides the fan control until the
             #                 # entity exposes fan modes
 
-            # Standby (defaults shown): after standby_timeout without any
-            # encoder/press input the backlight light drops to
-            # standby_brightness; any input wakes the display back to idle
-            # (the wake input is consumed) and restores the active level.
-            # Brightness values are absolute integers 0-255; active_brightness
-            # unset keeps the widget from driving the light outside standby.
-            # Without backlight nothing visibly dims; set standby_timeout: 0s
-            # to disable standby.
+            # Standby (defaults shown): after standby_timeout without knob
+            # input the backlight drops to standby_brightness; any input
+            # wakes to idle (the wake input is consumed) and restores the
+            # active level. Levels are absolute ints 0-255; without
+            # active_brightness the widget leaves the light alone outside
+            # standby. Without backlight nothing visibly dims;
+            # standby_timeout: 0s disables standby.
             backlight: display_backlight
             # standby_timeout: 5min
             # standby_brightness: 51   # = 20% of 255

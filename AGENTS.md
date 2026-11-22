@@ -3,22 +3,26 @@
 An [ESPHome external component](https://esphome.io/components/external_components/) that renders the state of a
 Home Assistant climate entity on an ESP32/ESP8266 display.
 
-> **Status:** implementation in progress — the component (a Material-3-style radial thermostat with a local
+> **Status:** implementation in progress. The component (a Material-3-style radial thermostat with a local
 > `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel test config are built
-> and compile clean (`esphome compile`,
-> ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0, zero warnings), and the firmware has been
-> flashed to the reference CrowPanel (currently running a real-HA config; the standby dim → wake cycle was
-> verified with a 45 s timeout). The first real-HA field test is done: HA integration/offline diagnosis and
-> mode/fan-mode control verified on the panel, and it surfaced the setpoint service-parameter bug (fixed —
-> troubleshooting/setpoint-calls-silently-dropped-by-ha.md; the pair-send fix awaits on-panel re-verification).
-> A second test panel — the CrowPanel **1.46" HMI** (ESP32-S3, 360×360 round, SPI `ili9xxx`/ST77961; test
-> config `config/test-146.yaml`) — runs the component in mock mode end-to-end (JTAG screenshot verified the
-> rescaled dial, mode/fan cards and center stack at 360 px); it exercised the off-design rescale path for the
-> first time and surfaced the canvas draw-buf use-after-free (fixed —
-> troubleshooting/canvas-drawbuf-freed-before-repoint.md). The board's ambient WS2812 ring is wired into the
-> component (`ambient_light:` action LEDs, verified breathing on-panel in mock mode) — that integration
-> surfaced two board gotchas, both fixed and documented (troubleshooting/on-boot-priority-drops-component-writes.md,
-> troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
+> and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0, zero
+> warnings). On-panel status:
+>
+> - **CrowPanel 2.1" (reference):** flashed, currently running a real-HA config; the standby dim → wake
+>   cycle was verified with a 45 s timeout. First real-HA field test done: HA integration/offline diagnosis
+>   and mode/fan-mode control verified on the panel; it surfaced the setpoint service-parameter bug (fixed —
+>   troubleshooting/setpoint-calls-silently-dropped-by-ha.md; the pair-send fix awaits on-panel
+>   re-verification).
+> - **CrowPanel 1.46" HMI (second test panel):** ESP32-S3, 360×360 round, SPI `ili9xxx`/ST77961; test config
+>   `config/test-146.yaml`. Runs the component in mock mode end-to-end (JTAG screenshot verified the
+>   rescaled dial, mode/fan cards and center stack at 360 px) — the first exercise of the off-design
+>   rescale path, which surfaced the canvas draw-buf use-after-free (fixed —
+>   troubleshooting/canvas-drawbuf-freed-before-repoint.md). The board's ambient WS2812 ring is wired into
+>   the component (`ambient_light:` action LEDs, verified breathing on-panel in mock mode); that
+>   integration surfaced two board gotchas, both fixed and documented
+>   (troubleshooting/on-boot-priority-drops-component-writes.md,
+>   troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
+>
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
 
@@ -70,23 +74,25 @@ any input wakes it.
     alternative transport (e.g. when the broker is independent of HA).
 - **Display: LVGL panel.** Rendering goes through ESPHome's `lvgl:` component (labels/widgets), not raw
   `display:` drawing.
-- **Basic control (two-way).** The device is also a basic remote: mode selection (the entity's `hvac_modes`
-  attribute; the configured `hvac_modes` list is only the startup fallback), fan mode selection (the entity's
-  `fan_modes` attribute; the fan control only exists when the entity exposes fan modes — the configured
-  `fan_modes` list is the startup fallback, empty by default, and also the only source in mock mode) and
-  setpoint adjustment — a single target setpoint in `heat`/`cool`, or the low/high pair in
-  `heat_cool` (per the HA climate docs no setpoint is settable in the other modes: `auto` "cannot
-  set a temperature", `dry` targets humidity, `fan_only`/`off` have none — those modes show no
-  setpoint control at all). These call HA climate actions via `CustomAPIDevice::call_homeassistant_service()`
-  (`climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with the **action's own
-  parameter names** — `temperature`, or `target_temp_low` / `target_temp_high` sent as a pair (the
-  untouched bound rides along, like HA's dual-setpoint dial); *not* the attribute names — see
-  [troubleshooting/setpoint-calls-silently-dropped-by-ha.md](troubleshooting/setpoint-calls-silently-dropped-by-ha.md)),
-  gated by `homeassistant_services: true` in `api:`. The round trip
-  closes itself: HA executes the action, the entity changes, and HA pushes the new state back to the same
-  `subscribe_homeassistant_state()` callbacks — no polling. The push takes ~1 s to land, so the committed value
-  is displayed optimistically (by the view model's pending override, see section 2) until the confirmed state
-  arrives; nothing is polled. Full remote (preset controls) is out of scope for now.
+- **Basic control (two-way).** The device is also a basic remote:
+  - **What it controls:** mode selection (the entity's `hvac_modes` attribute; the configured `hvac_modes`
+    list is only the startup fallback), fan mode selection (the entity's `fan_modes` attribute; fan control
+    only exists when the entity exposes fan modes — the configured `fan_modes` list is the startup fallback,
+    empty by default, and also the only source in mock mode) and setpoint adjustment — a single target
+    setpoint in `heat`/`cool`, or the low/high pair in `heat_cool`. No setpoint is settable in the other
+    modes (per the HA climate docs: `auto` "cannot set a temperature", `dry` targets humidity,
+    `fan_only`/`off` have none) — those modes show no setpoint control at all. Full remote (preset
+    controls) is out of scope for now.
+  - **How:** the actions go through `CustomAPIDevice::call_homeassistant_service()` — `climate.set_hvac_mode`,
+    `climate.set_fan_mode`, or `climate.set_temperature` with the **action's own parameter names** —
+    `temperature`, or `target_temp_low` / `target_temp_high` sent as a pair (the untouched bound rides
+    along, like HA's dual-setpoint dial); *not* the attribute names — see
+    [troubleshooting/setpoint-calls-silently-dropped-by-ha.md](troubleshooting/setpoint-calls-silently-dropped-by-ha.md))
+    — gated by `homeassistant_services: true` in `api:`.
+  - **The round trip closes itself:** HA executes the action, the entity changes, and HA pushes the new
+    state back to the same `subscribe_homeassistant_state()` callbacks — nothing is polled. The push takes
+    ~1 s to land, so the committed value is displayed optimistically (by the view model's pending override,
+    see section 2) until the confirmed state arrives.
   - **HA-side opt-in:** the user must check *"Allow the device to perform Home Assistant actions"* on the
     ESPHome integration's config page for this device. State subscriptions do not need this; actions do.
   - If HA is down, controls silently no-op (same failure mode as the frozen display).
@@ -109,65 +115,61 @@ any input wakes it.
   [`docs/esphome-internals-dependencies.md`](docs/esphome-internals-dependencies.md)).** Full
   ESPHome-version independence is off the table — widget registration rides LVGL's private Python
   machinery, the bundled LVGL version is pinned by the `lvgl:` component, and external components
-  have no min-version mechanism. The project instead maintains a **declared, tested supported
-  line** (`lvgl_compat.SUPPORTED_FROM/THROUGH`, currently **2026.9.0–2026.11.0**) and **stays on the
-  latest ESPHome release by default** (decided 2026-11-20): a new release is certified by full
-  compile plus an on-device cross-build screenshot diff on the reference panel, then the line is
-  extended (2026.11.0 certified this way 2026-11-20; it needed one component fix —
-  [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
-  — and bumped the bundled LVGL 9.5→9.6, so gate C++ on `LVGL_VERSION_MAJOR/MINOR`). Implemented: the internals surface is minimized (no codegen-time
-  display-config read — the geometry seeds from the design base and `DialView::apply_box_` corrects
-  at first layout), internals-dependent dev features are soft-gated (the screenshot's snapshot
-  `lv_use` degrades to a warning, never a config error), every internals import is aggregated
-  in `lvgl_compat.py` — the one file that fails on an upgrade that moves a symbol, and the first
-  thing to fix — and every firmware-side LVGL version fork is aggregated in its C++ mirror
-  `lvgl_compat.h`. Open: a multi-version config+compile matrix certifying the line (option D),
-  new `lvgl_compat.h` branches at each observed LVGL API fork (the 9.5→9.6 ones — flag setters,
-  RGB565 byte order — are in), and a "works with ESPHome …" statement in the README/example
-  configs.
-- **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
-  (one handle in `heat`/`cool`, low and high handles in `heat_cool`, none in the setpoint-less
-  modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
-  current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above
-  the zone arcs, below the handles), on a fixed dark
-  background (`#161616`, the track a darker `#0F0F0F`) carrying a **state glow**:
-  when the HVAC action is heating/cooling/drying, a round edge vignette tints the
-  panel border (heating red `#883F35`, cooling blue `#095677`, drying amber; hidden
-  for idle/off/fan/unknown). It is drawn as concentric solid-fill arc bands with
-  stacked opacities — a true full-panel radial gradient blows the task watchdog
-  ([troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md))
-  — and the whole background (panel fill + glow + dial track) is pre-baked into
-  one RGB565 image per glow variant, shown through a canvas: live full-panel
-  arcs make interaction sluggish (every partial refresh re-draws them).
-  The center stack (per the reference screenshot in
-  `config/`): the HVAC action above the current temperature (large digits, with the smaller decimal
-  digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
-  and the target (or the low–high range, "22.0 · 26.0") below it in a row; the HVAC mode and the fan
-  mode (when the entity exposes fan modes) sit in filled rounded-rectangle cards in the dial's
-  bottom gap — the mode at the reference's "−" position (left) and the fan at its "+" position
-  (right), centered as a pair (the mode card centers alone while the fan card is hidden); a red
-  "HA offline" pill shows when the API is disconnected. The center-stack text uses five optional
-  fonts (`font`,
-  `font_decimal`, `font_unit`, `font_text`, `font_chip` for the mode/fan card labels; the test
-  config defines Roboto 98/40/32/27/20 scaled from the screenshot's
-  Montserrat — Roboto's tabular default digits keep the temperature group
-  from re-centering as digits change); with the optional
-  `font_mode_icon` set the mode card shows a colored **Material 3 icon** and the fan card prefixes its
-  text with a neutral Material 3 fan glyph (`mode_fan`, or `mode_fan_off` while the fan mode is off) (Material Symbols
-  codepoints mapped per HVAC mode — flame for `heat`, snowflake for `cool`, power for `off`,
-  a red flame + blue snowflake pair for `heat_cool`, the auto_mode sparkle-circle for `auto`, air for `fan_only`,
-  a yellow sun for `dry`; tinted with the handle-ring zone colors, `off` dim, `dry` amber, the rest neutral) instead of its
-  text label, falling back to text for unmapped modes. The test config pulls
-  the font straight from Google's material-design-icons repo via the font
-  component's URL source (nothing vendored; first build downloads the 15 MB
-  variable TTF and caches it — ESPHome 2026.9.1 has no axis pinning, so the
-  default, outlined instance renders; to get filled icons or offline builds,
-  bake a static FILL=1 subset with fontTools instancer+subset and point
-  `file:` at that). The dial's
-  temperature range follows
-  the entity's `min_temp` / `max_temp` (pushed from HA), falling back to the configured
-  `min_temperature` / `max_temperature`. Preset mode is out of scope (follow-up, mainly useful on bigger
-  panels).
+  have no min-version mechanism. The approach:
+  - Maintain a **declared, tested supported line** (`lvgl_compat.SUPPORTED_FROM/THROUGH`, currently
+    **2026.9.0–2026.11.0**) and **stay on the latest ESPHome release by default** (decided 2026-11-20):
+    a new release is certified by full compile plus an on-device cross-build screenshot diff on the
+    reference panel, then the line is extended.
+  - 2026.11.0 was certified this way (2026-11-20); it needed one component fix —
+    [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
+    — and bumped the bundled LVGL 9.5→9.6, so gate C++ on `LVGL_VERSION_MAJOR/MINOR`.
+  - Implemented: the internals surface is minimized (no codegen-time display-config read — the geometry
+    seeds from the design base and `DialView::apply_box_` corrects at first layout); internals-dependent
+    dev features are soft-gated (the screenshot's snapshot `lv_use` degrades to a warning, never a
+    config error); every internals import is aggregated in `lvgl_compat.py` — the one file that fails
+    on an upgrade that moves a symbol, and the first thing to fix; every firmware-side LVGL version
+    fork is aggregated in its C++ mirror `lvgl_compat.h`.
+  - Open: a multi-version config+compile matrix certifying the line (option D); new `lvgl_compat.h`
+    branches at each observed LVGL API fork (the 9.5→9.6 ones — flag setters, RGB565 byte order — are
+    in); and a "works with ESPHome …" statement in the README/example configs.
+- **UI: a Material-3-style radial thermostat.**
+  - **The dial:** a 270° temperature dial with setpoint handles (one handle in `heat`/`cool`, low and high
+    handles in `heat_cool`, none in the setpoint-less modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
+    current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above the zone
+    arcs, below the handles).
+  - **The background:** fixed dark (`#161616`, the track a darker `#0F0F0F`) carrying a **state glow**:
+    when the HVAC action is heating/cooling/drying, a round edge vignette tints the panel border (heating
+    red `#883F35`, cooling blue `#095677`, drying amber; hidden for idle/off/fan/unknown). It is drawn as
+    concentric solid-fill arc bands with stacked opacities — a true full-panel radial gradient blows the
+    task watchdog
+    ([troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md))
+    — and the whole background (panel fill + glow + dial track) is pre-baked into one RGB565 image per
+    glow variant, shown through a canvas: live full-panel arcs make interaction sluggish (every partial
+    refresh re-draws them).
+  - **The center stack** (per the reference screenshot in `config/`): the HVAC action above the current
+    temperature (large digits, with the smaller decimal digit and the °C unit stacked in a right-hand
+    column, ink-aligned via the font's glyph metrics), and the target (or the low–high range,
+    "22.0 · 26.0") below it in a row. The HVAC mode and the fan mode (when the entity exposes fan modes)
+    sit in filled rounded-rectangle cards in the dial's bottom gap — the mode at the reference's "−"
+    position (left) and the fan at its "+" position (right), centered as a pair (the mode card centers
+    alone while the fan card is hidden). A red "HA offline" pill shows when the API is disconnected.
+  - **Fonts:** the center-stack text uses five optional fonts (`font`, `font_decimal`, `font_unit`,
+    `font_text`, `font_chip` for the mode/fan card labels; the test config defines Roboto 98/40/32/27/20
+    scaled from the screenshot's Montserrat — Roboto's tabular default digits keep the temperature group
+    from re-centering as digits change). With the optional `font_mode_icon` set, the mode card shows a
+    colored **Material 3 icon** instead of its text label (falling back to text for unmapped modes) and
+    the fan card prefixes its text with a neutral Material 3 fan glyph (`mode_fan`, or `mode_fan_off`
+    while the fan mode is off). Material Symbols codepoints mapped per HVAC mode: flame for `heat`,
+    snowflake for `cool`, power for `off`, a red flame + blue snowflake pair for `heat_cool`, the
+    auto_mode sparkle-circle for `auto`, air for `fan_only`, a yellow sun for `dry`; tinted with the
+    handle-ring zone colors, `off` dim, `dry` amber, the rest neutral. The test config pulls the font
+    straight from Google's material-design-icons repo via the font component's URL source (nothing
+    vendored; first build downloads the 15 MB variable TTF and caches it — ESPHome 2026.9.1 has no axis
+    pinning, so the default, outlined instance renders; to get filled icons or offline builds, bake a
+    static FILL=1 subset with fontTools instancer+subset and point `file:` at that).
+  - **Range:** the dial's temperature range follows the entity's `min_temp` / `max_temp` (pushed from
+    HA), falling back to the configured `min_temperature` / `max_temperature`. Preset mode is out of
+    scope (follow-up, mainly useful on bigger panels).
 - **Input: two — rotary and press — drive one selection state machine.** The reference board has a
   rotary encoder and a knob-press switch. The two inputs are interchangeable
   front ends for a single `IDLE` → `HIGHLIGHT` → `SELECTED` state machine (implemented in the pure
@@ -197,56 +199,61 @@ any input wakes it.
   Elecrow's own ESPHome examples use). LVGL's native focus-based `encoders:` indev is a possible alternative
   but not used.
 
-  **Standby (display dimming):** after 5 min without encoder/press input (`standby_timeout`, 0 disables) the
-  view model enters a `standby` state that overlays the interaction states — the only visible difference is
-  the backlight: the optional `backlight:` light entity (the panel backlight light, e.g. monochromatic over
-  the LEDC output) is driven to `standby_brightness` (default 51/255). Any input wakes to `IDLE` and the wake
-  input itself is consumed (it does not start the highlight cycle or select); the wake restores
-  `active_brightness`, or the level the light had before dimming when no active level is configured (with
-  `active_brightness` set, the widget *owns* the active level and drives the light to it continuously). Both
-  levels are an absolute int 0-255 (HA brightness scale); `active_brightness_number` /
-  `standby_brightness_number` instead carry each level on a **number entity of the device itself**
-  (`cv.use_id(number.Number)`, declared `platform: template` 0-255 with `restore_value: true` — HA
-  shows a slider, automations have a target). The widget listens via `add_on_state_callback`, feeds
-  the same view-model setters and re-applies the level immediately, even while dimmed — **locally**,
-  so the levels work with HA disconnected and in mock mode too; a bound number owns its level from
-  its first publish (`setup()` pushes the initial/restored value) and out-of-range values clamp.
-  **Ordering rule: the standby level never exceeds the active one** — static int pairs fail config
-  validation (`standby_brightness must not be higher than active_brightness`), and `standby_brightness()`
-  returns the *effective* value capped at the active level (raw kept, so raising active uncaps; number-fed
-  pairs can invert at runtime and are covered by the cap alone). The standby timeout anchors on user input
-  only (`last_user_input_`, separate from the idle timeout's `last_input_time_`): HA state pushes and the
-  idle-timeout `set_state_` never delay standby. Number-driven light commands are deferred until the
-  component setup pass completes ([troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)).
-  Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; equality-
-  gated against a last-applied cache, and skipped while the light is off, so an externally-off backlight
-  stays off and a re-lit one is re-driven).
-- **Ambient action LEDs:** the optional `ambient_light:` widget option (any light entity; on the 1.46" the
-  WS2812 ring — 8 pixels on GPIO48, `esp32_rmt_led_strip`) tracks the HVAC action: the built-in `pulse`
-  effect (the breathing look) on the heating color while `heating`, on the cooling color while `cooling`,
-  `turn_off` for every other action (idle/off/fan/dry/unknown, pre-first-push). Driven from the housekeeping
-  poll (`sync_ambient_`, equality-gated against a last-commanded cache like the backlight), so it follows
-  real HA pushes and mock mode alike. The cue is configurable on both axes: the effect name is the
-  `ambient_effect` widget option (default `pulse`, matched case-insensitively against the light's
-  effects — an `addressable_lambda` "spin" (rotating dark pixel, tinted by the action color) is
-  mock-verified on the 1.46"), and the colors are `ambient_heat_color` / `ambient_cool_color`
-  (a CSS color name or `0xRRGGBB`, validated/resolved by the light component's color helper — see
-  `lvgl_compat.py` — defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`, stored as `0xRRGGBB` members
-  and split into the light's 0.0–1.0 RGB channels at command time). The level is
-  `ambient_brightness` — an int 0-255 (HA scale) — or `ambient_brightness_number`, binding one of the
-  device's own number entities (same option shape as the backlight levels' `*_brightness_number`
-  options; unset leaves the light's own level alone, one set from HA stands). It lives in the wiring
-  layer, not the view model (unlike the backlight it has no dim/wake state machine), a number
-  publish calls `sync_ambient_()` directly (like
-  the backlight bindings call `sync_standby_()`), and the equality gate covers `(action, level)` so a
-  level move re-commands mid-action — while a level-only change to an already-off ring is absorbed
-  silently for the next cue. The levels being local numbers (not HA subscriptions), mock mode drives
-  them too ([troubleshooting entry on the setup-phase gate](troubleshooting/number-publish-in-setup-crashes-light.md)).
-  Board-side, the 1.46"
-  ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels to light, and that rail
-  must come up only *after* panel init — verified on-panel (mock mode: ring breathes orange/red while
-  heating); see [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
-  and [troubleshooting/led-ring-rail-at-boot-garbles-lcd.md](troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
+  **Standby (display dimming):**
+
+  - After 5 min without encoder/press input (`standby_timeout`, 0 disables) the view model enters a
+    `standby` state that overlays the interaction states — the only visible difference is the backlight:
+    the optional `backlight:` light entity (the panel backlight light, e.g. monochromatic over the LEDC
+    output) is driven to `standby_brightness` (default 51/255).
+  - Any input wakes to `IDLE` and the wake input itself is consumed (it does not start the highlight
+    cycle or select); the wake restores `active_brightness`, or the level the light had before dimming
+    when no active level is configured (with `active_brightness` set, the widget *owns* the active level
+    and drives the light to it continuously).
+  - Both levels are an absolute int 0-255 (HA brightness scale). `active_brightness_number` /
+    `standby_brightness_number` instead carry each level on a **number entity of the device itself**
+    (`cv.use_id(number.Number)`, declared `platform: template` 0-255 with `restore_value: true` — HA
+    shows a slider, automations have a target): the widget listens via `add_on_state_callback`, feeds the
+    same view-model setters and re-applies the level immediately, even while dimmed — **locally**, so the
+    levels work with HA disconnected and in mock mode too. A bound number owns its level from its first
+    publish (`setup()` pushes the initial/restored value); out-of-range values clamp.
+  - **Ordering rule: the standby level never exceeds the active one** — static int pairs fail config
+    validation (`standby_brightness must not be higher than active_brightness`), and `standby_brightness()`
+    returns the *effective* value capped at the active level (raw kept, so raising active uncaps;
+    number-fed pairs can invert at runtime and are covered by the cap alone).
+  - The standby timeout anchors on user input only (`last_user_input_`, separate from the idle timeout's
+    `last_input_time_`): HA state pushes and the idle-timeout `set_state_` never delay standby.
+    Number-driven light commands are deferred until the component setup pass completes
+    ([troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)).
+  - Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`;
+    equality-gated against a last-applied cache, and skipped while the light is off, so an
+    externally-off backlight stays off and a re-lit one is re-driven).
+- **Ambient action LEDs:**
+  - The optional `ambient_light:` widget option (any light entity; on the 1.46" the WS2812 ring —
+    8 pixels on GPIO48, `esp32_rmt_led_strip`) tracks the HVAC action: the built-in `pulse` effect (the
+    breathing look) on the heating color while `heating`, on the cooling color while `cooling`,
+    `turn_off` for every other action (idle/off/fan/dry/unknown, pre-first-push). Driven from the
+    housekeeping poll (`sync_ambient_`, equality-gated against a last-commanded cache like the
+    backlight), so it follows real HA pushes and mock mode alike.
+  - The cue is configurable on both axes: the effect name is `ambient_effect` (default `pulse`, matched
+    case-insensitively against the light's effects — an `addressable_lambda` "spin" (rotating dark
+    pixel, tinted by the action color) is mock-verified on the 1.46"), and the colors are
+    `ambient_heat_color` / `ambient_cool_color` (a CSS color name or `0xRRGGBB`, validated/resolved by
+    the light component's color helper — see `lvgl_compat.py` — defaults orange/red `0xFF4D1A` and blue
+    `0x1A8CFF`, stored as `0xRRGGBB` members and split into the light's 0.0–1.0 RGB channels at command
+    time). The level is `ambient_brightness` — an int 0-255 (HA scale) — or `ambient_brightness_number`,
+    binding one of the device's own number entities (same option shape as the backlight levels'
+    `*_brightness_number` options; unset leaves the light's own level alone, one set from HA stands).
+  - It lives in the wiring layer, not the view model (unlike the backlight it has no dim/wake state
+    machine); a number publish calls `sync_ambient_()` directly (like the backlight bindings call
+    `sync_standby_()`), and the equality gate covers `(action, level)` so a level move re-commands
+    mid-action — while a level-only change to an already-off ring is absorbed silently for the next cue.
+    The levels being local numbers (not HA subscriptions), mock mode drives them too
+    ([troubleshooting entry on the setup-phase gate](troubleshooting/number-publish-in-setup-crashes-light.md)).
+  - Board-side, the 1.46" ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels
+    to light, and that rail must come up only *after* panel init — verified on-panel (mock mode: ring
+    breathes orange/red while heating); see
+    [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
+    and [troubleshooting/led-ring-rail-at-boot-garbles-lcd.md](troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
 - **Reference hardware: [Elecrow CrowPanel 2.1inch HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen).**
   ESP32-S3R8 (8 MB PSRAM, 16 MB flash), 2.1" round 480×480 IPS, **ST7701S** RGB-parallel panel with SPI
   command channel, **CST816**-family capacitive touch, rotary encoder, knob-press switch, PCF8574 I²C

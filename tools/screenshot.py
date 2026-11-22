@@ -211,8 +211,8 @@ def dump_via_openocd(info: dict, openocd_cmd: str, host: str, port: int) -> byte
 def rgb565_to_rgb(data: bytes, w: int, h: int, stride: int, swap: int):
     """Decode an RGB565 buffer into a list of RGB888 rows.
 
-    ``swap`` mirrors the device's ``LV_COLOR_16_SWAP``: when it is 1 the 16-bit
-    pixel is stored low-byte-first, so the second byte is the high byte.
+    ``swap`` comes from the device's log line: when it is 1 the 16-bit pixel
+    is stored low-byte-first, so the second byte is the high byte.
     """
     rows = []
     for y in range(h):
