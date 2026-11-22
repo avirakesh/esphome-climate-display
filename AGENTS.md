@@ -108,11 +108,12 @@ any input wakes it.
   — and bumped the bundled LVGL 9.5→9.6, so gate C++ on `LVGL_VERSION_MAJOR/MINOR`). Implemented: the internals surface is minimized (no codegen-time
   display-config read — the geometry seeds from the design base and `DialView::apply_box_` corrects
   at first layout), internals-dependent dev features are soft-gated (the screenshot's snapshot
-  `lv_use` degrades to a warning, never a config error), and every internals import is aggregated
+  `lv_use` degrades to a warning, never a config error), every internals import is aggregated
   in `lvgl_compat.py` — the one file that fails on an upgrade that moves a symbol, and the first
-  thing to fix. Open: a multi-version config+compile matrix certifying the line (option D),
-  `ESPHOME_VERSION_CODE`/`VERSION_CODE` guards in C++ at the next observed API fork (none needed
-  at 2026.9.1), and a "works with ESPHome …" statement in the README/`example.yaml`.
+  thing to fix — and every firmware-side LVGL version fork is aggregated in its C++ mirror
+  `lvgl_compat.h`. Open: a multi-version config+compile matrix certifying the line (option D),
+  new `lvgl_compat.h` branches at each observed LVGL API fork (the 9.5→9.6 ones — flag setters,
+  RGB565 byte order — are in), and a "works with ESPHome …" statement in the README/`example.yaml`.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
   (one handle in `heat`/`cool`, low and high handles in `heat_cool`, none in the setpoint-less
   modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
@@ -248,7 +249,8 @@ git-hosted repo live under a `components/` directory:
 components/
 └── climate_display/
     ├── __init__.py             # widget registration (WidgetType subclass), config validation
-    ├── lvgl_compat.py          # the single aggregation point for ESPHome LVGL-internals imports
+    ├── lvgl_compat.py          # the single aggregation point for ESPHome LVGL-internals imports (Python side)
+    ├── lvgl_compat.h           # the single aggregation point for LVGL version forks (C++ side)
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction/standby state + brightness levels + intents
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
@@ -270,7 +272,10 @@ components/
     module (a supported-version-line constant with an out-of-range warning, a loud pointed error when a
     moved symbol breaks the import, and an optional `add_lv_use` that may be `None`). When an ESPHome
     upgrade moves an internals symbol, that file is the only place that fails and the first thing to
-    update; never import LVGL's private modules directly elsewhere (internals-report option B).
+    update; never import LVGL's private modules directly elsewhere (internals-report option B). The
+    C++ side has the same seam: **`lvgl_compat.h`** aggregates every bundled-LVGL version fork
+    (currently the flag-setter helpers and `rgb565_data_swapped`) — never `#if` on the LVGL version
+    in the view/wiring files.
   - A **bare `climate_display:` top-level section** is required in the user's YAML: the external-components
     loader only imports the module when its domain is a top-level config key, and the import is what
     registers the widget in `WIDGET_TYPES`. The component's `CONFIG_SCHEMA` is an empty schema.
@@ -629,7 +634,7 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
 - **LVGL 9.6 deprecated the generic object-flag API** (`lv_obj_add_flag` / `lv_obj_remove_flag` /
   `lv_obj_set_flag` / `lv_obj_has_flag*` → dedicated per-flag setters like `lv_obj_set_hidden`), which the
   supported-line floor (ESPHome 2026.9.0 → LVGL 9.5) does not have — so every flag write goes through the
-  `set_hidden` / `set_clickable` / `set_scrollable` helpers in `dial_view.cpp` (gated on
+  `set_hidden` / `set_clickable` / `set_scrollable` helpers in `lvgl_compat.h` (gated on
   `LV_VERSION_CHECK(9, 6, 0)`). LVGL v10 removes the old API outright: drop the 9.5 branch when the
   supported floor moves past 9.6.
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
@@ -732,6 +737,7 @@ Builder now. CLI remains the interface for component development.
 │   └── climate_display/     # the component (this repo's main deliverable)
 │       ├── __init__.py
 │       ├── lvgl_compat.py
+│       ├── lvgl_compat.h
 │       ├── climate_display.h
 │       ├── climate_display.cpp
 │       ├── view_model.h

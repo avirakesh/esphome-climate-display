@@ -10,6 +10,8 @@
 
 #include "esphome/core/log.h"
 
+#include "lvgl_compat.h"
+
 namespace esphome::climate_display {
 
 namespace {
@@ -18,37 +20,6 @@ constexpr const char *TAG = "climate_display.dial";
 
 /// Size of the scratch buffers used to format label text.
 constexpr size_t TEXT_BUFFER_SIZE = 24;
-
-// Flag helpers bridging the LVGL 9.5→9.6 API fork: 9.6 deprecated the
-// generic lv_obj_add/clear_flag in favor of per-flag setters
-// (lv_obj_set_hidden etc.), which the supported-line floor (ESPHome
-// 2026.9.0 → LVGL 9.5) does not have. The gated helpers keep every call
-// site version-neutral; LVGL v10 removes the old API outright, so drop
-// the 9.5 branch once the supported floor moves past 9.6.
-#if LV_VERSION_CHECK(9, 6, 0)
-inline void set_hidden(lv_obj_t *obj, bool en) { lv_obj_set_hidden(obj, en); }
-inline void set_clickable(lv_obj_t *obj, bool en) { lv_obj_set_clickable(obj, en); }
-inline void set_scrollable(lv_obj_t *obj, bool en) { lv_obj_set_scrollable(obj, en); }
-#else
-inline void set_hidden(lv_obj_t *obj, bool en) {
-  if (en)
-    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
-  else
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
-}
-inline void set_clickable(lv_obj_t *obj, bool en) {
-  if (en)
-    lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
-  else
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
-}
-inline void set_scrollable(lv_obj_t *obj, bool en) {
-  if (en)
-    lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-  else
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-}
-#endif
 
 // Dial angles; all pixel dimensions live in the geometry (dial_geometry.h).
 // The dial is a 270-degree arc with the gap at the bottom: 135 deg is

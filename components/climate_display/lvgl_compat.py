@@ -13,7 +13,9 @@ symbol, *this file alone* fails, with an error naming the supported line and
 the failing import - the one place to update on an ESPHome bump.
 
 Do not add ESPHome-internals imports elsewhere in the component; extend this
-module (with a fallback to the older path if one exists) instead.
+module (with a fallback to the older path if one exists) instead. The C++
+side has the same seam for the firmware's LVGL version forks:
+``lvgl_compat.h``.
 """
 
 import logging
