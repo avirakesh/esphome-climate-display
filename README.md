@@ -9,18 +9,12 @@ AC controller). The device subscribes to the entity's state and attributes over 
 native API** — HA pushes every change, nothing is polled — and renders it as a Material-3-style
 radial thermostat:
 
-```
-        ╭──────── 270° temperature dial ────────╮
-        │   red heat zone ··· current-temp pip  │
-        │        ··· cool zone ··· setpoint     │
-        │            handles (two in heat_cool) │
-        │                                       │
-        │        heating        ← HVAC action   │
-        │         22.5 °C       ← current temp  │
-        │        22.0 · 26.0    ← target range  │
-        │        [❄ cool] [≡ low]  ← mode/fan   │
-        ╰───────────────────────────────────────╯
-```
+![The dial while heating: action label, large current temperature, target, mode and fan cards, red state glow](docs/images/thermostat-heat.png)
+
+*Captured off the reference CrowPanel (mock mode) over USB-JTAG with
+[tools/screenshot.py](tools/screenshot.py): the HVAC action ("Heating") and the panel's red state
+glow, the current temperature (22.5 °C) and target (24.0), the setpoint handle and current-temperature
+pip on the ring, and the mode/fan cards.*
 
 - **Reads at a glance:** current and target temperature (a low/high range in `heat_cool`), HVAC
   mode, fan mode (when the entity exposes one) and the HVAC action. The panel border carries a

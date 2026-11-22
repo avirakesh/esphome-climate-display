@@ -757,6 +757,8 @@ Builder now. CLI remains the interface for component development.
 │   ├── view_model_test.cpp     # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
 │   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)
 ├── docs/
+│   ├── images/
+│   │   └── thermostat-heat.png  # README hero shot (mock-mode JTAG screenshot)
 │   └── esphome-internals-dependencies.md  # report: internals inventory + version-tolerance options
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
 ├── config/                  # local test configs (gitignored)
