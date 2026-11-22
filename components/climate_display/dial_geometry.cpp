@@ -20,6 +20,15 @@ constexpr int32_t scaled_min_one(int32_t design, int32_t base) {
   return v < 1 ? 1 : v;
 }
 
+/// Focus-outline widths: never below the design width. Linear scaling at
+/// sub-design boxes thins the outlines to 1-2 px, where the focus cue stops
+/// reading (verified on the 360 px CrowPanel 1.46"). The 480 design base is
+/// unchanged; larger boxes still scale up.
+constexpr int32_t scaled_outline(int32_t design, int32_t base) {
+  const int32_t v = design * base / DESIGN_BASE;
+  return v < design ? design : v;
+}
+
 }  // namespace
 
 DialGeometry DialGeometry::from_base(int32_t base) { return from_box(base, base); }
@@ -66,11 +75,11 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   g.fan_card_x = scaled(52, base);
   g.card_y = g.ring_radius - scaled(34, base);  // in the dial's bottom gap
   g.card_pad_column = scaled(6, base);
-  g.outline_selected_w = scaled_min_one(3, base);
+  g.outline_selected_w = scaled_outline(3, base);
   g.outline_selected_pad = scaled(3, base);
-  g.outline_highlight_card_w = scaled_min_one(2, base);
+  g.outline_highlight_card_w = scaled_outline(2, base);
   g.outline_highlight_card_pad = scaled(2, base);
-  g.outline_highlight_handle_w = scaled_min_one(3, base);
+  g.outline_highlight_handle_w = scaled_outline(3, base);
   g.outline_highlight_handle_pad = scaled(2, base);
 
   g.pill_h = scaled(28, base);

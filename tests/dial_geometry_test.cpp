@@ -98,6 +98,24 @@ static void test_half_scale() {
     CHECK(g.glow_band_width[i] == expected[i]);
 }
 
+// --- Sub-design bases: focus-outline strokes keep the design width ---
+
+// Linear scaling at 360 would thin the outlines to 2/1/2 px - field-reported
+// as too faint on the CrowPanel 1.46". Widths keep the 480 values; the pads
+// still scale.
+static void test_outline_floor_at_subdesign_base() {
+  const ecd::DialGeometry g = ecd::DialGeometry::from_base(360);
+  CHECK(g.outline_selected_w == 3);
+  CHECK(g.outline_highlight_card_w == 2);
+  CHECK(g.outline_highlight_handle_w == 3);
+  CHECK(g.outline_selected_pad == 2);       // 3 * 360 / 480 = 2.25 -> 2
+  CHECK(g.outline_highlight_card_pad == 1);  // 2 * 360 / 480 = 1.5 -> 1
+  CHECK(g.outline_highlight_handle_pad == 1);
+  // Everything still never exceeds the design width below the design base.
+  const ecd::DialGeometry h = ecd::DialGeometry::from_base(240);
+  CHECK(h.outline_selected_w == 3 && h.outline_highlight_card_w == 2 && h.outline_highlight_handle_w == 3);
+}
+
 // --- Degenerate boxes: constructible, strokes clamped to visible, no
 // negative widths reaching LVGL ---
 
@@ -186,6 +204,7 @@ int main() {
   test_design_base_glow_bands();
   test_fallback_define_is_design_base();
   test_half_scale();
+  test_outline_floor_at_subdesign_base();
   test_degenerate_boxes();
   test_monotone();
   test_from_box_square_equals_from_base();

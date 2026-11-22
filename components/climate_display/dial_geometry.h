@@ -75,7 +75,9 @@ struct DialGeometry {
   /// Focus outlines: widths and pads per focus state and object kind
   /// (cards vs handles - handles sit on the dark ring, where a faint outline
   /// reads as nothing, so they get a heavier ring). Handles never change
-  /// size: the outline alone is the focus cue.
+  /// size: the outline alone is the focus cue. The widths never scale below
+  /// the design values - at sub-design boxes a linearly-scaled outline
+  /// thins to 1-2 px and stops reading as focus (field-tested at 360 px).
   int32_t outline_selected_w;
   int32_t outline_selected_pad;
   int32_t outline_highlight_card_w;
