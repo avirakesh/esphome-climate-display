@@ -15,7 +15,10 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 > config `config/test-146.yaml`) — runs the component in mock mode end-to-end (JTAG screenshot verified the
 > rescaled dial, mode/fan cards and center stack at 360 px); it exercised the off-design rescale path for the
 > first time and surfaced the canvas draw-buf use-after-free (fixed —
-> troubleshooting/canvas-drawbuf-freed-before-repoint.md).
+> troubleshooting/canvas-drawbuf-freed-before-repoint.md). The board's ambient WS2812 ring is wired into the
+> component (`ambient_light:` action LEDs, verified breathing on-panel in mock mode) — that integration
+> surfaced two board gotchas, both fixed and documented (troubleshooting/on-boot-priority-drops-component-writes.md,
+> troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
 
@@ -214,6 +217,16 @@ any input wakes it.
   Dim/restore rides `LightState::turn_on().set_brightness(...).perform()` (guarded `USE_LIGHT`; equality-
   gated against a last-applied cache, and skipped while the light is off, so an externally-off backlight
   stays off and a re-lit one is re-driven).
+- **Ambient action LEDs:** the optional `ambient_light:` widget option (any light entity; on the 1.46" the
+  WS2812 ring — 8 pixels on GPIO48, `esp32_rmt_led_strip`) tracks the HVAC action: the built-in `pulse`
+  effect (the breathing look) on an orange/red color while `heating`, on a blue color while `cooling`,
+  `turn_off` for every other action (idle/off/fan/dry/unknown, pre-first-push). Driven from the housekeeping
+  poll (`sync_ambient_`, equality-gated against a last-commanded cache like the backlight), so it follows
+  real HA pushes and mock mode alike. Colors are fixed component constants for now. Board-side, the 1.46"
+  ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels to light, and that rail
+  must come up only *after* panel init — verified on-panel (mock mode: ring breathes orange/red while
+  heating); see [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
+  and [troubleshooting/led-ring-rail-at-boot-garbles-lcd.md](troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
 - **Reference hardware: [Elecrow CrowPanel 2.1inch HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen).**
   ESP32-S3R8 (8 MB PSRAM, 16 MB flash), 2.1" round 480×480 IPS, **ST7701S** RGB-parallel panel with SPI
   command channel, **CST816**-family capacitive touch, rotary encoder, knob-press switch, PCF8574 I²C
@@ -345,7 +358,7 @@ components/
   - No `loop()` / ESPHome `Component` registration: a single housekeeping **LVGL timer** (100 ms poll) drives
     the idle timeout, the standby timeout (+ the backlight level sync,
     `sync_standby_`/`apply_backlight_`; brightness **entity pushes** drive the same sync directly, on
-    delivery), the connection poll (1 s) and the deferred dial
+    delivery), the ambient action-LED sync (`sync_ambient_`, equality-gated), the connection poll (1 s) and the deferred dial
     rebuild (`DialView::poll_pending_box_`), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
@@ -411,6 +424,13 @@ The consuming device needs:
   `backlight:` — the widget dims it in standby and restores it on wake; without it the standby timeout
   has no visible effect. Brightness levels (`active_brightness`/`standby_brightness`) are absolute
   0-255 ints or HA entity ids followed live; the standby level never exceeds the active one
+- (Optional, ambient LEDs) a `light:` entity for addressable action LEDs referenced as `ambient_light:` —
+  it pulses (ESPHome's built-in `pulse` effect) orange/red while heating, blue while cooling, and stays
+  off otherwise; the light must define the `pulse` effect (CrowPanel 1.46": `esp32_rmt_led_strip`, 8 px
+  WS2812 on GPIO48). On the 1.46" the config must also drive the ring's power gate: GPIO17 HIGH (a `switch`
+  `restore_mode: ALWAYS_OFF` + a `switch.turn_on` from `on_boot` **after** panel init — powering the rail
+  during init garbles the LCD; asserting at setup time also needs `on_boot priority: -1000`, see the
+  two LED-ring troubleshooting entries)
 - `lvgl:` component with at least one page (plus the panel's fonts) — a page is
   a bare `lv_obj` with LVGL's default **light-theme** chrome (light background,
   border, padding), so a full-dial page must set its `bg_color` to the dial's
@@ -628,6 +648,15 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   src it replaces, resolving its type — freeing the canvas's current buf first logs
   `image src … invalid magic` (use-after-free read). Seen on the first off-design-size panel (360 px);
   → [troubleshooting/canvas-drawbuf-freed-before-repoint.md](troubleshooting/canvas-drawbuf-freed-before-repoint.md)
+- **`on_boot` component-control actions at the vendor examples' priority (800/900) are silently dropped**
+  for raw-GPIO outputs (they run before the output/switch components' `setup()`, which latches nothing
+  from earlier writes; PCF8574-based outputs mask this by software-latching) — the 1.46" ring's GPIO17
+  power gate stayed LOW despite logged `turn_on`s; pad-register dumps (`GPIO_OUT(_1)_REG`) proved it.
+  → [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
+- **Powering the 1.46" ring rail (GPIO17 gate) while the SPI panel initializes garbles the LCD on ~half
+  of boots** (JTAG framebuffer stays clean — panel-side coupling, non-deterministic); energize it from
+  `on_boot priority: -1000` after init + settle delay → 0/5.
+  → [troubleshooting/led-ring-rail-at-boot-garbles-lcd.md](troubleshooting/led-ring-rail-at-boot-garbles-lcd.md)
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
   comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` in `climate_display.cpp`

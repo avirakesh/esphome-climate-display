@@ -31,18 +31,24 @@ esphome:
   build_flags: "-DBOARD_HAS_PSRAM"
 
   on_boot:
-    priority: 800
+    # -1000 = the scheduler's AFTER constant: run after all component
+    # setup(). The board rails are ALWAYS_ON switches driven by their own
+    # setup() (see the switch block); component-control actions queued
+    # here at the vendor examples' priority 800 never reach raw-GPIO
+    # outputs - and the ring rail must come up only after the panel is
+    # initialized (see troubleshooting/on-boot-priority-drops-component-writes.md).
+    priority: -1000
     then:
-      # Power up the board rails before the display component touches the
-      # panel (vendor boot sequence: 5V rail, then 3.3V rail), then the
-      # backlight once the encoder lines have settled.
-      - output.turn_on: vcc_5
-      - switch.turn_on: vcc_3
-      - delay: 150ms
+      # Backlight once the encoder lines have settled.
       - delay: 500ms
       - light.turn_on:
           id: display_backlight
           brightness: 0.5
+      # Energize the LED ring rail only after panel init and first paint;
+      # the pulse effect re-streams pixel frames every 500 ms, so the
+      # ring comes up within half a second of this.
+      - delay: 1s
+      - switch.turn_on: ring_power
 
 # The component, straight from this repo.
 external_components:
@@ -108,15 +114,34 @@ output:
     id: bl_pwm
     frequency: 5000Hz
 
-  # 5V board rail - must be on before the panel is addressed (on_boot).
+switch:
+  # Board rails driven by their OWN component setup (restore_mode), like
+  # the vendor Arduino writes them in setup(): an output.turn_on queued
+  # from on_boot before the output component's setup is silently dropped
+  # (raw-GPIO outputs do not latch pre-setup writes).
   - platform: gpio
     id: vcc_5
+    name: "VCC_5 Control"
     pin:
       number: GPIO2
       mode:
         output: true
+    restore_mode: ALWAYS_ON
 
-switch:
+  # Ambient LED ring power gate (vendor schematic: GPIO17 -> transistor ->
+  # the pixels' 5V rail; the data level shifter's 5V side). The ring is
+  # dead while this floats. Keep it OFF at setup and energize it in
+  # on_boot (see the note there): gating the rail on while the SPI panel
+  # initializes garbles the display on many boots.
+  - platform: gpio
+    id: ring_power
+    internal: true
+    pin:
+      number: GPIO17
+      mode:
+        output: true
+    restore_mode: ALWAYS_OFF
+
   # 3.3V rail (vendor switch, kept ALWAYS_ON).
   - platform: gpio
     id: vcc_3
@@ -134,6 +159,23 @@ light:
     id: display_backlight
     default_transition_length: 0s
     restore_mode: ALWAYS_ON
+
+  # The board's ambient LED ring: 8 WS2812-compatible pixels on GPIO48
+  # (vendor: NEO_GRB + NEO_KHZ800). The widget drives it from the HVAC
+  # action (ambient_light in the widget block); the built-in pulse effect
+  # provides the breathing look.
+  - platform: esp32_rmt_led_strip
+    name: "Ambient LED Ring"
+    id: ambient_ring
+    pin: GPIO48
+    num_leds: 8
+    rgb_order: GRB
+    chipset: WS2812
+    default_transition_length: 0s
+    effects:
+      - pulse:
+          transition_length: 1.5s
+          update_interval: 500ms
 
 # ST77961 panel: command AND pixel data on this one SPI bus (the 2.1"'s
 # RGB-parallel bus does not exist here).
@@ -346,6 +388,11 @@ lvgl:
             # standby_brightness: 51   # = 20% of 255, or an HA entity:
             #                          # standby_brightness: input_number.panel_standby_brightness
             # active_brightness: 255   # or: active_brightness: input_number.panel_brightness
+
+            # Ambient action LEDs (optional): the ring breathes orange/red
+            # while heating, blue while cooling, and stays off for every
+            # other action. Needs the "pulse" effect on the light (above).
+            ambient_light: ambient_ring
 
             # Development options:
             #   mock: true    - simulate HA locally (no server needed)

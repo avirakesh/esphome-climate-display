@@ -148,6 +148,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// the wake behavior holds).
 #ifdef USE_LIGHT
   void set_backlight(light::LightState *backlight) { this->backlight_ = backlight; }
+  /// The ambient LED light driven by the HVAC action (e.g. a WS2812 ring):
+  /// pulsing (built-in "pulse" effect) orange/red while heating, blue
+  /// while cooling, off otherwise.
+  void set_ambient_light(light::LightState *ambient_light) { this->ambient_light_ = ambient_light; }
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
   /// Brightness levels (0-255, the Home Assistant scale), forwarded to the
@@ -227,6 +231,12 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// off, which invalidates the applied-level cache so a re-lit light is
   /// re-driven).
   void apply_backlight_(int level);
+  /// Drive the ambient LEDs from the view model's action: pulsing
+  /// (ESPHome's built-in "pulse" effect - the breathing look) orange/red
+  /// while heating, pulsing blue while cooling, off in every other action
+  /// (idle/off/fan/dry/unknown) and without HA state. Equality-gated
+  /// against applied_ambient_, so polling it is cheap.
+  void sync_ambient_();
 
   // --- state ------------------------------------------------------------------------
 
@@ -261,6 +271,13 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   int applied_level_{-1};
   int pre_standby_level_{-1};
   bool standby_dimmed_{false};
+
+  // Ambient action LED: the light driven from the HVAC action (null: no
+  // LEDs). applied_ambient_ caches the last commanded state
+  // (AMBIENT_OFF/HEAT/COOL; -1: never commanded) so the housekeeping poll
+  // only touches the light on an actual action change.
+  light::LightState *ambient_light_{nullptr};
+  int applied_ambient_{-1};
 #endif
 
 #ifdef CLIMATE_DISPLAY_SCREENSHOT

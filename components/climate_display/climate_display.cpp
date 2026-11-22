@@ -25,6 +25,12 @@ constexpr uint8_t FIT_WARN_PERIOD_POLLS = 20;
 /// How often the simulated current temperature changes in mock mode.
 constexpr uint32_t MOCK_PERIOD_MS = 1000;
 
+// Ambient action-LED states (values of applied_ambient_; -1 = never
+// commanded).
+constexpr int AMBIENT_OFF = 0;
+constexpr int AMBIENT_HEAT = 1;
+constexpr int AMBIENT_COOL = 2;
+
 /// Parse a list of strings as pushed by Home Assistant: the integration
 /// serializes non-scalar attributes with Python's str(), so a list arrives as
 /// a Python repr, e.g. ``['off', 'heat', 'cool']``. Collects the quoted items
@@ -184,6 +190,9 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
   // Standby entry lands here (the housekeeping poll is what observes the
   // timeout); wake is usually applied earlier, from the input handlers.
   self->sync_standby_();
+  // Ambient LEDs follow the HVAC action (equality-gated; covers real HA
+  // pushes and mock-mode simulation alike).
+  self->sync_ambient_();
   if (now - self->last_connection_poll_ >= CONNECTION_POLL_PERIOD_MS) {
     self->last_connection_poll_ = now;
     self->poll_connection_();
@@ -477,6 +486,32 @@ void ClimateDisplay::apply_backlight_(int level) {
     return;
   this->backlight_->turn_on().set_brightness(static_cast<float>(level) / 255.0f).perform();
   this->applied_level_ = level;
+#endif
+}
+
+void ClimateDisplay::sync_ambient_() {
+#ifdef USE_LIGHT
+  if (this->ambient_light_ == nullptr)
+    return;
+  // Same action->glow mapping the dial paints, minus the drying tint the
+  // LEDs do not carry: heat breathes orange/red, cool breathes blue,
+  // everything else (idle/off/fan/dry/unknown, and the pre-first-push
+  // state) leaves the ring off.
+  const std::string &action = this->vm_.hvac_action();
+  const int want = action == "heating" ? AMBIENT_HEAT : action == "cooling" ? AMBIENT_COOL : AMBIENT_OFF;
+  if (want == this->applied_ambient_)
+    return;
+  this->applied_ambient_ = want;
+  if (want == AMBIENT_HEAT) {
+    ESP_LOGI(TAG, "ambient: heating - pulsing orange/red");
+    this->ambient_light_->turn_on().set_rgb(1.0f, 0.30f, 0.10f).set_effect("pulse").perform();
+  } else if (want == AMBIENT_COOL) {
+    ESP_LOGI(TAG, "ambient: cooling - pulsing blue");
+    this->ambient_light_->turn_on().set_rgb(0.10f, 0.55f, 1.0f).set_effect("pulse").perform();
+  } else {
+    ESP_LOGI(TAG, "ambient: action '%s' - ring off", action.c_str());
+    this->ambient_light_->turn_off().perform();
+  }
 #endif
 }
 

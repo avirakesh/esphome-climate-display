@@ -27,6 +27,8 @@ pip on the ring, and the mode/fan cards.*
 - **Standby:** after 5 minutes without knob input (configurable) the panel backlight dims; any
   input wakes it. The dim/active brightness levels can be absolute values or Home Assistant
   entities the panel follows live.
+- **Ambient LEDs** (optional `ambient_light:`): an addressable LED ring breathes orange/red while
+  the climate is heating and blue while it is cooling, and stays off otherwise.
 - **Mock mode** (`mock: true`) simulates HA locally, so the whole UI can be exercised on the panel
   with no server at all — handy while wiring and testing.
 
@@ -160,6 +162,12 @@ Notes:
   a **Home Assistant entity id** (e.g. an `input_number` helper) whose numeric state the panel
   subscribes to and follows live — change the helper in HA and a dimmed panel re-applies the level
   immediately. The standby level is always capped at the active one.
+- **Ambient LEDs** (`ambient_light`) are any light entity; give it ESPHome's built-in `pulse`
+  effect for the breathing look (e.g. an `esp32_rmt_led_strip` WS2812 ring). The panel drives
+  color + effect from the HVAC action: orange/red heating, blue cooling, off otherwise.
+  On the CrowPanel 1.46" the ring's power sits behind a gate transistor on GPIO17 — the example
+  config drives it (OFF at setup, energized ~1.5 s after boot; powering it during panel init
+  garbles the LCD).
 
 ## Using the knob
 
