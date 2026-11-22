@@ -1,0 +1,397 @@
+# Reference config: an ESPHome climate_display showing a Home Assistant
+# climate entity on the Elecrow CrowPanel 2.1" HMI (ESP32-S3, 480x480 round
+# IPS, rotary knob). The widget is size-agnostic - the dial scales to the
+# widget's box (100%/100% fills this panel) - but the compile-time font
+# sizes must be scaled with it (see the font notes below). The board
+# plumbing below (esp32 board, PSRAM flags, PCF8574, ST7701S init
+# sequence, boot power-up) is CrowPanel 2.1"-specific, per the vendor
+# ESPHome examples
+# (github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen).
+#
+# Before first use:
+#   - set the wifi credentials (substitutions below, or swap for !secret)
+#   - set entity_id to the climate entity to show
+#   - integrate the device in HA (one-click, no MQTT) and check
+#     "Allow the device to perform Home Assistant actions" on the
+#     integration's config page (required for the control side)
+
+substitutions:
+  device_name: climate-display
+  friendly_name: Climate Display
+  wifi_ssid: YourNetwork
+  wifi_password: YourPassword
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+
+  # CrowPanel: PSRAM is OPI (psram: mode: octal below), flash stays DIO
+  # (esp32: flash_mode). The vendor examples set these as
+  # platformio_options, which the native esp-idf toolchain ignores.
+  build_flags: "-DBOARD_HAS_PSRAM"
+
+  on_boot:
+    priority: 800
+    then:
+      # Panel power before pulsing RESET (vendor boot sequence), then the
+      # backlight once the encoder lines have settled.
+      - output.turn_on: lcd_power
+      - output.turn_on: display_reset
+      - delay: 100ms
+      - output.turn_off: display_reset
+      - delay: 100ms
+      - delay: 500ms
+      - light.turn_on:
+          id: display_backlight
+          brightness: 0.5
+
+# The component, straight from this repo.
+external_components:
+  - source:
+      type: git
+      url: https://github.com/avirakesh/esphome-climate-display
+      ref: main
+    components: [climate_display]
+
+# Bare section: importing the component module is what registers the
+# climate_display LVGL widget type (the widget itself lives under lvgl:).
+climate_display:
+
+esp32:
+  board: esp32-s3-devkitc1-n16r8  # 16 MB flash / 8 MB octal PSRAM (R8)
+  flash_mode: dio
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_64KB: y
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
+      CONFIG_SPIRAM_RODATA: y
+
+psram:
+  mode: octal
+  speed: 80MHz
+  # The widget bakes its full-panel background (panel fill + state glow + dial
+  # track) as RGB565 images in PSRAM - one per glow tint, the plain one at
+  # attach and each glow variant lazily on first use (~0.9 MB live at 480x480,
+  # on top of the LVGL draw buffers), so PSRAM is required on panels this size.
+
+logger:
+  level: INFO
+
+wifi:
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+  ap:  # fallback hotspot if the wifi connection fails
+    ssid: ${device_name}-fallback
+    password: "ChangeMeFallback"  # at least 8 chars; without one the AP is open
+
+captive_portal:
+
+# Required by the widget: homeassistant_states for the state subscriptions,
+# homeassistant_services for the control actions (the C++ static_asserts
+# catch a missing flag at compile time).
+api:
+  homeassistant_states: true
+  homeassistant_services: true
+
+ota:
+
+# --- CrowPanel board plumbing ------------------------------------------
+i2c:
+  sda: GPIO38
+  scl: GPIO39
+
+pcf8574:
+  - id: pcf
+    address: 0x21
+
+# PCF8574 pin map (vendor): P3 LCD power (out), P4 LCD reset (out,
+# inverted), P5 knob press (in, external pull-up). Backlight on GPIO6 PWM.
+output:
+  - platform: ledc
+    pin: GPIO6
+    id: bl_pwm
+    frequency: 19531Hz
+
+  - platform: gpio
+    id: lcd_power
+    pin:
+      pcf8574: pcf
+      number: 3
+      mode:
+        output: true
+
+  - platform: gpio
+    id: display_reset
+    pin:
+      pcf8574: pcf
+      number: 4
+      mode:
+        output: true
+      inverted: true
+
+light:
+  - platform: monochromatic
+    name: "LCD Backlight"
+    output: bl_pwm
+    id: display_backlight
+    default_transition_length: 0s
+    restore_mode: ALWAYS_ON
+
+# ST7701S command channel (SPI); pixel data goes over the RGB-parallel bus.
+spi:
+  clk_pin: 2
+  mosi_pin: 1
+
+# Rotary knob inputs (verified on hardware):
+#  - A/B read swapped (A=GPIO4, B=GPIO42) so clockwise increases the value.
+#  - The knob has 2 felt detents per electrical quadrature cycle, hence
+#    resolution: 2 - one count per detent.
+sensor:
+  - platform: rotary_encoder
+    id: knob
+    pin_a:
+      number: 4
+      mode:
+        input: true
+        pullup: true
+    pin_b:
+      number: 42
+      mode:
+        input: true
+        pullup: true
+    filters:
+      - debounce: 20ms
+      - lambda: return round(x);
+    resolution: 2
+    internal: true
+
+binary_sensor:
+  - platform: gpio
+    id: knob_press
+    name: "Knob press"
+    pin:
+      pcf8574: pcf
+      number: 5
+      mode: input
+      inverted: true
+    filters:
+      - delayed_on_off: 20ms
+
+# Center-stack fonts: Roboto (tabular default digits keep the temperature
+# group pixel-stable as values change). Sizes are tuned for the 480 px dial;
+# all five are optional (omit to fall back to the LVGL default font).
+#
+# A differently sized widget needs these sizes scaled by (widget edge / 480):
+# the dial geometry scales with the box, the fonts do not - they are
+# compile-time. Spacing derives from the fonts' real ink metrics, so rounding
+# is safe; if a size was not scaled the device logs "text does not fit".
+# Reference rows, order = font / font_decimal / font_unit / font_text /
+# font_chip / icon font (truncating):
+#   480 px widget:  98  40  32  27  20  28   (this config)
+#   400 px widget:  81  33  26  22  16  23   (x5/6)
+#   360 px widget:  73  30  24  20  15  21   (x3/4)
+#   240 px widget:  49  20  16  13  10  14   (x1/2)
+font:
+  - file: "gfonts://Roboto@bold"
+    id: roboto_98
+    size: 98
+  - file: "gfonts://Roboto@bold"
+    id: roboto_40
+    size: 40
+  - file: "gfonts://Roboto@bold"
+    id: roboto_32
+    size: 32
+  - file: "gfonts://Roboto@bold"
+    id: roboto_27
+    size: 27
+  - file: "gfonts://Roboto@bold"
+    id: roboto_20
+    size: 20
+  # Mode/fan card icons: Material Symbols Rounded (Google's Material 3
+  # icon set, Apache 2.0), pulled from Google's repo at first build (cached
+  # afterwards). Glyph list = the codepoints the widget maps HVAC modes and
+  # the fan glyph onto. A variable font: ESPHome renders its default,
+  # *outlined* instance.
+  - file: "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
+    id: mode_icons
+    size: 28
+    glyphs: "\uF8C7\uEF55\uEB3B\uEC20\uEFD8\uE430\uF168\uEC17"
+
+display:
+  - platform: st7701s
+    id: my_display
+    # LVGL drives all drawing; the display must not clear or refresh
+    # on its own (per the ESPHome LVGL docs).
+    auto_clear_enabled: false
+    update_interval: never
+
+    spi_mode: MODE3
+    color_order: RGB
+    invert_colors: false
+
+    dimensions:
+      width: 480
+      height: 480
+
+    cs_pin: 16
+    de_pin: 40
+    hsync_pin: 15
+    vsync_pin: 7
+    pclk_pin: 41
+    data_pins:
+      red: [46, 3, 8, 18, 17]
+      green: [14, 13, 12, 11, 10, 9]
+      blue: [5, 45, 48, 47, 21]
+
+    hsync_front_porch: 20
+    hsync_pulse_width: 10
+    hsync_back_porch: 10
+    vsync_front_porch: 8
+    vsync_pulse_width: 10
+    vsync_back_porch: 10
+    show_test_card: false
+
+    pclk_frequency: 18MHz
+    pclk_inverted: true
+
+    # Vendor ST7701S init sequence.
+    init_sequence:
+      - [0x01]
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]
+
+      # Vendor timing registers (page 10h): without 0xC0 (RTN1/RTN3 gate
+      # non-display periods) the scan places the image shifted up on the
+      # active area - see troubleshooting/image-shifted-up-on-panel.md.
+      - [0xC0, 0x3B, 0x00]
+      - [0xC1, 0x0B, 0x02]
+      - [0xC2, 0x00, 0x02]
+
+      - [0xCC, 0x10]
+      - [0xCD, 0x08]
+
+      - [0xB0, 0x02, 0x13, 0x1B, 0x0D, 0x10, 0x05, 0x08, 0x07, 0x07, 0x24, 0x04, 0x11, 0x0E, 0x2C, 0x33, 0x1D]
+      - [0xB1, 0x05, 0x13, 0x1B, 0x0D, 0x11, 0x05, 0x08, 0x07, 0x07, 0x24, 0x04, 0x11, 0x0E, 0x2C, 0x33, 0x1D]
+
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x11]
+
+      - [0xB0, 0x5D]
+      - [0xB1, 0x43]
+      - [0xB2, 0x81]
+      - [0xB3, 0x80]
+
+      - [0xB5, 0x43]
+
+      - [0xB7, 0x85]
+      - [0xB8, 0x20]
+
+      - [0xC1, 0x78]
+      - [0xC2, 0x78]
+
+      - [0xD0, 0x88]
+
+      - [0xE0, 0x00, 0x00, 0x02]
+
+      - [0xE1, 0x03, 0xA0, 0x00, 0x00, 0x04, 0xA0, 0x00, 0x00, 0x00, 0x20, 0x20]
+
+      - [0xE2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+      - [0xE3, 0x00, 0x00, 0x11, 0x00]
+
+      - [0xE4, 0x22, 0x00]
+
+      - [0xE5, 0x05, 0xEC, 0xA0, 0xA0, 0x07, 0xEE, 0xA0, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+      - [0xE6, 0x00, 0x00, 0x11, 0x00]
+
+      - [0xE7, 0x22, 0x00]
+
+      - [0xE8, 0x06, 0xED, 0xA0, 0xA0, 0x08, 0xEF, 0xA0, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+      - [0xEB, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00]
+
+      - [0xED, 0xFF, 0xFF, 0xFF, 0xBA, 0x0A, 0xBF, 0x45, 0xFF, 0xFF, 0x54, 0xFB, 0xA0, 0xAB, 0xFF, 0xFF, 0xFF]
+
+      - [0xEF, 0x10, 0x0D, 0x04, 0x08, 0x3F, 0x1F]
+
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x13]
+      - [0xEF, 0x08]
+
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x00]
+
+      - [0x36, 0x00]
+      - [0x3A, 0x60]  # 0x70=RGB888, 0x60=RGB666, 0x50=RGB565
+
+      - [0x11]
+      - delay 100ms
+
+      - [0x29]
+      - delay 50ms
+
+lvgl:
+  displays:
+    - my_display
+  buffer_size: 50%
+  pages:
+    - id: main_page
+      # The lvgl page is a bare lv_obj with LVGL's default light-theme
+      # chrome; zero it and match the dial background for a full-bleed
+      # panel (otherwise a light band frames the panel edge).
+      bg_color: 0x161616
+      border_width: 0
+      pad_all: 0
+      widgets:
+        - climate_display:
+            # The dial scales to this box: 100%/100% fills the panel, px
+            # sizes make a sub-panel dial. An unset size falls back to
+            # LVGL's 100x50 (rejected by config validation).
+            width: 100%
+            height: 100%
+
+            # The climate entity to show and control.
+            entity_id: climate.living_room_ac
+
+            # Optional inputs driving the control loop: rotate to
+            # highlight/select controls, press to select and adjust.
+            encoder: knob
+            press_button: knob_press
+
+            # Center-stack fonts (omit any to use the LVGL default font).
+            font: roboto_98
+            font_decimal: roboto_40
+            font_unit: roboto_32
+            font_text: roboto_27
+            font_chip: roboto_20
+            font_mode_icon: mode_icons
+
+            # Optional knobs (defaults shown): setpoint step, dial range
+            # fallback, and the mode/fan lists used until the entity's own
+            # hvac_modes / fan_modes attributes are pushed from HA.
+            # step: 0.5
+            # min_temperature: 10
+            # max_temperature: 30
+            # hvac_modes: [off, heat, cool]
+            # fan_modes: []   # empty hides the fan control until the
+            #                 # entity exposes fan modes
+
+            # Standby (defaults shown): after standby_timeout without any
+            # encoder/press input the backlight light drops to
+            # standby_brightness; any input wakes the display back to idle
+            # (the wake input is consumed) and restores the active level.
+            # Brightness values are an absolute integer 0-255 or a Home
+            # Assistant entity id whose numeric state (e.g. an
+            # input_number helper) the widget subscribes to and follows
+            # live; active_brightness unset keeps the widget from driving
+            # the light outside standby. Without backlight nothing visibly
+            # dims; set standby_timeout: 0s to disable standby.
+            backlight: display_backlight
+            # standby_timeout: 5min
+            # standby_brightness: 51   # = 20% of 255, or an HA entity:
+            #                          # standby_brightness: input_number.panel_standby_brightness
+            # active_brightness: 255   # or: active_brightness: input_number.panel_brightness
+
+            # Development options:
+            #   mock: true    - simulate HA locally (no server needed)
+            #   screenshot_after: 10 - snapshot the screen over JTAG
+            #     (see tools/screenshot.py)

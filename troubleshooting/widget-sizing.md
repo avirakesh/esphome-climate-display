@@ -61,5 +61,5 @@ runtime from `LV_EVENT_SIZE_CHANGED` (deferred and debounced; see
 The explicit-size requirement stays: without it the 100×50 fallback would
 just draw a tiny dial, which is never what was meant. Fonts are
 compile-time sizes and must be scaled with the widget (ratio table in
-`example.yaml`'s font section); when they were not, the device logs a
+the 2.1" example config's font section); when they were not, the device logs a
 `text does not fit` warning naming what overflows.

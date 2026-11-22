@@ -2,7 +2,7 @@
 
 ## Symptom
 
-`esphome config example.yaml` fails with
+`esphome config example-elecrow-crowpanels-2.1.yaml` fails with
 
 ```
 [backlight] is an invalid option for [climate_display]. Please check the indentation.
@@ -32,10 +32,10 @@ Delete the stale clone (and its lock) to force a re-fetch:
 
 ```sh
 rm -rf .esphome/external_components/<hash> .esphome/external_components/<hash>.lock
-esphome config example.yaml
+esphome config example-elecrow-crowpanels-2.1.yaml
 ```
 
 or add `refresh: 0s` to the git source to re-fetch on every run. For day-to-day
 work in *this* repo, use the local-path source (`config/test.yaml`) while
-iterating; validate `example.yaml` (git source) only after pushing, and expect
+iterating; validate the example configs (git source) only after pushing, and expect
 a first run to pull the new clone.

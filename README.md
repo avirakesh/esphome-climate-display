@@ -35,9 +35,11 @@ participates in normal LVGL layouts and theming. It is **size-agnostic** — the
 widget's box — and is transport-agnostic (any LVGL-driven display works). The reference hardware is
 the [Elecrow CrowPanel 2.1" HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen)
 (ESP32-S3, 480×480 round IPS, rotary encoder + knob press); the vendor's ESPHome examples drive the
-board plumbing in [example.yaml](example.yaml). The scaling is also verified on the smaller
+board plumbing in [example-elecrow-crowpanels-2.1.yaml](example-elecrow-crowpanels-2.1.yaml).
+The scaling is also verified on the smaller
 [CrowPanel 1.46" HMI](https://github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display)
-(360×360 round, SPI `ili9xxx` panel) in mock mode.
+(360×360 round, SPI `ili9xxx` panel) — its own reference config is
+[example-elecrow-crowpanels-1.46.yaml](example-elecrow-crowpanels-1.46.yaml).
 
 ## Requirements
 
@@ -52,9 +54,13 @@ board plumbing in [example.yaml](example.yaml). The scaling is also verified on 
 
 ### 1. Start from the example config
 
-[example.yaml](example.yaml) is a complete, validated config for the reference CrowPanel — fonts,
-board plumbing (ST7701S display init, PCF8574 panel control, encoder pins) and a fully commented
-widget block. Set your WiFi credentials (or switch to `!secret`), pick the fallback-hotspot
+[example-elecrow-crowpanels-2.1.yaml](example-elecrow-crowpanels-2.1.yaml) is a complete,
+validated config for the reference CrowPanel 2.1"
+HMI — fonts, board plumbing (ST7701S display init, PCF8574 panel control, encoder pins) and a
+fully commented widget block; [example-elecrow-crowpanels-1.46.yaml](example-elecrow-crowpanels-1.46.yaml)
+is its validated sibling for
+the CrowPanel 1.46" HMI (SPI `ili9xxx` display, direct-GPIO power rails, ×0.75 fonts). Set your
+WiFi credentials (or switch to `!secret`), pick the fallback-hotspot
 password, and point `entity_id` at your climate entity. For other boards: keep the
 `climate_display` widget block and the `api:`/`lvgl:` parts, and adapt the display/input plumbing
 to your panel.
@@ -81,7 +87,7 @@ external_components:
 ### 2. Wire the knob (reference board)
 
 On the CrowPanel the encoder is A/B on GPIO42/GPIO4 and the press switch hangs off the PCF8574
-expander (P5). Two verified gotchas, already applied in `example.yaml`: read the pins **swapped**
+expander (P5). Two verified gotchas, already applied in the 2.1" example config: read the pins **swapped**
 (A=GPIO4, B=GPIO42) so clockwise increases the count, and set **`resolution: 2`** — the knob has
 two felt detents per electrical cycle. Details:
 [troubleshooting/encoder-wiring.md](troubleshooting/encoder-wiring.md).

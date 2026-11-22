@@ -120,7 +120,8 @@ any input wakes it.
   thing to fix — and every firmware-side LVGL version fork is aggregated in its C++ mirror
   `lvgl_compat.h`. Open: a multi-version config+compile matrix certifying the line (option D),
   new `lvgl_compat.h` branches at each observed LVGL API fork (the 9.5→9.6 ones — flag setters,
-  RGB565 byte order — are in), and a "works with ESPHome …" statement in the README/`example.yaml`.
+  RGB565 byte order — are in), and a "works with ESPHome …" statement in the README/example
+  configs.
 - **UI: a Material-3-style radial thermostat.** A 270° temperature dial with setpoint handles
   (one handle in `heat`/`cool`, low and high handles in `heat_cool`, none in the setpoint-less
   modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
@@ -224,7 +225,7 @@ any input wakes it.
     corrected at runtime to the widget's resolved box; a non-square box in-scribes the dial and bakes
     the glow across the full box. The remaining size coupling is fonts: the text fonts are user-supplied
     compile-time sizes, so a scaled widget needs its font sizes scaled with it (pairing note to document
-    in example.yaml/README). The board details below drive only the example config and the local test
+    in the example configs/README). The board details below drive only the example config and the local test
     target.
 
 **Still open:** none — all design items decided, and the component is implemented (see section 4 for the
@@ -444,8 +445,9 @@ The consuming device needs:
 > symptom/cause/fix: [troubleshooting/encoder-wiring.md](troubleshooting/encoder-wiring.md).
 
 Example usage in the consumer's YAML — board plumbing per the vendor examples
-(a complete validated config, fonts and icon-font sourcing included:
-[`example.yaml`](example.yaml)):
+(a complete validated config per reference board, fonts and icon-font sourcing
+included: [`example-elecrow-crowpanels-2.1.yaml`](example-elecrow-crowpanels-2.1.yaml) for the
+2.1", [`example-elecrow-crowpanels-1.46.yaml`](example-elecrow-crowpanels-1.46.yaml) for the 1.46"):
 
 ```yaml
 external_components:
@@ -744,7 +746,8 @@ Builder now. CLI remains the interface for component development.
 ├── AGENTS.md
 ├── README.md                # user-facing docs (what/why, setup, common issues)
 ├── LICENSE
-├── example.yaml             # full reference consumer config (CrowPanel; validated)
+├── example-elecrow-crowpanels-2.1.yaml  # full reference consumer config (CrowPanel 2.1"; validated)
+├── example-elecrow-crowpanels-1.46.yaml # ditto for the CrowPanel 1.46" (360x360; validated)
 ├── components/
 │   └── climate_display/     # the component (this repo's main deliverable)
 │       ├── __init__.py
