@@ -11,9 +11,9 @@ external_components: [source config/test-broken.yaml:47]
   - source:
       type: local
 
-      Could not find directory '/Users/biteonh2o/projects/esphome-climate-display/components'.
+      Could not find directory '/Users/alice/projects/esphome-climate-display/components'.
       Please make sure it exists (full path: ...).
-      path: /Users/biteonh2o/projects/esphome-climate-display/components
+      path: /Users/alice/projects/esphome-climate-display/components
     components:
       - climate_display
 ```

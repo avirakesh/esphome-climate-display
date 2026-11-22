@@ -84,6 +84,7 @@ wifi:
   password: ${wifi_password}
   ap:  # fallback hotspot if the wifi connection fails
     ssid: ${device_name}-fallback
+    password: "ChangeMeFallback"  # at least 8 chars; without one the AP is open
 
 captive_portal:
 
