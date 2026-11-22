@@ -417,6 +417,11 @@ void ClimateDisplay::set_standby_brightness_entity(const std::string &entity_id)
   this->subscribe_homeassistant_state(&ClimateDisplay::on_standby_brightness_, entity_id);
 }
 
+void ClimateDisplay::set_ambient_brightness_entity(const std::string &entity_id) {
+  ESP_LOGD(TAG, "following ambient_brightness entity %s", entity_id.c_str());
+  this->subscribe_homeassistant_state(&ClimateDisplay::on_ambient_brightness_, entity_id);
+}
+
 /// HA pushes states as text; a brightness entity's state is a number on the
 /// 0-255 scale (input_number/number/sensor helpers). Anything unparsable
 /// ("unavailable", an on/off entity) is ignored, keeping the last level.
@@ -438,6 +443,19 @@ void ClimateDisplay::on_standby_brightness_(StringRef state) {
   }
   this->vm_.set_standby_brightness(static_cast<int>(std::lround(value)));
   this->sync_standby_();  // re-applies immediately while the panel is dimmed
+}
+
+void ClimateDisplay::on_ambient_brightness_(StringRef state) {
+  const float value = parse_or_nan_(state);
+  if (std::isnan(value)) {
+    ESP_LOGW(TAG, "unparsable ambient_brightness state: '%s'", state.str().c_str());
+    return;
+  }
+  // Same 0-255 scale as the backlight levels; the clamp keeps an
+  // out-of-range HA state from reaching the light call.
+  const int level = value < 0 ? 0 : (value > 255 ? 255 : static_cast<int>(std::lround(value)));
+  this->ambient_brightness_ = level;
+  this->sync_ambient_();  // follow the entity live, mid-action too
 }
 
 void ClimateDisplay::sync_standby_() {
@@ -499,22 +517,39 @@ void ClimateDisplay::sync_ambient_() {
   // the pre-first-push state) leaves the ring off.
   const std::string &action = this->vm_.hvac_action();
   const int want = action == "heating" ? AMBIENT_HEAT : action == "cooling" ? AMBIENT_COOL : AMBIENT_OFF;
-  if (want == this->applied_ambient_)
+  const int level = this->ambient_brightness_;
+  if (want == this->applied_ambient_ && level == this->applied_ambient_brightness_)
     return;
+  // A level change alone never re-commands an off ring: the new level rides
+  // on the next cue instead.
+  if (want == AMBIENT_OFF && this->applied_ambient_ == AMBIENT_OFF) {
+    this->applied_ambient_brightness_ = level;
+    return;
+  }
   this->applied_ambient_ = want;
+  this->applied_ambient_brightness_ = level;
   if (want == AMBIENT_OFF) {
     ESP_LOGI(TAG, "ambient: action '%s' - ring off", action.c_str());
     this->ambient_light_->turn_off().perform();
     return;
   }
   const uint32_t rgb = want == AMBIENT_HEAT ? this->ambient_heat_ : this->ambient_cool_;
-  ESP_LOGI(TAG, "ambient: %s - 0x%06X over the '%s' effect", action.c_str(), rgb,
-           this->ambient_effect_.c_str());
+  if (level >= 0) {
+    ESP_LOGI(TAG, "ambient: %s - 0x%06X at %d/255 over the '%s' effect", action.c_str(), rgb, level,
+             this->ambient_effect_.c_str());
+  } else {
+    ESP_LOGI(TAG, "ambient: %s - 0x%06X over the '%s' effect", action.c_str(), rgb, this->ambient_effect_.c_str());
+  }
   // The light's RGB channels are 0.0-1.0, so split the configured 0xRRGGBB.
-  this->ambient_light_->turn_on()
-      .set_rgb(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f)
-      .set_effect(this->ambient_effect_)
-      .perform();
+  // The level (0-255, the Home Assistant scale) becomes the light's
+  // 0.0-1.0 brightness, which the addressable layer applies to every
+  // effect's output (the pulse envelope rides on top of it); unset (-1)
+  // leaves whatever level the light has - from HA or its own defaults.
+  auto call = this->ambient_light_->turn_on().set_rgb(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f,
+                                                      (rgb & 0xFF) / 255.0f);
+  if (level >= 0)
+    call.set_brightness(static_cast<float>(level) / 255.0f);
+  call.set_effect(this->ambient_effect_).perform();
 #endif
 }
 

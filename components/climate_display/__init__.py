@@ -36,9 +36,11 @@ An optional ``ambient_light`` (e.g. the CrowPanel's WS2812 ring) tracks the
 HVAC action: pulsing (breathing) orange/red while heating, pulsing blue
 while cooling, off in every other action. The effect name is selectable
 with ``ambient_effect`` (default ``pulse``; any effect the light defines -
-on an addressable light e.g. an ``addressable_lambda`` "spin"), and the two
+on an addressable light e.g. an ``addressable_lambda`` "spin"), the two
 action colors with ``ambient_heat_color`` / ``ambient_cool_color`` (a CSS
-color name or ``0xRRGGBB``).
+color name or ``0xRRGGBB``), and the level with ``ambient_brightness`` (an
+absolute 0-255 value or a Home Assistant entity id followed live; unset
+leaves the light's own level alone).
 
 Usage (requires ``api:`` with ``homeassistant_states: true`` and
 ``homeassistant_services: true``):
@@ -132,6 +134,7 @@ CONF_AMBIENT_LIGHT = "ambient_light"
 CONF_AMBIENT_EFFECT = "ambient_effect"
 CONF_AMBIENT_HEAT_COLOR = "ambient_heat_color"
 CONF_AMBIENT_COOL_COLOR = "ambient_cool_color"
+CONF_AMBIENT_BRIGHTNESS = "ambient_brightness"
 CONF_ACTIVE_BRIGHTNESS = "active_brightness"
 CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
@@ -245,6 +248,13 @@ SCHEMA = {
     # while heating, blue while cooling.
     cv.Optional(CONF_AMBIENT_HEAT_COLOR, default=0xFF4D1A): _ambient_color,
     cv.Optional(CONF_AMBIENT_COOL_COLOR, default=0x1A8CFF): _ambient_color,
+    # Ambient LED brightness: an absolute integer 0-255 (the Home Assistant
+    # brightness scale) or the id of a Home Assistant entity whose state is
+    # a number in that range - followed live, so moving the entity
+    # re-commands the ring at once. Unset: the light's own level stands
+    # (a level set from HA, an automation or the light's defaults is left
+    # alone).
+    cv.Optional(CONF_AMBIENT_BRIGHTNESS): _brightness,
     cv.Optional(CONF_STANDBY_TIMEOUT, default="5min"):
         cv.positive_time_period_milliseconds,
     # Backlight levels: an absolute integer 0-255 (the Home Assistant
@@ -328,6 +338,20 @@ class ClimateDisplayWidget(WidgetType):
         if isinstance(active, int) and isinstance(standby, int) and standby > active:
             raise cv.Invalid(
                 "standby_brightness must not be higher than active_brightness"
+            )
+        # The ambient knobs only mean something with an ambient light (the
+        # setters are compiled out without a light component, so emitting
+        # them against none would be a C++ error rather than a config one).
+        ambient_only = (
+            CONF_AMBIENT_EFFECT,
+            CONF_AMBIENT_HEAT_COLOR,
+            CONF_AMBIENT_COOL_COLOR,
+            CONF_AMBIENT_BRIGHTNESS,
+        )
+        if CONF_AMBIENT_LIGHT not in value and any(k in value for k in ambient_only):
+            raise cv.Invalid(
+                "ambient_effect/ambient_heat_color/ambient_cool_color/"
+                "ambient_brightness need ambient_light (the light to drive)"
             )
         # The dial scales to the widget's resolved box, but the box must be
         # explicit: without width/height LVGL's default 100x50 applies and
@@ -422,6 +446,7 @@ class ClimateDisplayWidget(WidgetType):
         for conf_key, level_setter, entity_setter in (
             (CONF_ACTIVE_BRIGHTNESS, "set_active_brightness", "set_active_brightness_entity"),
             (CONF_STANDBY_BRIGHTNESS, "set_standby_brightness", "set_standby_brightness_entity"),
+            (CONF_AMBIENT_BRIGHTNESS, "set_ambient_brightness", "set_ambient_brightness_entity"),
         ):
             value = config.get(conf_key)
             if value is None:

@@ -165,6 +165,12 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// ambient_heat_color / ambient_cool_color.
   void set_ambient_heat_color(uint32_t rgb) { this->ambient_heat_ = rgb; }
   void set_ambient_cool_color(uint32_t rgb) { this->ambient_cool_ = rgb; }
+  /// Ambient LED brightness (0-255, the Home Assistant scale; unset: never
+  /// touch the light's own brightness, so a level set from HA stands). The
+  /// entity variant subscribes over the API and follows the level live,
+  /// re-commanding the ring on every push.
+  void set_ambient_brightness(int level) { this->ambient_brightness_ = level; }
+  void set_ambient_brightness_entity(const std::string &entity_id);
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
   /// Brightness levels (0-255, the Home Assistant scale), forwarded to the
@@ -226,6 +232,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_max_temp_(StringRef state);
   void on_active_brightness_(StringRef state);
   void on_standby_brightness_(StringRef state);
+  void on_ambient_brightness_(StringRef state);
 
   // --- timers -------------------------------------------------------------------
 
@@ -248,8 +255,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   /// ``ambient_effect_`` (default: ESPHome's built-in "pulse" - the
   /// breathing look) over ``ambient_heat_`` while heating and
   /// ``ambient_cool_`` while cooling, off in every other action
-  /// (idle/off/fan/dry/unknown) and without HA state. Equality-gated
-  /// against applied_ambient_, so polling it is cheap.
+  /// (idle/off/fan/dry/unknown) and without HA state, at
+  /// ``ambient_brightness_`` when one is configured. Equality-gated against
+  /// applied_ambient_ and applied_ambient_brightness_, so polling it is
+  /// cheap.
   void sync_ambient_();
 
   // --- state ------------------------------------------------------------------------
@@ -296,6 +305,12 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   // orange/red while heating, blue while cooling.
   uint32_t ambient_heat_{0xFF4D1A};
   uint32_t ambient_cool_{0x1A8CFF};
+  // Configured brightness (0-255, the Home Assistant scale; -1: unset - the
+  // light's own level stands). applied_ambient_brightness_ caches what was
+  // last commanded (-2: never) so a level change re-commands the light even
+  // while the action is unchanged.
+  int ambient_brightness_{-1};
+  int applied_ambient_brightness_{-2};
   int applied_ambient_{-1};
 #endif
 

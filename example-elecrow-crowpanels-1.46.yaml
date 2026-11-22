@@ -416,6 +416,10 @@ lvgl:
             # name or a 0xRRGGBB value.
             # ambient_heat_color: 0xFF4D1A
             # ambient_cool_color: 0x1A8CFF
+            # Ring level: 0-255 int, or an HA entity id to follow live
+            # (unset: the light's own level - a level set from HA stands).
+            # The effect's own envelope (pulse's breathing) rides on top.
+            # ambient_brightness: 128
 
             # Development options:
             #   mock: true    - simulate HA locally (no server needed)

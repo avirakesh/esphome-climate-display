@@ -228,7 +228,15 @@ any input wakes it.
   mock-verified on the 1.46"), and the colors are `ambient_heat_color` / `ambient_cool_color`
   (a CSS color name or `0xRRGGBB`, validated/resolved by the light component's color helper — see
   `lvgl_compat.py` — defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`, stored as `0xRRGGBB` members
-  and split into the light's 0.0–1.0 RGB channels at command time). Board-side, the 1.46"
+  and split into the light's 0.0–1.0 RGB channels at command time). The level is
+  `ambient_brightness` — an int 0-255 (HA scale) **or an HA entity id followed live**, the same
+  discriminator and validator as the backlight levels (`_brightness`); unset leaves the light's own
+  level alone (one set from HA stands). It lives in the wiring layer, not the view model (unlike the
+  backlight it has no dim/wake state machine), an entity push calls `sync_ambient_()` directly (like
+  the backlight pushes call `sync_standby_()`), and the equality gate covers `(action, level)` so a
+  level move re-commands mid-action — while a level-only change to an already-off ring is absorbed
+  silently for the next cue. Entity-followed levels need real HA (mock mode delivers no pushes).
+  Board-side, the 1.46"
   ring has a **power gate transistor on GPIO17** that must be HIGH for the pixels to light, and that rail
   must come up only *after* panel init — verified on-panel (mock mode: ring breathes orange/red while
   heating); see [troubleshooting/on-boot-priority-drops-component-writes.md](troubleshooting/on-boot-priority-drops-component-writes.md)
@@ -290,7 +298,8 @@ components/
   `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, standby
   `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` — the levels are int-or-entity-id,
   discriminated by YAML type, ambient `ambient_light`/`ambient_effect`/`ambient_heat_color`/
-  `ambient_cool_color`, optional `font`, optional `mock` for a local HA
+  `ambient_cool_color`/`ambient_brightness` (the level is int-or-entity-id like the standby ones,
+  and the ambient-only keys are rejected without `ambient_light`), optional `font`, optional `mock` for a local HA
   simulation, and optional dev-only `screenshot_after` — see the screenshot module below); the
   `required_component` hook requires the `api`
   component (the C++ `static_assert`s in `custom_api_device.h` catch missing `homeassistant_states` /
@@ -435,9 +444,10 @@ The consuming device needs:
   it pulses (ESPHome's built-in `pulse` effect) orange/red while heating, blue while cooling, and stays
   off otherwise; the light must define the `pulse` effect (CrowPanel 1.46": `esp32_rmt_led_strip`, 8 px
   WS2812 on GPIO48). `ambient_effect` swaps the effect, `ambient_heat_color`/`ambient_cool_color`
-  the two colors (CSS name or `0xRRGGBB`). On the 1.46" the config must also drive the ring's power
-  gate: GPIO17 HIGH (a `switch` `restore_mode: ALWAYS_OFF` + a `switch.turn_on` from `on_boot`
-  **after** panel init — powering the rail
+  the two colors (CSS name or `0xRRGGBB`), `ambient_brightness` the level (0-255 int or an HA
+  entity id followed live; unset = the light's own level). On the 1.46" the config must also
+  drive the ring's power gate: GPIO17 HIGH (a `switch` `restore_mode: ALWAYS_OFF` + a
+  `switch.turn_on` from `on_boot` **after** panel init — powering the rail
   during init garbles the LCD; asserting at setup time also needs `on_boot priority: -1000`, see the
   two LED-ring troubleshooting entries)
 - `lvgl:` component with at least one page (plus the panel's fonts) — a page is
@@ -545,6 +555,7 @@ lvgl:
             # ambient_effect: pulse         # optional: cue effect by name (any the light defines)
             # ambient_heat_color: 0xFF4D1A  # optional: action colors (CSS name or 0xRRGGBB)
             # ambient_cool_color: 0x1A8CFF
+            # ambient_brightness: 128       # optional: 0-255 int or an HA entity id to follow
             # hvac_modes: [off, heat, cool, heat_cool]  # optional fallback (default: [off, heat, cool]);
             #                                            # the entity's own list takes over once HA pushes it
             # fan_modes: [off, low, medium, high]       # optional fallback (default: [] — fan control hidden
@@ -653,6 +664,13 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   members and calls must sit under `#ifdef USE_LIGHT`. ESPHome auto-defines `USE_<DOMAIN>` for every
   loaded platform (`core/config.py`), and a `cv.use_id(LightState)` config key can only exist when
   `light:` loaded, so the guard is exactly congruent with availability.
+- **An addressable light's `brightness` scales the whole effect output, not the effect's input
+  color** (2026.11.0): effects receive `color_brightness × channels` only
+  (`color_from_light_color_values`), while the light's `brightness × state` becomes the pixel layer's
+  `correction_.set_local_brightness(…)` in `AddressableLight::update_state` and is applied at every
+  pixel write — so one configured level dims `pulse` (the sine envelope rides on top of it) and an
+  `addressable_lambda` alike. (Related C++ detail: `turn_on()` returns a `LightCall` **by value**, so
+  an `auto` local that conditionally adds fields is a copy — safe to keep chaining on it.)
 - **Codegen ordering:** the widget variable's pstorage declaration (`alignas(ClimateDisplay) static
   ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace

@@ -151,6 +151,8 @@ lvgl:
             # ambient_effect: pulse   # cue effect by name (any the light defines)
             # ambient_heat_color: 0xFF4D1A  # action colors: CSS name or 0xRRGGBB
             # ambient_cool_color: 0x1A8CFF
+            # ambient_brightness: 128  # 0-255 int, or an HA entity id to
+            #                          # follow (unset: the light's own level)
             # mock: true            # local HA simulation (panel testing)
 ```
 
@@ -174,7 +176,10 @@ Notes:
   `ambient_effect` picks the effect by name (default `pulse`) — any effect the light defines
   works; on an addressable ring, an `addressable_lambda` like a rotating dark pixel ("spin")
   keeps the action tint. `ambient_heat_color` / `ambient_cool_color` set the two colors
-  (a CSS name or `0xRRGGBB`; defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`).
+  (a CSS name or `0xRRGGBB`; defaults orange/red `0xFF4D1A` and blue `0x1A8CFF`), and
+  `ambient_brightness` the level — a `0-255` int or a Home Assistant entity id followed live,
+  exactly like the backlight levels; unset leaves whatever level the light has (set it from
+  HA). The effect rides on top of that level (`pulse`'s breath is an envelope over it).
   On the CrowPanel 1.46" the ring's power sits behind a gate transistor on GPIO17 — the example
   config drives it (OFF at setup, energized ~1.5 s after boot; powering it during panel init
   garbles the LCD).
