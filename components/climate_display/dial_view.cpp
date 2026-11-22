@@ -473,19 +473,27 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
 
-  // Re-bake the background for the new box. The old draw bufs are freed
-  // first - the canvas may still point at one, but the rebake re-points it
-  // inside this synchronous handler (LVGL only refreshes after event
-  // handling returns, and everything here is on the single main-loop task).
-  for (lv_draw_buf_t *&buf : this->bg_bufs_) {
-    if (buf != nullptr) {
-      lv_draw_buf_destroy(buf);
-      buf = nullptr;
-    }
+  // Re-bake the background for the new box. The old draw bufs must be freed
+  // only *after* the canvas has been re-pointed at the new ones:
+  // lv_canvas_set_draw_buf drops the image-cache entry of the src it
+  // replaces by resolving that src's type, so destroying the buffer the
+  // canvas still points at first makes it read a freed header - LVGL logs
+  // "image src ... invalid magic" and it is a use-after-free read. Stash the
+  // old bufs, bake the new ones (each set_draw_buf then drops a still-live
+  // src), then free the stashed ones. Everything here is on the single
+  // main-loop task, so no render can observe the intermediate state.
+  lv_draw_buf_t *old_bufs[BG_VARIANT_COUNT];
+  for (int i = 0; i < BG_VARIANT_COUNT; i++) {
+    old_bufs[i] = this->bg_bufs_[i];
+    this->bg_bufs_[i] = nullptr;
   }
   this->bake_background_(0);
   if (shown_glow >= 0)
     this->bake_background_(shown_glow + 1);
+  for (lv_draw_buf_t *buf : old_bufs) {
+    if (buf != nullptr)
+      lv_draw_buf_destroy(buf);
+  }
   if (shown_glow >= 0 && this->bg_bufs_[shown_glow + 1] == nullptr) {
     // The shown glow could not be re-baked (PSRAM): the canvas is on the
     // plain variant now; the unreachable sentinel makes render_background_

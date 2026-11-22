@@ -35,7 +35,9 @@ participates in normal LVGL layouts and theming. It is **size-agnostic** — the
 widget's box — and is transport-agnostic (any LVGL-driven display works). The reference hardware is
 the [Elecrow CrowPanel 2.1" HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen)
 (ESP32-S3, 480×480 round IPS, rotary encoder + knob press); the vendor's ESPHome examples drive the
-board plumbing in [example.yaml](example.yaml).
+board plumbing in [example.yaml](example.yaml). The scaling is also verified on the smaller
+[CrowPanel 1.46" HMI](https://github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display)
+(360×360 round, SPI `ili9xxx` panel) in mock mode.
 
 ## Requirements
 
@@ -146,8 +148,8 @@ Notes:
   makes a sub-panel dial. A non-square box in-scribes the dial.
 - **Fonts pair with size.** The five center-stack fonts are compile-time sizes tuned for the 480 px
   design. If you scale the widget (or use a different panel), scale the font `size:`s with it
-  (≈ ×0.75 for 360 on 480) — or the center stack won't fit. When something overflows, the device
-  logs a `text does not fit …` warning naming what to scale.
+  (≈ ×0.75 for 360 on 480 — verified on the CrowPanel 1.46") — or the center stack won't fit. When
+  something overflows, the device logs a `text does not fit …` warning naming what to scale.
 - **Brightness levels** (`active_brightness`/`standby_brightness`) are an absolute 0–255 integer or
   a **Home Assistant entity id** (e.g. an `input_number` helper) whose numeric state the panel
   subscribes to and follows live — change the helper in HA and a dimmed panel re-applies the level

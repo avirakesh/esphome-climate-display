@@ -11,6 +11,11 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 > verified with a 45 s timeout). The first real-HA field test is done: HA integration/offline diagnosis and
 > mode/fan-mode control verified on the panel, and it surfaced the setpoint service-parameter bug (fixed —
 > troubleshooting/setpoint-calls-silently-dropped-by-ha.md; the pair-send fix awaits on-panel re-verification).
+> A second test panel — the CrowPanel **1.46" HMI** (ESP32-S3, 360×360 round, SPI `ili9xxx`/ST77961; test
+> config `config/test-146.yaml`) — runs the component in mock mode end-to-end (JTAG screenshot verified the
+> rescaled dial, mode/fan cards and center stack at 360 px); it exercised the off-design rescale path for the
+> first time and surfaced the canvas draw-buf use-after-free (fixed —
+> troubleshooting/canvas-drawbuf-freed-before-repoint.md).
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
 
@@ -617,6 +622,10 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   ...`) is emitted **before** the widget's `to_code` runs, so the using-directive needs
   `cg.add_global(ns.using, prepend=True)`. It renders unqualified (`using namespace
   climate_display;`) — fine, because `main.cpp` starts with `using namespace esphome;`.
+- **A canvas draw buf must outlive the canvas's pointer to it**: `lv_canvas_set_draw_buf` cache-drops the
+  src it replaces, resolving its type — freeing the canvas's current buf first logs
+  `image src … invalid magic` (use-after-free read). Seen on the first off-design-size panel (360 px);
+  → [troubleshooting/canvas-drawbuf-freed-before-repoint.md](troubleshooting/canvas-drawbuf-freed-before-repoint.md)
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
   comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` in `climate_display.cpp`
