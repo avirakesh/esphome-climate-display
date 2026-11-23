@@ -26,6 +26,26 @@ struct ControlOrder {
 ///               returns to HIGHLIGHT.
 enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
 
+/// The ambient action-LED cue for an HVAC action (see ActionCue).
+enum class AmbientCue : uint8_t { OFF, HEAT, COOL };
+
+/// The state cues an HVAC action drives, shared by every surface that
+/// renders the action - the dial's background glow and the ambient action
+/// LEDs. One table because the per-layer hand-copied mappings drifted
+/// apart (preheating got the glow but not the ring cue).
+struct ActionCue {
+  /// The state-glow tint index (the DialView GLOW_TINTS order: 0 heat,
+  /// 1 cool, 2 dry); -1 = no glow.
+  int glow{-1};
+  /// Which configured ambient color to pulse; drying deliberately carries
+  /// no ring cue (the LEDs read heat/cool only).
+  AmbientCue ambient{AmbientCue::OFF};
+};
+
+/// Look up the cues for a pushed HVAC action; the empty action (before the
+/// first push) drives nothing. Host-tested (tests/view_model_test.cpp).
+ActionCue cue_for_action(const std::string &action);
+
 /// Pure view model: the climate entity state plus the interaction state.
 /// It computes what the view should show (an in-flight write stays displayed
 /// until HA's confirmed push lands) and returns an intent per write for the

@@ -26,12 +26,6 @@ constexpr uint8_t FIT_WARN_PERIOD_POLLS = 20;
 /// How often the simulated current temperature changes in mock mode.
 constexpr uint32_t MOCK_PERIOD_MS = 1000;
 
-// Ambient action-LED states (values of applied_ambient_; -1 = never
-// commanded).
-constexpr int AMBIENT_OFF = 0;
-constexpr int AMBIENT_HEAT = 1;
-constexpr int AMBIENT_COOL = 2;
-
 /// Parse a string-list attribute pushed by HA: the integration serializes
 /// non-scalar attributes with Python's str(), so this is a Python repr, not
 /// JSON - e.g. ``['off', 'heat', 'cool']``. Collects the quoted items.
@@ -513,27 +507,31 @@ void ClimateDisplay::sync_ambient_() {
   // Same setup-phase deferral as sync_standby_.
   if (!App.is_setup_complete())
     return;
-  // The dial's action->glow mapping, minus the drying tint the LEDs do not
-  // carry; everything else (including the pre-first-push state) leaves the ring off.
+  // The shared action->cue table (cue_for_action, view_model.h) feeds both
+  // this ring and the dial's glow - drying glows the panel but leaves the
+  // ring off, and everything else (the pre-first-push state included)
+  // keeps it off.
   const std::string &action = this->vm_.hvac_action();
-  const int want = action == "heating" ? AMBIENT_HEAT : action == "cooling" ? AMBIENT_COOL : AMBIENT_OFF;
+  const ActionCue cue = cue_for_action(action);
+  const int want = static_cast<int>(cue.ambient);
   const int level = this->ambient_brightness_;
   if (want == this->applied_ambient_ && level == this->applied_ambient_brightness_)
     return;
   // A level change alone never re-commands an off ring: the new level rides
   // on the next cue instead.
-  if (want == AMBIENT_OFF && this->applied_ambient_ == AMBIENT_OFF) {
+  if (cue.ambient == AmbientCue::OFF &&
+      this->applied_ambient_ == static_cast<int>(AmbientCue::OFF)) {
     this->applied_ambient_brightness_ = level;
     return;
   }
   this->applied_ambient_ = want;
   this->applied_ambient_brightness_ = level;
-  if (want == AMBIENT_OFF) {
+  if (cue.ambient == AmbientCue::OFF) {
     ESP_LOGI(TAG, "ambient: action '%s' - ring off", action.c_str());
     this->ambient_light_->turn_off().perform();
     return;
   }
-  const uint32_t rgb = want == AMBIENT_HEAT ? this->ambient_heat_ : this->ambient_cool_;
+  const uint32_t rgb = cue.ambient == AmbientCue::HEAT ? this->ambient_heat_ : this->ambient_cool_;
   if (level >= 0) {
     ESP_LOGI(TAG, "ambient: %s - 0x%06X at %d/255 over the '%s' effect", action.c_str(), (unsigned) rgb, level,
              this->ambient_effect_.c_str());

@@ -93,20 +93,8 @@ std::string card_label_(const std::string &value) {
   return text;
 }
 
-/// The index of the state-glow tint for an HVAC action into GLOW_TINTS / the
-/// pre-baked background bufs (0 heat, 1 cool, 2 dry), or -1 when the action
-/// is idle/off/fan/unknown (no glow).
-int glow_index_for_action_(const std::string &action) {
-  if (action == "heating" || action == "preheating")
-    return 0;
-  if (action == "cooling")
-    return 1;
-  if (action == "drying")
-    return 2;
-  return -1;
-}
-
-/// The glow tints, in the order of glow_index_for_action_().
+/// The glow tints, indexed by the glow field of cue_for_action()'s table
+/// (0 heat, 1 cool, 2 dry).
 const lv_color_t GLOW_TINTS[] = {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR};
 
 /// The HVAC mode icons as Material Symbols codepoints (UTF-8) - any full
@@ -613,8 +601,9 @@ void DialView::render(const ClimateViewModel &vm) {
 void DialView::render_background_(const ClimateViewModel &vm) {
   // The state background: swap the pre-baked panel when the action's tint
   // changes. The canvas is never hidden: the dial track lives in the bake,
-  // so idle/off use the plain variant.
-  const int glow = glow_index_for_action_(vm.hvac_action());
+  // so idle/off use the plain variant. The glow index comes from the shared
+  // action->cue table (view_model.h), same as the ambient LED cue.
+  const int glow = cue_for_action(vm.hvac_action()).glow;
   if (glow == this->drawn_glow_)
     return;
   const int variant = glow + 1;

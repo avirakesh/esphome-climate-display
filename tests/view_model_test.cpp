@@ -449,6 +449,42 @@ static void test_mock_heat_cool_inside_band_is_idle() {
   CHECK(vm.hvac_action() == "idle");               // pins the glow-hidden variant
 }
 
+// --- the shared action->cue table (the dial glow and the ambient LEDs) ----
+
+static void test_action_cue_table() {
+  {
+    const auto cue = ecd::cue_for_action("heating");
+    CHECK(cue.glow == 0);
+    CHECK(cue.ambient == ecd::AmbientCue::HEAT);
+  }
+  {
+    // The drift fix pinned: preheating drives BOTH cues (the glow table
+    // had it; the hand-copied LED mapping did not).
+    const auto cue = ecd::cue_for_action("preheating");
+    CHECK(cue.glow == 0);
+    CHECK(cue.ambient == ecd::AmbientCue::HEAT);
+  }
+  {
+    const auto cue = ecd::cue_for_action("cooling");
+    CHECK(cue.glow == 1);
+    CHECK(cue.ambient == ecd::AmbientCue::COOL);
+  }
+  {
+    // Drying: amber panel glow, deliberately no ring cue.
+    const auto cue = ecd::cue_for_action("drying");
+    CHECK(cue.glow == 2);
+    CHECK(cue.ambient == ecd::AmbientCue::OFF);
+  }
+  {
+    // idle/off/fan/unknown, and the empty action before the first push.
+    for (const char *action : {"idle", "off", "fan", "unknown", ""}) {
+      const auto cue = ecd::cue_for_action(action);
+      CHECK(cue.glow == -1);
+      CHECK(cue.ambient == ecd::AmbientCue::OFF);
+    }
+  }
+}
+
 // --- A12: NaN payloads (HA serializes a NaN float attribute as "nan",
 // which strtof parses) must not poison the climate state ---
 
@@ -502,6 +538,7 @@ int main() {
   test_mock_seeds_a_heating_state_and_drifts_toward_target();
   test_mock_cool_mode_chills_and_reports_cooling();
   test_mock_heat_cool_inside_band_is_idle();
+  test_action_cue_table();
   test_nan_pushes_are_ignored();
   if (failures == 0) {
     std::printf("all view model tests passed\n");

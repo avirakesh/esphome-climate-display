@@ -162,6 +162,22 @@ bool ClimateViewModel::single_setpoint_mode() const { return this->mode_ == "hea
 
 bool ClimateViewModel::setpoint_mode() const { return this->single_setpoint_mode() || this->heat_cool(); }
 
+// --- action cues ------------------------------------------------------------------
+
+ActionCue cue_for_action(const std::string &action) {
+  // The single action->cue table: the dial's glow mapping and the ambient
+  // LED mapping used to be hand-copied per layer and drifted apart
+  // (preheating glowed but never lit the ring). The glow value indexes
+  // DialView's GLOW_TINTS (0 heat, 1 cool, 2 dry).
+  if (action == "heating" || action == "preheating")
+    return {0, AmbientCue::HEAT};
+  if (action == "cooling")
+    return {1, AmbientCue::COOL};
+  if (action == "drying")
+    return {2, AmbientCue::OFF};  // the amber glow only: no dry ring cue
+  return {-1, AmbientCue::OFF};   // idle/off/fan/unknown, and "" before the first push
+}
+
 // --- interaction input ---------------------------------------------------------
 
 ClimateViewModel::Intent ClimateViewModel::encoder_tick(int32_t delta, uint32_t now) {

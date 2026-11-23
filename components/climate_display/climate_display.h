@@ -247,8 +247,9 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   bool standby_dimmed_{false};
 
   // Ambient action LEDs: applied_ambient_ caches the last commanded cue
-  // (AMBIENT_OFF/HEAT/COOL; -1: none) and applied_ambient_brightness_ the
-  // last level (-2: none), so the poll only touches the light on a real change.
+  // (the AmbientCue value from cue_for_action; -1: none) and
+  // applied_ambient_brightness_ the last level (-2: none), so the poll only
+  // touches the light on a real change.
   light::LightState *ambient_light_{nullptr};
   std::string ambient_effect_{"pulse"};
   uint32_t ambient_heat_{0xFF4D1A};
