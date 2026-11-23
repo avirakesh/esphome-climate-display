@@ -383,6 +383,15 @@ void DialView::bake_background_(int variant) {
   lv_draw_arc(&layer, &arc);
 
   lv_canvas_finish_layer(this->bg_canvas_, &layer);
+
+  if (this->bg_canvas_stale_buf_ != nullptr) {
+    // The canvas now points at the fresh buf: a buf kept alive by
+    // apply_box_ because a re-bake failed while the canvas displayed it
+    // (troubleshooting/canvas-drawbuf-freed-before-repoint.md) is now
+    // unreachable — free it, after the re-point, never before.
+    lv_draw_buf_destroy(this->bg_canvas_stale_buf_);
+    this->bg_canvas_stale_buf_ = nullptr;
+  }
 }
 
 // --- geometry correction on a resolved box ----------------------------------------
@@ -463,12 +472,17 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
 
   // Re-bake the background for the new box. The old draw bufs may only be
-  // freed after the canvas has been re-pointed at the new ones:
-  // lv_canvas_set_draw_buf drops the image-cache entry of the src it
-  // replaces by resolving that src's type, so freeing the buffer the canvas
-  // still points at first is a use-after-free read (troubleshooting/
-  // canvas-drawbuf-freed-before-repoint.md). Stash the old, bake the new
-  // (each set_draw_buf then drops a still-live src), then free the stash.
+  // freed once the canvas points at a new one: lv_canvas_set_draw_buf
+  // drops the image-cache entry of the src it replaces by resolving that
+  // src's type, so freeing the buffer the canvas still points at first is
+  // a use-after-free read (troubleshooting/canvas-drawbuf-freed-before-
+  // repoint.md). Stash the old, bake the new (each set_draw_buf then drops
+  // a still-live src), then free the stash — except when no re-bake of
+  // the displayed variant succeeded (PSRAM): the canvas is still on that
+  // old buf then, and every refresh would read freed pixels, so it stays
+  // alive in bg_canvas_stale_buf_ (the documented degradation to the
+  // previous background) until a later bake re-points the canvas and frees
+  // it.
   lv_draw_buf_t *old_bufs[BG_VARIANT_COUNT];
   for (int i = 0; i < BG_VARIANT_COUNT; i++) {
     old_bufs[i] = this->bg_bufs_[i];
@@ -477,14 +491,27 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   this->bake_background_(0);
   if (shown_glow >= 0)
     this->bake_background_(shown_glow + 1);
-  for (lv_draw_buf_t *buf : old_bufs) {
-    if (buf != nullptr)
-      lv_draw_buf_destroy(buf);
+  // The variant the canvas points at before this re-bake (plain, unless a
+  // glow tint is shown; -2 has never shown anything, but attach's plain
+  // bake may well have pointed the canvas).
+  const int shown_variant = shown_glow >= 0 ? shown_glow + 1 : 0;
+  // Each successful bake re-points the canvas to a fresh buf; only when
+  // neither did can an old buf still be the canvas's src.
+  const bool repointed = this->bg_bufs_[0] != nullptr || this->bg_bufs_[shown_variant] != nullptr;
+  for (int i = 0; i < BG_VARIANT_COUNT; i++) {
+    if (old_bufs[i] == nullptr)
+      continue;
+    if (!repointed && i == shown_variant) {
+      this->bg_canvas_stale_buf_ = old_bufs[i];
+      continue;
+    }
+    lv_draw_buf_destroy(old_bufs[i]);
   }
-  if (shown_glow >= 0 && this->bg_bufs_[shown_glow + 1] == nullptr) {
-    // The shown glow could not be re-baked (PSRAM): the canvas is on the
-    // plain variant now; the unreachable sentinel makes render_background_
-    // treat the next render as a tint change and retry the bake.
+  if (this->bg_bufs_[shown_variant] == nullptr) {
+    // The displayed variant has no fresh buf (the bake failed - PSRAM):
+    // the canvas is on the plain variant or on the kept-alive stale one;
+    // the unreachable sentinel makes render_background_ treat the next
+    // render as a tint change and retry the bake.
     this->drawn_glow_ = -2;
   }
 

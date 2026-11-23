@@ -37,6 +37,15 @@ ones (each `set_draw_buf` now drops a still-live src), and only then
 no render can observe the intermediate state — but the cache-drop path now
 never reads freed memory.
 
+A second case on the same path: when a re-bake **fails** (PSRAM pressure),
+the canvas still points at the old buf of the displayed variant, so freeing
+that buf with the rest of the stash leaves the canvas reading freed pixels
+on every refresh (and the retry sentinel only fired for glow variants, never
+for the plain one). The failed variant's old buf is now kept alive
+(`bg_canvas_stale_buf_`) until a later successful bake re-points the canvas
+and frees it — the documented "degrade to the previous background" behavior,
+which the free-all cleanup had broken.
+
 ## Prevention
 
 - A draw buf owned by an `lv_canvas` must outlive the canvas's pointer to it:

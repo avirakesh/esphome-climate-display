@@ -157,6 +157,13 @@ class DialView {
   static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;
   lv_obj_t *bg_canvas_{nullptr};
   lv_draw_buf_t *bg_bufs_[BG_VARIANT_COUNT] = {};
+  /// A stale-geometry draw buf the canvas still points at because the last
+  /// re-bake of its variant failed (PSRAM): like every draw buf, it must
+  /// outlive the canvas's pointer to it, so apply_box_ keeps it alive here
+  /// instead of freeing it; bake_background_ frees it once a successful
+  /// bake has re-pointed the canvas. Only the canvas's current variant can
+  /// dangle, so one slot suffices.
+  lv_draw_buf_t *bg_canvas_stale_buf_{nullptr};
   /// Heat-zone arc: from the dial start to the low setpoint (red).
   lv_obj_t *heat_arc_{nullptr};
   /// Cool-zone arc: from the high setpoint to the dial end (blue).

@@ -715,6 +715,9 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
 - **A canvas draw buf must outlive the canvas's pointer to it**: `lv_canvas_set_draw_buf` cache-drops the
   src it replaces, resolving its type — freeing the canvas's current buf first logs
   `image src … invalid magic` (use-after-free read). Seen on the first off-design-size panel (360 px);
+  on the rescale re-bake, a **failed** bake (PSRAM) must also keep the displayed variant's old buf alive
+  (held until a later bake re-points the canvas and frees it), or the cleanup frees it out from under the
+  still-pointing canvas.
   → [troubleshooting/canvas-drawbuf-freed-before-repoint.md](troubleshooting/canvas-drawbuf-freed-before-repoint.md)
 - **`on_boot` component-control actions at the vendor examples' priority (800/900) are silently dropped**
   for raw-GPIO outputs (they run before the output/switch components' `setup()`, which latches nothing
