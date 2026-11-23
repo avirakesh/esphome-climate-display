@@ -42,7 +42,7 @@ the [Elecrow CrowPanel 2.1" HMI](https://github.com/Elecrow-RD/CrowPanel-2.1inch
 board plumbing in [example-elecrow-crowpanels-2.1.yaml](example-elecrow-crowpanels-2.1.yaml).
 The scaling is also verified on the smaller
 [CrowPanel 1.46" HMI](https://github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display)
-(360×360 round, SPI `ili9xxx` panel) — its own reference config is
+(360×360 round, SPI `mipi_spi` panel) — its own reference config is
 [example-elecrow-crowpanels-1.46.yaml](example-elecrow-crowpanels-1.46.yaml).
 
 ## Requirements
@@ -63,7 +63,7 @@ validated config for the reference CrowPanel 2.1"
 HMI — fonts, board plumbing (ST7701S display init, PCF8574 panel control, encoder pins) and a
 fully commented widget block; [example-elecrow-crowpanels-1.46.yaml](example-elecrow-crowpanels-1.46.yaml)
 is its validated sibling for
-the CrowPanel 1.46" HMI (SPI `ili9xxx` display, direct-GPIO power rails, ×0.75 fonts). Set your
+the CrowPanel 1.46" HMI (SPI `mipi_spi` display, direct-GPIO power rails, ×0.75 fonts). Set your
 WiFi credentials (or switch to `!secret`), pick the fallback-hotspot
 password, and point `entity_id` at your climate entity. For other boards: keep the
 `climate_display` widget block and the `api:`/`lvgl:` parts, and adapt the display/input plumbing

@@ -4,7 +4,7 @@
 # widget's box (100%/100% fills this panel) - but the compile-time font
 # sizes must be scaled with it; they sit at x0.75 of the 480 px design here
 # (see the font notes below). The board plumbing below (esp32 board, PSRAM
-# flags, direct-GPIO power rails, ili9xxx init sequence) is CrowPanel
+# flags, direct-GPIO power rails, mipi_spi init sequence) is CrowPanel
 # 1.46"-specific, per the vendor ESPHome examples
 # (github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display).
 #
@@ -270,12 +270,13 @@ font:
     glyphs: "\uF8C7\uEF55\uEB3B\uEC20\uEFD8\uE430\uF168\uEC17"
 
 display:
-  - platform: ili9xxx
+  - platform: mipi_spi
     id: my_display
-    # The vendor example drives this panel through the ili9xxx driver in
-    # CUSTOM mode, addressed entirely by the init sequence below (trailing
-    # numbers in init_sequence entries are delays in ms) - command-for-
-    # command from the vendor ESPHome example.
+    # The successor of the vendor example's deprecated ili9xxx CUSTOM mode:
+    # the same ST77961 command list, carried command-for-command. mipi_spi
+    # appends the standard bring-up itself - PIXFMT (16-bit; a 3Ah here is a
+    # config error), SLPOUT + the 120 ms settle, DISPON - so the vendor's
+    # 3Ah/11h/29h entries are dropped in favour of those.
     model: CUSTOM
     # LVGL drives all drawing; the display must not clear or refresh
     # on its own (per the ESPHome LVGL docs).
@@ -344,9 +345,6 @@ display:
       - [0x35]
       - [0x2A, 0x00, 0x00, 0x01, 0x67]
       - [0x2B, 0x00, 0x00, 0x01, 0x67]
-      - [0x3A, 0x05]
-      - [0x11, 120]
-      - [0x29, 20]
 
 lvgl:
   displays:
