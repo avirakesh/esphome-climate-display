@@ -108,7 +108,10 @@ ota:
 output:
   # Panel backlight PWM (vendor: 5 kHz).
   - platform: ledc
-    pin: GPIO46
+    pin:
+      number: 46
+      # Vendor-fixed wiring; the ROM-message strap has no boot effect here.
+      ignore_strapping_warning: true
     id: bl_pwm
     frequency: 5000Hz
 
@@ -167,7 +170,7 @@ light:
     id: ambient_ring
     pin: GPIO48
     num_leds: 8
-    rgb_order: GRB
+    channel_colors: GRB
     chipset: WS2812
     default_transition_length: 0s
     effects:
@@ -204,6 +207,8 @@ sensor:
     id: knob
     pin_a:
       number: 45
+      # Vendor-fixed wiring; the VDD_SPI strap has no boot effect here.
+      ignore_strapping_warning: true
       mode:
         input: true
         pullup: true
@@ -278,7 +283,12 @@ display:
     update_interval: never
 
     cs_pin: GPIO9
-    dc_pin: GPIO3
+    # Vendor-fixed wiring; the JTAG-source strap has no boot effect here.
+    dc_pin:
+      number: 3
+      mode:
+        output: true
+      ignore_strapping_warning: true
     reset_pin: GPIO14
 
     dimensions:

@@ -287,6 +287,11 @@ exists (README.md) — keep it in sync as the project evolves.
   re-verified on every release instead of the manual one-off it was for 2026.11.0. The on-device leg
   (the cross-build screenshot diff over JTAG, `tools/screenshot.py`) needs the bench panel and stays
   manual at bump time — it is what catches the silent-behavior class the compile cannot see.
+- **`ili9xxx` → `mipi_spi` migration for the 1.46" panel.** ESPHome deprecated the `ili9xxx` display
+  platform (removal announced for 2027.5.0), so the 1.46" reference/test configs carry one accepted
+  config warning (`ili9xxx … migrate to mipi_spi`). The port — the ST77961 SPI panel with its
+  CUSTOM-mode vendor init sequence and the rail-up-before-display-init boot order — needs on-panel
+  re-verification; the 2.1" reference (ST7701S) is unaffected.
 
 ### 2. Component structure
 
