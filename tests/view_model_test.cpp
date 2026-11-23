@@ -5,6 +5,7 @@
 //       components/climate_display/view_model.cpp -o /tmp/view_model_test && \
 //   /tmp/view_model_test
 
+#include "test_helpers.h"
 #include "view_model.h"
 
 #include <cmath>
@@ -13,16 +14,6 @@
 #include <vector>
 
 namespace ecd = esphome::climate_display;
-
-static int failures = 0;
-
-#define CHECK(cond)                                                                        \
-  do {                                                                                     \
-    if (!(cond)) {                                                                         \
-      std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                          \
-      failures++;                                                                          \
-    }                                                                                      \
-  } while (false)
 
 static bool nearly(float a, float b) { return std::fabs(a - b) < 0.01f; }
 
@@ -546,10 +537,5 @@ int main() {
   test_mock_heat_cool_inside_band_is_idle();
   test_action_cue_table();
   test_nan_pushes_are_ignored();
-  if (failures == 0) {
-    std::printf("all view model tests passed\n");
-    return 0;
-  }
-  std::printf("%d failure(s)\n", failures);
-  return 1;
+  return ecdtest::suite_result("view model");
 }

@@ -12,6 +12,7 @@
 // "unavailable" error state.
 
 #include "ha_payload.h"
+#include "test_helpers.h"
 
 #include <cmath>
 #include <cstdio>
@@ -19,16 +20,6 @@
 #include <vector>
 
 namespace ecd = esphome::climate_display;
-
-static int failures = 0;
-
-#define CHECK(cond)                                                                        \
-  do {                                                                                     \
-    if (!(cond)) {                                                                         \
-      std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                          \
-      failures++;                                                                          \
-    }                                                                                      \
-  } while (false)
 
 static bool nearly(float a, float b) { return std::fabs(a - b) < 0.01f; }
 
@@ -84,10 +75,5 @@ int main() {
   test_unterminated_quote_yields_empty();
   test_float_parses();
   test_float_rejects_garbage_and_nan_inf();
-  if (failures == 0) {
-    std::printf("all ha payload tests passed\n");
-    return 0;
-  }
-  std::printf("%d failure(s)\n", failures);
-  return 1;
+  return ecdtest::suite_result("ha payload");
 }

@@ -880,6 +880,7 @@ Builder now. CLI remains the interface for component development.
 ├── tools/
 │   └── screenshot.py        # dev-only host script: read the buffer over JTAG (OpenOCD) → PNG
 ├── tests/
+│   ├── test_helpers.h          # shared host-test scaffolding (CHECK macro, suite summary)
 │   ├── view_model_test.cpp     # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
 │   ├── ha_payload_test.cpp     # host tests for the pure HA payload parsers
 │   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)

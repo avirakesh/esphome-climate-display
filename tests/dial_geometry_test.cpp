@@ -6,6 +6,7 @@
 //   /tmp/dial_geometry_test
 
 #include "dial_geometry.h"
+#include "test_helpers.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -13,16 +14,6 @@
 #include <initializer_list>
 
 namespace ecd = esphome::climate_display;
-
-static int failures = 0;
-
-#define CHECK(cond)                                                                        \
-  do {                                                                                     \
-    if (!(cond)) {                                                                         \
-      std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                          \
-      failures++;                                                                          \
-    }                                                                                      \
-  } while (false)
 
 // --- The design base reproduces the original hard-coded constants exactly ---
 // These are the literal values dial_view.cpp used before the extraction; any
@@ -210,10 +201,5 @@ int main() {
   test_from_box_square_equals_from_base();
   test_from_box_non_square();
   test_from_box_degenerate();
-  if (failures == 0) {
-    std::printf("all dial_geometry tests passed\n");
-    return 0;
-  }
-  std::printf("%d failure(s)\n", failures);
-  return 1;
+  return ecdtest::suite_result("dial_geometry");
 }
