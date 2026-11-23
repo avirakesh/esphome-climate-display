@@ -97,45 +97,42 @@ std::string card_label_(const std::string &value) {
 /// glow field is a GlowTint, view_model.h).
 const lv_color_t GLOW_TINTS[] = {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR};
 
-/// The HVAC mode icons as Material Symbols codepoints (UTF-8) - any full
-/// Material Symbols font carries these glyphs; modes without a mapping fall
-/// back to the card's text label. The second glyph is only set for
-/// heat_cool: its two-color pair (red flame, blue snowflake) needs a label
-/// per glyph.
-std::pair<const char *, const char *> mode_icon_(const std::string &mode) {
-  if (mode == "off")
-    return {"\uF8C7", nullptr};  // power_settings_new
-  if (mode == "heat")
-    return {"\uEF55", nullptr};  // local_fire_department
-  if (mode == "cool")
-    return {"\uEB3B", nullptr};  // ac_unit
-  if (mode == "heat_cool")
-    return {"\uEF55", "\uEB3B"};  // local_fire_department + ac_unit
-  if (mode == "auto")
-    return {"\uEC20", nullptr};  // auto_mode (the M3 sparkle-circle Auto glyph)
-  if (mode == "fan_only")
-    return {"\uEFD8", nullptr};  // air
-  if (mode == "dry")
-    return {"\uE430", nullptr};  // wb_sunny
-  return {nullptr, nullptr};
-}
+/// How each HVAC mode reads on the dial: the mode card's Material 3 icon
+/// (UTF-8 codepoints - any full Material Symbols font carries these glyphs;
+/// a mode without an icon falls back to its text label, and heat_cool's
+/// two-color pair - red flame, blue snowflake - needs a label per glyph),
+/// the icons' tints (the setpoint handle rings' colors, dim for off, the
+/// sun's yellow for dry, neutral for the remaining non-zone modes), and the
+/// target handle's ring/outline/dot tint (the zone the setpoint belongs to).
+/// One row per mode: the icon, icon-color and ring mappings used to be
+/// three parallel per-mode switch-chains that could drift apart exactly
+/// like the action->cue table did (AGENTS.md section 4).
+struct ModeStyle {
+  const char *icon1;       ///< nullptr: the card shows its text label
+  const char *icon2;       ///< second glyph, only for heat_cool's pair
+  lv_color_t icon1_color;
+  lv_color_t icon2_color;
+  lv_color_t ring;         ///< target handle ring color (single-setpoint modes)
+};
 
-/// The icon colors: the mode's zone tint (the setpoint handle rings' colors),
-/// dim for off, the sun's yellow for dry, neutral white for the remaining
-/// non-zone modes. heat_cool is two-toned: the flame red, the snowflake blue
-/// (the second color belongs to the second label).
-std::pair<lv_color_t, lv_color_t> mode_icon_colors_(const std::string &mode) {
-  if (mode == "heat")
-    return {RING_HEAT_COLOR, RING_HEAT_COLOR};
-  if (mode == "cool")
-    return {RING_COOL_COLOR, RING_COOL_COLOR};
-  if (mode == "heat_cool")
-    return {RING_HEAT_COLOR, RING_COOL_COLOR};
-  if (mode == "dry")
-    return {DRY_COLOR, DRY_COLOR};
-  if (mode == "off")
-    return {TEXT_DIM_COLOR, TEXT_DIM_COLOR};
-  return {TEXT_COLOR, TEXT_COLOR};
+const ModeStyle &mode_style_(const std::string &mode) {
+  static const ModeStyle FALLBACK{nullptr, nullptr, TEXT_COLOR, TEXT_COLOR, lv_color_white()};
+  static const struct {
+    const char *mode;
+    ModeStyle style;
+  } STYLES[] = {
+      {"off", {"\uF8C7", nullptr, TEXT_DIM_COLOR, TEXT_DIM_COLOR, lv_color_white()}},  // power_settings_new
+      {"heat", {"\uEF55", nullptr, RING_HEAT_COLOR, RING_HEAT_COLOR, RING_HEAT_COLOR}},  // local_fire_department
+      {"cool", {"\uEB3B", nullptr, RING_COOL_COLOR, RING_COOL_COLOR, RING_COOL_COLOR}},  // ac_unit
+      {"heat_cool", {"\uEF55", "\uEB3B", RING_HEAT_COLOR, RING_COOL_COLOR, lv_color_white()}},
+      {"auto", {"\uEC20", nullptr, TEXT_COLOR, TEXT_COLOR, lv_color_white()}},  // auto_mode (M3 sparkle-circle)
+      {"fan_only", {"\uEFD8", nullptr, TEXT_COLOR, TEXT_COLOR, lv_color_white()}},  // air
+      {"dry", {"\uE430", nullptr, DRY_COLOR, DRY_COLOR, lv_color_white()}},         // wb_sunny
+  };
+  for (const auto &entry : STYLES)
+    if (mode == entry.mode)
+      return entry.style;
+  return FALLBACK;
 }
 
 }  // namespace
@@ -655,12 +652,11 @@ void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode
     this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, false, 0.0f);
     this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, false, 0.0f);
     // The target handle's ring follows the zone the target belongs to (the
-    // outline color too, so highlight/selection match the handle's zone).
+    // outline color too, so highlight/selection match the handle's zone);
+    // the tint comes from the per-mode style table.
     if (mode != this->drawn_ring_mode_) {
       this->drawn_ring_mode_ = mode;
-      const lv_color_t ring = mode == "heat" ? RING_HEAT_COLOR
-                              : mode == "cool" ? RING_COOL_COLOR
-                              : lv_color_white();
+      const lv_color_t ring = mode_style_(mode).ring;
       lv_obj_set_style_border_color(this->handle_target_, ring, 0);
       lv_obj_set_style_outline_color(this->handle_target_, ring, 0);
       // The center dot carries the same zone tint as the ring.
@@ -721,13 +717,12 @@ void DialView::render_target_row_(const ClimateViewModel &vm) {
 
 void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode) {
   // The mode card: colored Material 3 icon(s) when the icon font is set and
-  // the mode has a mapping, the text label otherwise.
-  const auto icon =
-      this->font_mode_icon_ != nullptr ? mode_icon_(mode) : std::pair<const char *, const char *>{nullptr, nullptr};
-  if (icon.first != nullptr) {
-    set_text_if_changed_(this->mode_card_icon_, this->drawn_mode_icon_, icon.first);
-    if (icon.second != nullptr) {
-      set_text_if_changed_(this->mode_card_icon2_, this->drawn_mode_icon2_, icon.second);
+  // the mode has one in the style table, the text label otherwise.
+  const ModeStyle &style = mode_style_(mode);
+  if (this->font_mode_icon_ != nullptr && style.icon1 != nullptr) {
+    set_text_if_changed_(this->mode_card_icon_, this->drawn_mode_icon_, style.icon1);
+    if (style.icon2 != nullptr) {
+      set_text_if_changed_(this->mode_card_icon2_, this->drawn_mode_icon2_, style.icon2);
       set_hidden(this->mode_card_icon2_, false);
     } else {
       set_hidden(this->mode_card_icon2_, true);
@@ -848,11 +843,11 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
   // The mode card's icon is always tinted by the mode (heat red, cool blue,
   // heat_cool the red-flame + blue-snowflake pair); its text label rests at
   // the dim tone.
-  const bool mode_icon_shown = this->font_mode_icon_ != nullptr && mode_icon_(mode).first != nullptr;
-  const auto icon_colors = mode_icon_colors_(mode);
+  const ModeStyle &style = mode_style_(mode);
+  const bool mode_icon_shown = this->font_mode_icon_ != nullptr && style.icon1 != nullptr;
   lv_obj_set_style_text_color(this->mode_card_label_, TEXT_DIM_COLOR, 0);
-  lv_obj_set_style_text_color(this->mode_card_icon_, icon_colors.first, 0);
-  lv_obj_set_style_text_color(this->mode_card_icon2_, icon_colors.second, 0);
+  lv_obj_set_style_text_color(this->mode_card_icon_, style.icon1_color, 0);
+  lv_obj_set_style_text_color(this->mode_card_icon2_, style.icon2_color, 0);
   lv_obj_set_style_text_color(this->fan_card_label_, TEXT_DIM_COLOR, 0);
   lv_obj_set_style_text_color(this->fan_icon_, TEXT_DIM_COLOR, 0);
 

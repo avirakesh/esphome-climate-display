@@ -741,7 +741,9 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   mappings drift: the dial's glow mapped `preheating` to the heat tint while the ambient copy lit the
   ring only for `heating`, and the ambient comment claimed the two matched. The cross-layer index
   contract (glow tint = the view's `GLOW_TINTS`/background-variant table position) is carried by the
-  `GlowTint` enum; its numeric values are pinned in the host test.
+  `GlowTint` enum; its numeric values are pinned in the host test. The dial's per-mode presentation
+  (card icon codepoints, icon tints, target-handle ring color) follows the same rule — one `ModeStyle`
+  row per mode in `dial_view.cpp`, not parallel per-mode switch-chains.
 - **Pushed state is null-terminated only when non-empty** (2026.9.1): an **empty** `StringRef`
   payload's `c_str()` may read past the field — convert with `StringRef::str()` (length-based) when
   handing payloads to `std::string` APIs. And `strtof` parses `str(nan)`/`str(inf)`, so a
