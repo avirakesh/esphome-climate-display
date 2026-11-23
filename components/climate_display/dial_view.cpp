@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numbers>
 #include <utility>
 
 #include "esphome/core/log.h"
@@ -27,7 +28,6 @@ constexpr size_t TEXT_BUFFER_SIZE = 24;
 // are 0 deg at 3 o'clock, increasing clockwise.
 constexpr float DIAL_START_ANGLE = 135.0f;
 constexpr float DIAL_SWEEP = 270.0f;
-constexpr float PI = 3.14159265f;
 
 // Colors from the reference screenshot (fixed, not theme-derived): a dark
 // background and a darker track, a red heat-zone arc (dial start .. low
@@ -57,6 +57,14 @@ const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
 const lv_color_t PIP_STOP_COLORS[] = {lv_color_white(), lv_color_white()};
 const lv_opa_t PIP_STOP_OPAS[] = {LV_OPA_COVER, LV_OPA_TRANSP};
 const uint8_t PIP_STOP_FRACS[] = {0, 255};
+
+/// The glow's stacked band opacities: the widths are geometry
+/// (geom_.glow_band_width), the opacities are not a pixel dimension so they
+/// live here. Each stays >= ~16 because the RGB565 blend rounds smaller steps
+/// away (troubleshooting/glow-bands-invisible-low-opa.md), and stacked bands
+/// beat a true full-panel radial gradient because that trips the task
+/// watchdog (troubleshooting/full-panel-radial-gradient-watchdog.md).
+const lv_opa_t GLOW_BAND_OPAS[DialGeometry::GLOW_BAND_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
 
 /// First letter capitalized for display (the reference shows "Idle"); the
 /// view model keeps the raw value HA pushed.
@@ -285,14 +293,6 @@ void DialView::attach(lv_obj_t *parent) {
 
 // --- background baking -----------------------------------------------------------------
 
-// The glow's stacked band opacities: the widths are geometry
-// (geom_.glow_band_width), the opacities are not a pixel dimension so they
-// live here. Each stays >= ~16 because the RGB565 blend rounds smaller steps
-// away (troubleshooting/glow-bands-invisible-low-opa.md), and stacked bands
-// beat a true full-panel radial gradient because that trips the task
-// watchdog (troubleshooting/full-panel-radial-gradient-watchdog.md).
-static const lv_opa_t GLOW_BAND_OPAS[DialGeometry::GLOW_BAND_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
-
 void DialView::bake_background_(int variant) {
   // Variant index = glow tint index + 1; variant 0 is the plain (unglowed)
   // panel. Draw bufs come from PSRAM on large panels; on allocation failure
@@ -365,7 +365,7 @@ void DialView::bake_background_(int variant) {
 void DialView::on_size_changed_(lv_event_t *event) {
   // Record only: this event fires inside a still-running layout pass, and
   // boot passes report transient sizes. The rebuild waits for
-  // poll_pending_box_.
+  // poll_pending_box.
   auto *self = static_cast<DialView *>(lv_event_get_user_data(event));
   auto *parent = static_cast<lv_obj_t *>(lv_event_get_target(event));
   const int32_t w = lv_obj_get_width(parent), h = lv_obj_get_height(parent);
@@ -375,7 +375,7 @@ void DialView::on_size_changed_(lv_event_t *event) {
   }
 }
 
-void DialView::poll_pending_box_() {
+void DialView::poll_pending_box() {
   if (this->pending_w_ <= 0 || this->pending_h_ <= 0) {
     this->checked_w_ = this->checked_h_ = 0;
     return;
@@ -544,10 +544,7 @@ void DialView::apply_mode_icon_font(const font::Font *font) {
 void DialView::set_offline(bool offline) {
   if (this->offline_pill_ == nullptr)
     return;
-  if (offline)
-    set_hidden(this->offline_pill_, false);
-  else
-    set_hidden(this->offline_pill_, true);
+  set_hidden(this->offline_pill_, !offline);
 }
 
 // --- rendering --------------------------------------------------------------------
@@ -1021,7 +1018,7 @@ void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float
     return;
   }
   set_hidden(dot, false);
-  const float rad = this->angle_for_(temp) * PI / 180.0f;
+  const float rad = this->angle_for_(temp) * std::numbers::pi_v<float> / 180.0f;
   // Aligned to the widget center (the dial is centered in the widget);
   // LV_ALIGN_CENTER offsets the object's center, so no half-size correction.
   const int32_t x = static_cast<int32_t>(lroundf(this->geom_.ring_radius * cosf(rad)));
@@ -1114,7 +1111,7 @@ void DialView::relayout_stack_() {
 // text no longer fits. Geometry can't fix that, so say so once - the fix is
 // the font sizes (roughly x0.75 for a 360 box on a 480 panel).
 
-void DialView::warn_fit_() {
+void DialView::warn_fit() {
   // A text box is inside the ring when its worst corner clears the circle of
   // inner_r around the dial center (the center stack is centered at x=0).
   const int32_t inner_r = this->geom_.dial_size / 2 - this->geom_.ring_width;

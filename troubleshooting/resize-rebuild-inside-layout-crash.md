@@ -45,7 +45,7 @@ pass, exceeds the 5 s task-watchdog budget — watchdog reset, forever.
 
 Defer the rebuild out of the event and debounce it on the existing
 housekeeping timer (see `DialView::on_size_changed_` /
-`DialView::poll_pending_box_`):
+`DialView::poll_pending_box`):
 
 - The event handler only records the reported box (`pending_w_`/`pending_h_`)
   — it never touches the object tree.

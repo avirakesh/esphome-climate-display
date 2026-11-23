@@ -35,10 +35,10 @@ class DialView {
   /// Apply a deferred geometry correction once the reported box is stable
   /// across one call. Driven from the housekeeping timer (never from the
   /// LVGL event itself - see the pending_*_ fields).
-  void poll_pending_box_();
+  void poll_pending_box();
   /// Periodic text-fit check (driven from the housekeeping timer): warns
   /// once per distinct overflow about fonts that do not scale with the box.
-  void warn_fit_();
+  void warn_fit();
 
  private:
   /// The ink (glyph box) metrics of one letter, used to align label text by
@@ -90,7 +90,7 @@ class DialView {
   void bake_background_(int variant);
   /// LV_EVENT_SIZE_CHANGED handler for the parent: records the resolved box
   /// when it differs from the build-time seed. The rebuild itself is
-  /// deferred - see poll_pending_box_ and the pending_*_ fields.
+  /// deferred - see poll_pending_box and the pending_*_ fields.
   static void on_size_changed_(lv_event_t *event);
   void apply_box_(int32_t w, int32_t h);
   /// The ink metrics of ``letter`` in ``font`` (all zeros when either is
@@ -285,7 +285,7 @@ class DialView {
   /// when it changed, and "--" for the empty initial state is the label's
   /// creation text):
   std::string drawn_action_;
-  /// warn_fit_ (the last report logged; the warning re-fires only when the
+  /// warn_fit (the last report logged; the warning re-fires only when the
   /// text/box/font combination changes again):
   std::string warned_fit_;
   /// render_focus_if_changed_ (the gate; render_focus_ itself stays uncached

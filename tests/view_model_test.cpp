@@ -482,8 +482,8 @@ static void test_action_cue_table() {
   CHECK(static_cast<int>(ecd::GlowTint::DRY) == 2);
 }
 
-// --- A12: NaN payloads (HA serializes a NaN float attribute as "nan",
-// which strtof parses) must not poison the climate state ---
+// --- NaN payloads (HA serializes a NaN float attribute as "nan", which
+// strtof parses) must not poison the climate state ---
 
 static void test_nan_pushes_are_ignored() {
   auto vm = make_heat();

@@ -1,6 +1,5 @@
 #include "climate_display.h"
 
-#include <cstddef>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -169,11 +168,11 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
     self->poll_connection_();
   }
   // The geometry correction deferred out of the LVGL size event (DialView).
-  self->dial_.poll_pending_box_();
+  self->dial_.poll_pending_box();
   // Text-fit check every ~2 s (diff-gated in DialView, cheap to poll).
   if (++self->fit_warn_div_ >= FIT_WARN_PERIOD_POLLS) {
     self->fit_warn_div_ = 0;
-    self->dial_.warn_fit_();
+    self->dial_.warn_fit();
   }
   self->maybe_render_();
 }

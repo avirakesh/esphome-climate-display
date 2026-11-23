@@ -382,7 +382,7 @@ components/
     font sizes scale without proportional line heights (at the reference
     pairing the derivation reproduces the design offsets exactly; the geometry
     offsets are the no-metrics fallback). `pill_h_()` never shrinks the pill
-    below its fixed-size default font. `warn_fit_()` (2 s poll) warns once per
+    below its fixed-size default font. `warn_fit()` (2 s poll) warns once per
     distinct state when text or icons overflow the ring's inner circle or a
     mode/fan card — the fonts are compile-time constants, so the only fix is
     the YAML's `size:`s.
@@ -391,7 +391,7 @@ components/
     `sync_standby_`/`apply_backlight_`; brightness **number publishes** drive the same sync directly, on
     delivery — both syncs also skip while the component setup pass is still running, see
     [troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)), the ambient action-LED sync (`sync_ambient_`, equality-gated), the connection poll (1 s) and the deferred dial
-    rebuild (`DialView::poll_pending_box_`), and a separate mock timer
+    rebuild (`DialView::poll_pending_box`), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
     main-loop task — `LvglComponent::loop()` drives the LVGL timers, `APIServer::loop()` delivers HA state
@@ -869,6 +869,8 @@ Builder now. CLI remains the interface for component development.
 │       ├── lvgl_compat.h
 │       ├── climate_display.h
 │       ├── climate_display.cpp
+│       ├── ha_payload.h
+│       ├── ha_payload.cpp
 │       ├── view_model.h
 │       ├── view_model.cpp
 │       ├── dial_geometry.h
