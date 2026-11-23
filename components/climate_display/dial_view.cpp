@@ -224,14 +224,7 @@ void DialView::attach(lv_obj_t *parent) {
 
   // The target row: the "low · high" range label (a flex row keeps it
   // centered).
-  this->target_row_ = lv_obj_create(parent);
-  // No box: the default object style has a (white) background.
-  lv_obj_remove_style_all(this->target_row_);
-  lv_obj_set_size(this->target_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  set_scrollable(this->target_row_, false);
-  set_clickable(this->target_row_, false);
-  lv_obj_set_flex_flow(this->target_row_, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(this->target_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  this->target_row_ = this->create_flex_row_(parent);
   lv_obj_align(this->target_row_, LV_ALIGN_CENTER, 0, this->target_y_());
 
   this->target_label_ = lv_label_create(this->target_row_);
@@ -248,13 +241,7 @@ void DialView::attach(lv_obj_t *parent) {
   // (heat_cool needs a label per glyph for the two-color pair; the 6 px
   // column gap separates them — visible only with two labels). render()
   // shows the row or the text label.
-  this->mode_icon_row_ = lv_obj_create(this->mode_card_);
-  lv_obj_remove_style_all(this->mode_icon_row_);
-  lv_obj_set_size(this->mode_icon_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  set_scrollable(this->mode_icon_row_, false);
-  set_clickable(this->mode_icon_row_, false);
-  lv_obj_set_flex_flow(this->mode_icon_row_, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(this->mode_icon_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  this->mode_icon_row_ = this->create_flex_row_(this->mode_card_);
   lv_obj_set_style_pad_column(this->mode_icon_row_, this->geom_.card_pad_column, 0);
   lv_obj_center(this->mode_icon_row_);
   set_hidden(this->mode_icon_row_, true);
@@ -267,13 +254,7 @@ void DialView::attach(lv_obj_t *parent) {
   lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, this->geom_.fan_card_x, this->geom_.card_y);
   // Fan card contents in a centered flex row: fan glyph + mode text (the
   // icon shows when the icon font is set; render() picks the glyph).
-  this->fan_row_ = lv_obj_create(this->fan_card_);
-  lv_obj_remove_style_all(this->fan_row_);
-  lv_obj_set_size(this->fan_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  set_scrollable(this->fan_row_, false);
-  set_clickable(this->fan_row_, false);
-  lv_obj_set_flex_flow(this->fan_row_, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(this->fan_row_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  this->fan_row_ = this->create_flex_row_(this->fan_card_);
   lv_obj_set_style_pad_column(this->fan_row_, this->geom_.card_pad_column, 0);
   lv_obj_center(this->fan_row_);
   this->fan_icon_ = lv_label_create(this->fan_row_);
@@ -510,8 +491,7 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   this->focus_drawn_ = false;
 
   this->relayout_stack_();
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 // --- center-stack fonts -------------------------------------------------------------
@@ -528,43 +508,37 @@ void DialView::apply_font_(const font::Font *font, const font::Font **slot, lv_o
 void DialView::apply_font(const font::Font *font) {
   this->apply_font_(font, &this->font_large_, this->temp_int_label_);
   this->relayout_stack_();  // the digits' ink metrics feed the derived offsets
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 void DialView::apply_decimal_font(const font::Font *font) {
   this->apply_font_(font, &this->font_decimal_, this->temp_dec_label_);
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 void DialView::apply_unit_font(const font::Font *font) {
   this->apply_font_(font, &this->font_unit_, this->temp_unit_label_);
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 void DialView::apply_text_font(const font::Font *font) {
   this->apply_font_(font, &this->font_text_, this->action_label_);
   this->apply_font_(font, &this->font_text_, this->target_label_);
   this->relayout_stack_();  // the cap/digit ink metrics feed the derived offsets
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 void DialView::apply_chip_font(const font::Font *font) {
   this->apply_font_(font, &this->font_chip_, this->mode_card_label_);
   this->apply_font_(font, &this->font_chip_, this->fan_card_label_);
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 void DialView::apply_mode_icon_font(const font::Font *font) {
   this->apply_font_(font, &this->font_mode_icon_, this->mode_card_icon_);
   this->apply_font_(font, &this->font_mode_icon_, this->mode_card_icon2_);
   this->apply_font_(font, &this->font_mode_icon_, this->fan_icon_);
-  if (this->vm_ != nullptr)
-    this->render(*this->vm_);
+  this->re_render_();
 }
 
 void DialView::set_offline(bool offline) {
@@ -913,6 +887,19 @@ void DialView::render_focus_(const ClimateViewModel &vm, const std::string &mode
 }
 
 // --- geometry ------------------------------------------------------------------------
+
+lv_obj_t *DialView::create_flex_row_(lv_obj_t *parent) {
+  // A content-sized centered flex row with no box of its own: the default
+  // object style would give it a (white) background.
+  lv_obj_t *row = lv_obj_create(parent);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  set_scrollable(row, false);
+  set_clickable(row, false);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  return row;
+}
 
 lv_obj_t *DialView::create_card_(lv_obj_t *parent, lv_obj_t **label) {
   lv_obj_t *card = lv_button_create(parent);

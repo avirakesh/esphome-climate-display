@@ -59,6 +59,9 @@ class DialView {
   /// Create a mode/fan card (a filled rounded rectangle, no border) with a
   /// centered label in ``parent``; the label is reported through ``label``.
   lv_obj_t *create_card_(lv_obj_t *parent, lv_obj_t **label);
+  /// Create a content-sized centered flex row with no box of its own (the
+  /// target row and the two card content rows share this shape).
+  lv_obj_t *create_flex_row_(lv_obj_t *parent);
   /// Map a temperature to a dial angle in degrees (135..405; 0 deg is right,
   /// angles increase clockwise, so 135 is bottom-left and 405 bottom-right).
   float angle_for_(float temp) const;
@@ -106,6 +109,13 @@ class DialView {
   /// Re-align the objects whose placement is font-metric-derived (after
   /// attach, a font change, or a box rebuild).
   void relayout_stack_();
+  /// Re-render after a font application (no-op before the first render -
+  /// codegen emits the font setters after ``set_obj`` may already have
+  /// rendered once).
+  void re_render_() {
+    if (this->vm_ != nullptr)
+      this->render(*this->vm_);
+  }
   /// Center the temperature group (digits + unit/decimal column) on the
   /// dial, ink-aligned.
   void layout_temp_();
