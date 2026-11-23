@@ -184,13 +184,20 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void on_max_temp_(StringRef state);
 
 #ifdef USE_NUMBER
-  // Bound number publishes: clamped and applied through the matching
-  // static option's setter (see the setters).
-  void apply_active_brightness_number_(float value);
-  void apply_standby_brightness_number_(float value);
+  // A bound number's clamped 0-255 level, applied through the matching
+  // static option's path plus that entity group's immediate sync (see the
+  // set_*_number setters and bind_level_number_).
+  void apply_active_brightness_number_(int level);
+  void apply_standby_brightness_number_(int level);
 #if defined(USE_LIGHT) && defined(USE_NUMBER)
-  void apply_ambient_brightness_number_(float value);
+  void apply_ambient_brightness_number_(int level);
 #endif
+  /// Wire one level to one of the device's number entities: every publish
+  /// (clamped through level_from_number_) and the number's current state
+  /// - so bind order versus its setup() publish is moot - go through
+  /// ``apply_level``. This is the whole shape of a level binding; the
+  /// set_*_number entry points differ only in which level they bind.
+  void bind_level_number_(number::Number *number, void (ClimateDisplay::*apply_level)(int));
 #endif
 
   // --- timers -------------------------------------------------------------------

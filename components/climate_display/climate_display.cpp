@@ -367,47 +367,43 @@ void ClimateDisplay::poll_connection_() {
 // --- level sources (the device's own number entities) ----------------------------------------
 
 #ifdef USE_NUMBER
-void ClimateDisplay::set_active_brightness_number(number::Number *number) {
-  number->add_on_state_callback([this](float value) { this->apply_active_brightness_number_(value); });
+void ClimateDisplay::bind_level_number_(number::Number *number, void (ClimateDisplay::*apply_level)(int)) {
+  const auto on_level = [this, apply_level](float value) {
+    const int level = level_from_number_(value);
+    if (level >= 0)
+      (this->*apply_level)(level);
+  };
+  number->add_on_state_callback(on_level);
   // Seed from whatever the number already holds (its setup() may have
   // published before the binding ran).
   if (number->has_state())
-    this->apply_active_brightness_number_(number->state);
+    on_level(number->state);
+}
+
+void ClimateDisplay::set_active_brightness_number(number::Number *number) {
+  this->bind_level_number_(number, &ClimateDisplay::apply_active_brightness_number_);
 }
 
 void ClimateDisplay::set_standby_brightness_number(number::Number *number) {
-  number->add_on_state_callback([this](float value) { this->apply_standby_brightness_number_(value); });
-  if (number->has_state())
-    this->apply_standby_brightness_number_(number->state);
+  this->bind_level_number_(number, &ClimateDisplay::apply_standby_brightness_number_);
 }
 
-void ClimateDisplay::apply_active_brightness_number_(float value) {
-  const int level = level_from_number_(value);
-  if (level < 0)
-    return;
+void ClimateDisplay::apply_active_brightness_number_(int level) {
   this->vm_.set_active_brightness(level);
   this->sync_standby_();  // apply at once, dimmed or not
 }
 
-void ClimateDisplay::apply_standby_brightness_number_(float value) {
-  const int level = level_from_number_(value);
-  if (level < 0)
-    return;
+void ClimateDisplay::apply_standby_brightness_number_(int level) {
   this->vm_.set_standby_brightness(level);
   this->sync_standby_();  // a new standby level re-applies while dimmed
 }
 
 #if defined(USE_LIGHT) && defined(USE_NUMBER)
 void ClimateDisplay::set_ambient_brightness_number(number::Number *number) {
-  number->add_on_state_callback([this](float value) { this->apply_ambient_brightness_number_(value); });
-  if (number->has_state())
-    this->apply_ambient_brightness_number_(number->state);
+  this->bind_level_number_(number, &ClimateDisplay::apply_ambient_brightness_number_);
 }
 
-void ClimateDisplay::apply_ambient_brightness_number_(float value) {
-  const int level = level_from_number_(value);
-  if (level < 0)
-    return;
+void ClimateDisplay::apply_ambient_brightness_number_(int level) {
   this->ambient_brightness_ = level;
   this->sync_ambient_();  // re-commands the ring, mid-action included
 }
