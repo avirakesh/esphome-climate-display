@@ -133,6 +133,12 @@ void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {
     const int32_t delta = count - this->last_encoder_count_;
     this->last_encoder_count_ = count;
     if (delta != 0) {
+      // Sync the model's connection view with the live truth before the
+      // commit decides its optimistic display: apply_intent_ makes the
+      // send/drop decision from is_connected() directly, while the model's
+      // own view only moves on the 1 s connection poll - a stale
+      // "connected" would let the panel show a value that never went out.
+      this->vm_.set_connected(this->is_connected());
       // In SELECTED the detent commits: apply the intent right away, so the
       // write keeps pace with the model's optimistic display.
       const auto intent = this->vm_.encoder_tick(delta, millis());

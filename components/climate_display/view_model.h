@@ -152,7 +152,10 @@ class ClimateViewModel {
   /// HA connection state, reported by the wiring. The optimistic display
   /// requires a commit that can actually go out (connected, or mock mode).
   /// Disconnecting drops an in-flight value: no push can confirm it, and a
-  /// (re)connect pushes the real state.
+  /// (re)connect pushes the real state. The wiring refreshes this from
+  /// is_connected() before every commit as well as on the connection poll,
+  /// so the optimism decision and the write path's send/drop decision never
+  /// read different truths (the poll alone can lag a second behind).
   void set_connected(bool connected) {
     if (!connected)
       this->clear_pending_adjust_();

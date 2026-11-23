@@ -409,7 +409,10 @@ components/
     attach a state callback to the device's own number entities, feeding the same view-model setters
     (and seeding from the number's current state, so bind order relative to its setup() publish is moot).
   - **Write (any input):** each SELECTED detent emits its `Intent` synchronously (`encoder_tick`'s return —
-    no accumulation window); `apply_intent_()` calls the matching HA service —
+    no accumulation window); the wiring refreshes the model's connection view from `is_connected()` right
+    before the tick, so the commit's optimistic-override decision and `apply_intent_()`'s send/drop decision
+    read one truth (the 1 s connection poll alone can lag behind reality); `apply_intent_()` calls the
+    matching HA service —
     `climate.set_hvac_mode`, `climate.set_fan_mode`, or `climate.set_temperature` with the action's own
     parameter names (`temperature`, or the `target_temp_low` / `target_temp_high` pair — **not** the
     subscription attribute names) — via `call_homeassistant_service()`. In mock mode the intent is
