@@ -93,8 +93,8 @@ std::string card_label_(const std::string &value) {
   return text;
 }
 
-/// The glow tints, indexed by the glow field of cue_for_action()'s table
-/// (0 heat, 1 cool, 2 dry).
+/// The glow tints, indexed by GlowTint (NONE excluded; the cue table's
+/// glow field is a GlowTint, view_model.h).
 const lv_color_t GLOW_TINTS[] = {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR};
 
 /// The HVAC mode icons as Material Symbols codepoints (UTF-8) - any full
@@ -498,9 +498,10 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   if (this->bg_bufs_[shown_variant] == nullptr) {
     // The displayed variant has no fresh buf (the bake failed - PSRAM):
     // the canvas is on the plain variant or on the kept-alive stale one;
-    // the unreachable sentinel makes render_background_ treat the next
-    // render as a tint change and retry the bake.
-    this->drawn_glow_ = -2;
+    // GLOW_BAKE_FAILED is unreachable by any GlowTint value, so
+    // render_background_ treats the next render as a tint change and
+    // retries the bake.
+    this->drawn_glow_ = GLOW_BAKE_FAILED;
   }
 
   // The gating caches gate values that geometry feeds (ring radii, outline
@@ -601,9 +602,11 @@ void DialView::render(const ClimateViewModel &vm) {
 void DialView::render_background_(const ClimateViewModel &vm) {
   // The state background: swap the pre-baked panel when the action's tint
   // changes. The canvas is never hidden: the dial track lives in the bake,
-  // so idle/off use the plain variant. The glow index comes from the shared
-  // action->cue table (view_model.h), same as the ambient LED cue.
-  const int glow = cue_for_action(vm.hvac_action()).glow;
+  // so idle/off use the plain variant. The glow comes from the shared
+  // action->cue table (view_model.h), same as the ambient LED cue; the
+  // GlowTint value is the variant index minus one (NONE -> the plain
+  // variant 0).
+  const int glow = static_cast<int>(cue_for_action(vm.hvac_action()).glow);
   if (glow == this->drawn_glow_)
     return;
   const int variant = glow + 1;

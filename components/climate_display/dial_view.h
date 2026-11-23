@@ -155,6 +155,10 @@ class DialView {
   /// bake too.
   static constexpr int GLOW_TINT_COUNT = 3;  // heat, cool, dry
   static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;
+  /// drawn_glow_ sentinel: no tint has been shown, or the shown variant's
+  /// last bake failed (PSRAM) - unreachable by any GlowTint value, so the
+  /// next render_background_ re-tests the tint and retries the bake.
+  static constexpr int GLOW_BAKE_FAILED = -2;
   lv_obj_t *bg_canvas_{nullptr};
   lv_draw_buf_t *bg_bufs_[BG_VARIANT_COUNT] = {};
   /// A stale-geometry draw buf the canvas still points at because the last
@@ -248,7 +252,7 @@ class DialView {
     float temp{0.0f}, vmin{0.0f}, vmax{0.0f};  ///< the placement inputs
   };
   /// render_background_:
-  int drawn_glow_{-2};  ///< shown glow tint (-1: canvas hidden)
+  int drawn_glow_{GLOW_BAKE_FAILED};  ///< shown glow tint (a GlowTint value; GLOW_BAKE_FAILED: none shown)
   /// render_zones_ (place_ring_dot_'s own cache included):
   RingDotState ring_dots_[RING_DOT_COUNT] = {};
   int32_t drawn_arc_lo_{-8}, drawn_arc_hi_{-8};  ///< zone arc span angles (-8 unreachable)

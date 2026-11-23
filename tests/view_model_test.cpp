@@ -454,35 +454,41 @@ static void test_mock_heat_cool_inside_band_is_idle() {
 static void test_action_cue_table() {
   {
     const auto cue = ecd::cue_for_action("heating");
-    CHECK(cue.glow == 0);
+    CHECK(cue.glow == ecd::GlowTint::HEAT);
     CHECK(cue.ambient == ecd::AmbientCue::HEAT);
   }
   {
     // The drift fix pinned: preheating drives BOTH cues (the glow table
     // had it; the hand-copied LED mapping did not).
     const auto cue = ecd::cue_for_action("preheating");
-    CHECK(cue.glow == 0);
+    CHECK(cue.glow == ecd::GlowTint::HEAT);
     CHECK(cue.ambient == ecd::AmbientCue::HEAT);
   }
   {
     const auto cue = ecd::cue_for_action("cooling");
-    CHECK(cue.glow == 1);
+    CHECK(cue.glow == ecd::GlowTint::COOL);
     CHECK(cue.ambient == ecd::AmbientCue::COOL);
   }
   {
     // Drying: amber panel glow, deliberately no ring cue.
     const auto cue = ecd::cue_for_action("drying");
-    CHECK(cue.glow == 2);
+    CHECK(cue.glow == ecd::GlowTint::DRY);
     CHECK(cue.ambient == ecd::AmbientCue::OFF);
   }
   {
     // idle/off/fan/unknown, and the empty action before the first push.
     for (const char *action : {"idle", "off", "fan", "unknown", ""}) {
       const auto cue = ecd::cue_for_action(action);
-      CHECK(cue.glow == -1);
+      CHECK(cue.glow == ecd::GlowTint::NONE);
       CHECK(cue.ambient == ecd::AmbientCue::OFF);
     }
   }
+  // The view's tint/variant tables index directly off these values
+  // (GLOW_TINTS[glow], variant = glow + 1): pin the numeric contract.
+  CHECK(static_cast<int>(ecd::GlowTint::NONE) == -1);
+  CHECK(static_cast<int>(ecd::GlowTint::HEAT) == 0);
+  CHECK(static_cast<int>(ecd::GlowTint::COOL) == 1);
+  CHECK(static_cast<int>(ecd::GlowTint::DRY) == 2);
 }
 
 // --- A12: NaN payloads (HA serializes a NaN float attribute as "nan",

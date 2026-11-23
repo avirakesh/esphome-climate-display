@@ -739,7 +739,9 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
 - **The action→cue mapping (state-glow tint + ambient LED cue) is one table** — `cue_for_action()` in
   the view model, host-tested, read by both the dial view and the wiring layer. Hand-copied per-layer
   mappings drift: the dial's glow mapped `preheating` to the heat tint while the ambient copy lit the
-  ring only for `heating`, and the ambient comment claimed the two matched.
+  ring only for `heating`, and the ambient comment claimed the two matched. The cross-layer index
+  contract (glow tint = the view's `GLOW_TINTS`/background-variant table position) is carried by the
+  `GlowTint` enum; its numeric values are pinned in the host test.
 - **Pushed state is null-terminated only when non-empty** (2026.9.1): an **empty** `StringRef`
   payload's `c_str()` may read past the field — convert with `StringRef::str()` (length-based) when
   handing payloads to `std::string` APIs. And `strtof` parses `str(nan)`/`str(inf)`, so a
