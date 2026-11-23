@@ -300,6 +300,7 @@ components/
     ├── lvgl_compat.py          # the single aggregation point for ESPHome LVGL-internals imports (Python side)
     ├── lvgl_compat.h           # the single aggregation point for LVGL version forks (C++ side)
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
+    ├── ha_payload.h/.cpp       # pure HA state-payload parsing (Python-repr lists, float-or-NaN) - host-tested
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction/standby state + brightness levels + intents
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
     ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
@@ -733,8 +734,8 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   → [troubleshooting/led-ring-rail-at-boot-garbles-lcd.md](troubleshooting/led-ring-rail-at-boot-garbles-lcd.md)
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
-  comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` in `climate_display.cpp`
-  collects the quoted items and ignores empty parses.
+  comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` (host-tested in
+  `ha_payload.h/.cpp`) collects the quoted items and ignores empty parses.
 - **The action→cue mapping (state-glow tint + ambient LED cue) is one table** — `cue_for_action()` in
   the view model, host-tested, read by both the dial view and the wiring layer. Hand-copied per-layer
   mappings drift: the dial's glow mapped `preheating` to the heat tint while the ambient copy lit the
@@ -840,6 +841,8 @@ Builder now. CLI remains the interface for component development.
    ```sh
    clang++ -std=c++17 -I components/climate_display tests/view_model_test.cpp \
        components/climate_display/view_model.cpp -o /tmp/view_model_test && /tmp/view_model_test
+   clang++ -std=c++17 -I components/climate_display tests/ha_payload_test.cpp \
+       components/climate_display/ha_payload.cpp -o /tmp/ha_payload_test && /tmp/ha_payload_test
    clang++ -std=c++17 -I components/climate_display tests/dial_geometry_test.cpp \
        components/climate_display/dial_geometry.cpp -o /tmp/dial_geometry_test && /tmp/dial_geometry_test
    ```
@@ -874,6 +877,7 @@ Builder now. CLI remains the interface for component development.
 │   └── screenshot.py        # dev-only host script: read the buffer over JTAG (OpenOCD) → PNG
 ├── tests/
 │   ├── view_model_test.cpp     # host tests for the pure view model (no ESPHome/LVGL): compile + run natively
+│   ├── ha_payload_test.cpp     # host tests for the pure HA payload parsers
 │   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)
 ├── docs/
 │   ├── images/

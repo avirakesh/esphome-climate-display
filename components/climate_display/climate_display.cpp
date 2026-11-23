@@ -10,6 +10,8 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
+#include "ha_payload.h"
+
 namespace esphome::climate_display {
 
 namespace {
@@ -26,43 +28,11 @@ constexpr uint8_t FIT_WARN_PERIOD_POLLS = 20;
 /// How often the simulated current temperature changes in mock mode.
 constexpr uint32_t MOCK_PERIOD_MS = 1000;
 
-/// Parse a string-list attribute pushed by HA: the integration serializes
-/// non-scalar attributes with Python's str(), so this is a Python repr, not
-/// JSON - e.g. ``['off', 'heat', 'cool']``. Collects the quoted items.
-std::vector<std::string> parse_quoted_list(const std::string &text) {
-  std::vector<std::string> items;
-  std::string item;
-  char quote = 0;
-  for (const char c : text) {
-    if (quote != 0) {
-      if (c == quote) {
-        if (!item.empty())
-          items.push_back(item);
-        item.clear();
-        quote = 0;
-      } else {
-        item.push_back(c);
-      }
-    } else if (c == '\'' || c == '"') {
-      quote = c;
-    }
-  }
-  return items;
-}
-
-/// Parse a pushed float attribute; NaN means "no value". Empty payloads and
-/// garbage (``unavailable``, ``None``) consume no characters; the isfinite
-/// check is needed because strtof also parses HA's ``str(nan)`` (AGENTS.md §4).
-/// The view-model setters ignore NaN as a backstop.
-float parse_or_nan_(StringRef state) {
-  if (state.empty())
-    return NAN;
-  size_t pos = 0;
-  const float value = stof(state, &pos);
-  if (pos == 0 || !std::isfinite(value))
-    return NAN;
-  return value;
-}
+/// Parse a pushed float attribute (NaN: no value). The payload goes through
+/// StringRef::str() (length-based), not c_str(): the API null-terminates
+/// only non-empty states (AGENTS.md §4). The parse rules themselves are the
+/// host-tested ha_payload.h helpers.
+float parse_or_nan_(StringRef state) { return parse_float_or_nan(state.str()); }
 
 #ifdef USE_NUMBER
 /// A bound number's published value as a 0-255 level (same scale as the
@@ -210,9 +180,9 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
 
 // --- HA state callbacks (read path) -------------------------------------------------------
 // Every body is "push into the view model, render"; the guards live in the
-// host-testable parts (parse_or_nan_, and the view-model setters that
-// ignore empty/NaN), so an "unavailable" push leaves the last value in place
-// and maybe_render_() is a no-op.
+// host-testable parts (the ha_payload.h parsers, and the view-model setters
+// that ignore empty/NaN), so an "unavailable" push leaves the last value in
+// place and maybe_render_() is a no-op.
 // Payloads go through StringRef::str() (length-based), not c_str(): the API
 // null-terminates only non-empty states (AGENTS.md §4).
 
