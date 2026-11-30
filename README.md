@@ -52,7 +52,7 @@ The scaling is also verified on the smaller
 
 | | |
 | --- | --- |
-| **ESPHome** | **2026.9.0 – 2026.11.0** (the tested, supported line; see [Version support](#version-support)) |
+| **ESPHome** | **2026.9.0 – 2026.11.1** (the tested, supported line; see [Version support](#version-support)) |
 | **Home Assistant** | with the device added as an ESPHome integration entry — no MQTT |
 | **Panel** | any LVGL-driven `display:`; 480-class panels need **PSRAM** (the widget bakes its background images there, ~0.9 MB live at 480×480) |
 | **Inputs (optional)** | a `rotary_encoder` sensor and a press `binary_sensor` for the remote-control side; the display works without them |
@@ -232,7 +232,7 @@ The [troubleshooting/](troubleshooting/) directory documents every field-verifie
 ## Version support
 
 The component rides on ESPHome's private LVGL-widget machinery, so it declares a tested support
-line: **ESPHome 2026.9.0 – 2026.11.0** (declared in `components/climate_display/lvgl_compat.py`).
+line: **ESPHome 2026.9.0 – 2026.11.1** (declared in `components/climate_display/lvgl_compat.py`).
 Policy is to stay on the latest ESPHome release: each new release is certified (full compile plus
 an on-device screenshot diff) and the line extended. Pin your ESPHome version inside that range;
 all of ESPHome's LVGL internals surface is aggregated in two files — `lvgl_compat.py` (config

@@ -5,7 +5,7 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 
 > **Status:** implementation in progress. The component (a Material-3-style radial thermostat with a local
 > `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel test config are built
-> and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.11.0** / LVGL 9.6.0, zero
+> and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.11.1** / LVGL 9.6.0, zero
 > warnings). On-panel status:
 >
 > - **CrowPanel 2.1" (reference):** flashed, currently running a real-HA config; the standby dim → wake
@@ -119,12 +119,17 @@ any input wakes it.
   machinery, the bundled LVGL version is pinned by the `lvgl:` component, and external components
   have no min-version mechanism. The approach:
   - Maintain a **declared, tested supported line** (`lvgl_compat.SUPPORTED_FROM/THROUGH`, currently
-    **2026.9.0–2026.11.0**) and **stay on the latest ESPHome release by default** (decided 2026-11-20):
+    **2026.9.0–2026.11.1**) and **stay on the latest ESPHome release by default** (decided 2026-11-20):
     a new release is certified by full compile plus an on-device cross-build screenshot diff on the
     reference panel, then the line is extended.
   - 2026.11.0 was certified this way (2026-11-20); it needed one component fix —
     [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
     — and bumped the bundled LVGL 9.5→9.6, so gate C++ on `LVGL_VERSION_MAJOR/MINOR`.
+  - 2026.11.1 was certified this way (2026-11-29): a patch release touching none of this component's
+    surfaces (LVGL still 9.6.0, its Python internals untouched — `lvgl_compat.py` imports all green),
+    configs + compiles of both test panels clean, and the cross-build screenshot diff on the 1.46"
+    (2026.11.0 vs 2026.11.1, same config/mock state) came back **byte-identical** (259200/259200
+    framebuffer bytes equal).
   - Implemented: the internals surface is minimized (no codegen-time display-config read — the geometry
     seeds from the design base and `DialView::apply_box_` corrects at first layout); internals-dependent
     dev features are soft-gated (the screenshot's snapshot `lv_use` degrades to a warning, never a

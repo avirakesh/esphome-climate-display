@@ -24,9 +24,12 @@ LOGGER = logging.getLogger(__name__)
 # screenshot diff on the reference panel) and extend the line when it passes
 # (docs/esphome-internals-dependencies.md, section 7). 2026.11.0 verified
 # 2026-11-20 (bundles LVGL 9.6.0; one component fix was needed -
-# troubleshooting/screenshot-png-colors-scrambled.md).
+# troubleshooting/screenshot-png-colors-scrambled.md). 2026.11.1 verified
+# 2026-11-29 (same LVGL 9.6.0; a patch release that touches none of the
+# surfaces this component uses - the cross-build screenshot diff came out
+# byte-identical).
 SUPPORTED_FROM = (2026, 9, 0)
-SUPPORTED_THROUGH = (2026, 11, 0)
+SUPPORTED_THROUGH = (2026, 11, 1)
 
 
 def _version_tuple(version: str) -> tuple:

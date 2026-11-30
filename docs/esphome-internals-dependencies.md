@@ -252,6 +252,15 @@ fixed in the component. `SUPPORTED_THROUGH` is now `(2026, 11, 0)`, the project 
 reference panel run 2026.11.0, and **the project policy is to stay on the latest ESPHome release**:
 certify each release (compile + cross-build screenshot diff), fix what breaks, extend the line.
 
+**2026.11.1 certified (2026-11-29):** a patch release — its 12 fixes touch none of the surfaces this
+component builds on (the LVGL component's Python internals and the bundled LVGL version, still 9.6.0,
+are both untouched; the `image:`/`display:` fixes are on the raw display pipeline, not the LVGL one).
+`lvgl_compat.py` imports all green; `esphome config` and a full esp32s3 compile pass for both test
+panels (2.1" and 1.46"), zero warnings; all host tests pass. The hardware gate: cross-build screenshot
+diff on the 1.46" panel (2026.11.0 vs 2026.11.1, same config and mock state) came back **byte-identical**
+— all 259200 framebuffer bytes equal, not merely close. `SUPPORTED_THROUGH` is now `(2026, 11, 1)`;
+the project `.venv` and the 1.46" panel run 2026.11.1.
+
 Still open: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — the first observed C++
 fork was on the *LVGL* side (`LVGL_VERSION_MAJOR/MINOR` gating in `screenshot.cpp`); adopt the
 ESPHome macro at the next ESPHome-side fork. **Option D**'s automation (a standing CI matrix
