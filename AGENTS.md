@@ -800,6 +800,15 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format
   (`LV_COLOR_FORMAT_RGB565_SWAPPED`), which silently breaks `#ifdef`-based swap detection.
   → [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
+- **The 2026.11.x config-dump `transparency_key` redaction warning is upstream noise** (2026.11.1):
+  `esphome config`/`compile` dumps redact any line whose key matches `*_(password|key|psk|ssid)` via a
+  legacy substring heuristic (`__main__.py::_redact_with_legacy_fallback`) and warn authors to mark
+  secret validators `cv.sensitive(...)`. ESPHome's own `lvgl:` `transparency_key` (a chroma-key *color*,
+  default `0x000400`) is not a secret — it just collides with the name pattern, so its default gets
+  concealed and warned. Nothing on our side to mark or change: our schema has no matching field, and we
+  never set `transparency_key`. Self-resolving — the heuristic is removed in **2026.12.0**, after which
+  the warning and the concealment both disappear and the value prints normally; re-check then (a still-
+  present warning would mean upstream changed the plan).
 
 ## Build environment
 
