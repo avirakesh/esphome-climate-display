@@ -77,6 +77,47 @@ class DialView {
     RING_DOT_COUNT,
   };
   void place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float temp);
+  /// The setpoint control a ring dot renders. The pip maps to MODE, whose
+  /// setpoint source is always NONE - the pip never glides.
+  static Control control_for_dot_(RingDot which);
+  /// Align a ring dot at the angle of ``temp`` (the gated write of
+  /// place_ring_dot_, repeated per frame by a running glide).
+  void align_ring_dot_(lv_obj_t *dot, float temp) const;
+  /// A setpoint dot's glide: an lv_anim easing a fixed-point temperature
+  /// from the dot's current angle to the commanded one, driving the handle
+  /// and its zone-arc endpoint together (start_glide_). Only push-driven
+  /// moves glide; see place_ring_dot_ and SetpointSource.
+  struct SetpointGlide {
+    DialView *view{nullptr};  ///< back-pointer for the static lv_anim callbacks
+    lv_obj_t *dot{nullptr};
+    float current{0.0f};  ///< the temperature currently drawn (the anim state)
+    bool active{false};   ///< a glide is running: ``current`` beats commanded
+  };
+  /// Indexed by RingDot; only the three setpoint entries ever glide.
+  /// The anim's ``var`` is the slot address: stable for the object's
+  /// lifetime (the widget lives until reboot - the Lifetime invariant).
+  SetpointGlide glides_[RING_DOT_COUNT] = {};
+  /// Start or retarget a glide: eases from the dot's currently drawn
+  /// temperature (``glides_[which].current``) to ``temp``.
+  void start_glide_(RingDot which, lv_obj_t *dot, float temp);
+  /// Stop a running glide, leaving the dot where it is; the caller's snap
+  /// path then realigns it to the commanded temperature.
+  void cancel_glide_(RingDot which);
+  /// The temperature the ring visuals (a setpoint dot and its zone-arc
+  /// endpoint) draw: the glide's live value while one runs, else commanded.
+  float ring_draw_temp_(RingDot which, float commanded) const;
+  /// Compute the zone-arc spans from the (glide-adjusted) drawn setpoint
+  /// temperatures and write them through the gating caches. Called by
+  /// render_zones_ and by every glide frame.
+  void write_zone_arcs_(const ClimateViewModel &vm, const std::string &mode);
+  /// The lv_anim callbacks: ``var`` is the glide slot. The exec cb (LVGL's
+  /// animation timer, i.e. inside LvglComponent::loop() - same task)
+  /// realigns the dot and rewrites the zone arcs at the tweened value;
+  /// completion always applies the end value, so the cache (which holds
+  /// the commanded temperature) is exactly where the dot ends up.
+  static void glide_exec_(void *var, int32_t temp_fixed);
+  static void glide_done_(lv_anim_t *a);
+  void glide_tick_(SetpointGlide *glide, int32_t temp_fixed);
   /// Set a label's text only when it differs from ``cache`` (and update the
   /// cache); returns true when the label was written.
   static bool set_text_if_changed_(lv_obj_t *label, std::string &cache, const char *text);
@@ -245,6 +286,10 @@ class DialView {
   /// The view model the geometry helpers read the dial range from; set on
   /// every render.
   const ClimateViewModel *vm_{nullptr};
+  /// The mode of the last render (a glide frame rewrites the zone arcs
+  /// with it; a mode change itself re-renders, so it is never stale while
+  /// a glide is in flight).
+  std::string cur_mode_{};
 
   /// Gating caches for render(): LVGL's style/label setters always refresh
   /// their object (even for an identical value), and any invalidation makes

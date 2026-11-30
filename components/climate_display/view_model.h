@@ -10,6 +10,14 @@ namespace esphome::climate_display {
 /// One of the selectable controls on the thermostat dial.
 enum class Control : uint8_t { MODE, FAN, TARGET, LOW, HIGH };
 
+/// Where a setpoint control's displayed value last moved from:
+/// LOCAL  - a widget commit (the optimistic override; the knob drives its
+///          handle, so the view moves it instantly, 1:1).
+/// PUSH   - a state push (HA, or the mock's simulated push; a remote
+///          change, so the view glides the handle to the new angle).
+/// NONE   - never moved (the first placement snaps).
+enum class SetpointSource : uint8_t { NONE, LOCAL, PUSH };
+
 /// The selectable controls for the current HVAC mode, in cycle order.
 /// Fixed-size: rotation asks for it on every focus cycle, and a std::vector
 /// would heap-allocate on the target.
@@ -199,6 +207,11 @@ class ClimateViewModel {
   /// The value a setpoint control currently shows: the pushed value, or the
   /// optimistically-committed one while a write for it is in flight.
   float displayed_setpoint(Control control) const;
+  /// Where that displayed value last moved from (the view animates PUSH
+  /// moves and snaps LOCAL ones; see SetpointSource). MODE/FAN: NONE.
+  SetpointSource setpoint_source(Control control) const {
+    return this->setpoint_sources_[static_cast<size_t>(control)];
+  }
   /// The mode the card currently shows (pushed value, or in-flight commit).
   std::string displayed_mode() const;
   /// The fan mode the card currently shows (pushed value, or in-flight
@@ -293,6 +306,10 @@ class ClimateViewModel {
   float pending_adjust_setpoint_{0.0f};
   /// The MODE/FAN card override (which card, per pending_adjust_control_).
   std::string pending_adjust_mode_{};
+  /// Per-control setpoint provenance (indexed by the Control value; the
+  /// MODE/FAN slots stay NONE): LOCAL from an optimistic commit, PUSH from
+  /// a state setter (HA push / the mock). The view animates push moves only.
+  std::array<SetpointSource, 5> setpoint_sources_{};
 
   // Environment
   bool connected_{false};

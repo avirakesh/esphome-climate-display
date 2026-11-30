@@ -506,6 +506,50 @@ static void test_nan_pushes_are_ignored() {
   CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 22.0f));
 }
 
+// --- setpoint provenance: push moves animate, local commits snap ----------
+
+static void test_setpoint_source_push_vs_local() {
+  auto vm = make_heat();  // make_heat pushed the setpoint: PUSH
+  CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::PUSH);
+  select(vm, ecd::Control::TARGET, 0);
+  vm.encoder_tick(1, 30);  // optimistic commit
+  CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::LOCAL);
+  vm.set_temperature(23.0f);  // the HA echo (or a remote change) takes over
+  CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::PUSH);
+  // The non-setpoint controls never carry provenance; the range bounds hold
+  // their own (make_heat pushed them - untouched by the TARGET traffic above).
+  CHECK(vm.setpoint_source(ecd::Control::MODE) == ecd::SetpointSource::NONE);
+  CHECK(vm.setpoint_source(ecd::Control::FAN) == ecd::SetpointSource::NONE);
+  CHECK(vm.setpoint_source(ecd::Control::LOW) == ecd::SetpointSource::PUSH);
+}
+
+static void test_setpoint_source_range_bounds_tracked_apart() {
+  auto vm = make_heat();
+  vm.set_mode("heat_cool");
+  // make_heat pushed both bounds:
+  CHECK(vm.setpoint_source(ecd::Control::LOW) == ecd::SetpointSource::PUSH);
+  CHECK(vm.setpoint_source(ecd::Control::HIGH) == ecd::SetpointSource::PUSH);
+  // The TARGET source is still heat's push (the bounds never touch it):
+  CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::PUSH);
+  vm.set_target_low(19.0f);
+  CHECK(vm.setpoint_source(ecd::Control::LOW) == ecd::SetpointSource::PUSH);
+  CHECK(vm.setpoint_source(ecd::Control::HIGH) == ecd::SetpointSource::PUSH);
+  // A local commit of one bound leaves the other's provenance alone.
+  select(vm, ecd::Control::HIGH, 100);
+  vm.encoder_tick(1, 130);
+  CHECK(vm.setpoint_source(ecd::Control::HIGH) == ecd::SetpointSource::LOCAL);
+  CHECK(vm.setpoint_source(ecd::Control::LOW) == ecd::SetpointSource::PUSH);
+}
+
+static void test_setpoint_source_initial_and_nan() {
+  ecd::ClimateViewModel vm;  // no pushes yet: nothing to animate from
+  CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::NONE);
+  CHECK(vm.setpoint_source(ecd::Control::LOW) == ecd::SetpointSource::NONE);
+  CHECK(vm.setpoint_source(ecd::Control::HIGH) == ecd::SetpointSource::NONE);
+  vm.set_temperature(std::nanf(""));  // an ignored push claims no move
+  CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::NONE);
+}
+
 int main() {
   test_mode_push_mid_adjust_drops_optimistic();
   test_mode_push_to_setpointless_mode_drops_adjust();
@@ -537,5 +581,8 @@ int main() {
   test_mock_heat_cool_inside_band_is_idle();
   test_action_cue_table();
   test_nan_pushes_are_ignored();
+  test_setpoint_source_push_vs_local();
+  test_setpoint_source_range_bounds_tracked_apart();
+  test_setpoint_source_initial_and_nan();
   return ecdtest::suite_result("view model");
 }

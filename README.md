@@ -23,7 +23,10 @@ pip on the ring, and the mode/fan cards.*
 - **Controls:** with a rotary encoder and a press button wired up, you can select the mode, the fan
   mode and the setpoint(s) and adjust them with the knob. Each detent commits immediately (one HA
   service call per detent) and shows the new value right away — the optimistic display holds it
-  until HA's confirmed state push lands (~1 s) and settles the display from there.
+  until HA's confirmed state push lands (~1 s) and settles the display from there. Setpoint
+  changes that come *from* Home Assistant (moved in the app, or by another controller) instead
+  **animate**: the setpoint handle and its zone arc glide along the ring to the new angle, while
+  knob-driven moves stay instant snaps so the knob feels tied to the handle.
 - **Standby:** after 5 minutes without knob input (configurable) the panel backlight dims; any
   input wakes it. The dim/active brightness levels can be absolute values, or carried by number
   entities of the device itself — sliders in Home Assistant that the panel follows locally (they
@@ -200,6 +203,9 @@ The encoder and the button drive one selection state machine:
 - **Rotate** (selected): adjusts the value — one step per detent, each committed immediately and
   shown optimistically until HA confirms.
 - **Press**: returns to highlight mode (your dialed-in value stays shown until HA confirms it).
+- **Setpoint changes from Home Assistant** (moved in the app, or by another controller) animate:
+  the setpoint handle and its colored zone arc glide along the ring to the new angle. Knob-driven
+  moves snap instantly, so turning always tracks the handle directly.
 - After **30 s** without input the selection clears; after **5 min** (default) the panel dims to
   standby and any input wakes it.
 

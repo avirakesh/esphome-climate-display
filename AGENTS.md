@@ -190,6 +190,14 @@ any input wakes it.
     visibly against real HA's ~1 s round trip; mock mode hides this because intents apply synchronously).
     Press returns to `HIGHLIGHT`; the in-flight override stays displayed until confirmed, so a quick unselect
     never reverts the dialed-in value.
+  - **Push-driven setpoint moves glide; local ones snap.** When an HA push moves a displayed setpoint
+    (changed in the app, or a push overriding a dialed-in value), the setpoint handle and its zone-arc endpoint
+    ease along the ring to the new angle — an `lv_anim` per setpoint dot in `DialView` (~250 ms ease-out) tweening a
+    fixed-point temperature (0.1 °C units) that drives handle and arc together, retargeting from the dot's current
+    angle when a second push lands. Encoder commits stay instant 1:1 snaps (the knob must feel tied to the handle).
+    The provenance is view-model state: each setpoint control carries a `SetpointSource` — `LOCAL` set by an
+    optimistic commit, `PUSH` by a setpoint setter (HA push; the mock's local intent-apply counts as `PUSH` but
+    confirms the same value, so it never visibly moves) — read by `place_ring_dot_` (host-tested).
   - The selectable controls depend on the HVAC mode: the mode card plus the single target handle in
     `heat`/`cool`, or the mode card plus the low/high handles in `heat_cool` — no setpoint control in
     the setpoint-less modes (`auto`/`dry`/`fan_only`/`off`, whose target row the view hides too) —
@@ -277,7 +285,9 @@ exercised without a real HA server via the widget's
 work: finish the real-HA on-panel verification (the first field test verified HA integration and
 mode/fan control; re-verify the setpoint pair-send fix; the brightness levels now ride the device's own
 number entities — mock-mode verified on the 1.46", real-HA verification pending), stand up the multi-version config+compile matrix
-(internals report option D — the README already states the supported line). The user-facing README
+(internals report option D — the README already states the supported line); verify the push-driven
+setpoint glide on-panel (real HA push moving a setpoint — and its frame cost while the zone arcs
+sweep, the known heavy-refresh area per the baked-background decision). The user-facing README
 exists (README.md) — keep it in sync as the project evolves.
 
 **Backlog (tracked, to tackle later):**
@@ -373,6 +383,15 @@ components/
     and renders the view-model state. `render()` gates every write against a
     cached last-drawn value: LVGL's setters always refresh (see section 4), so
     unchanged writes would repaint the whole dial on every encoder detent.
+    A push-driven setpoint move is glided by a view-owned `lv_anim`
+    (`glides_`, see §1): the gating cache keeps holding the **commanded**
+    temperature while the anim runs, the tweened position lives on the glide
+    slot, and every hide/cancel/snap path deletes the anim and realigns the
+    dot before it can write again — so the object's position only ever lags
+    the cache, never leads it (the sole-writer invariant extends to the
+    anim's exec callback, which is the same section's owner; per frame it
+    realigns the dot **and** rewrites the zone-arc endpoints through
+    `write_zone_arcs_`, keeping handle and arc swept together).
     An `LV_EVENT_SIZE_CHANGED` on the parent records the widget's resolved box;
     the rebuild (geometry, object sizes/offsets, background re-bake, gating-cache
     reset — `apply_box_`) is deferred to the housekeeping poll until the box
@@ -764,6 +783,13 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   `set_hidden` / `set_clickable` / `set_scrollable` helpers in `lvgl_compat.h` (gated on
   `LV_VERSION_CHECK(9, 6, 0)`). LVGL v10 removes the old API outright: drop the 9.5 branch when the
   supported floor moves past 9.6.
+- **`lv_anim` is core in LVGL 9.5/9.6** — no `LV_USE_*` gate (always compiled, verified via the
+  `lv_anim.c.obj` in both test builds), and the API the setpoint glide uses
+  (`init`/`set_var`/`set_exec_cb`/`set_values`/`set_duration`/`set_path_cb`/`set_completed_cb`/`start`/
+  `delete`, `lv_anim_path_ease_out`) is identical on both supported versions — no `lvgl_compat.h`
+  branch. `lv_anim_start` replaces an in-flight anim with the same `(var, exec_cb)`; completion always
+  applies the end value through `exec_cb` (so the view's gating cache can hold the commanded value
+  throughout); ticks run on LVGL's anim timer inside `lv_timer_handler` — the same single task.
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
   against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed fork: 9.6 removed
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format

@@ -92,6 +92,7 @@ void ClimateViewModel::set_temperature(float value) {
     return;
   this->temperature_ = value;
   this->temperature_valid_ = true;
+  this->setpoint_sources_[static_cast<size_t>(Control::TARGET)] = SetpointSource::PUSH;
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::TARGET)
     this->clear_pending_adjust_();
   this->touch_();
@@ -102,6 +103,7 @@ void ClimateViewModel::set_target_low(float value) {
     return;
   this->target_low_ = value;
   this->target_low_valid_ = true;
+  this->setpoint_sources_[static_cast<size_t>(Control::LOW)] = SetpointSource::PUSH;
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::LOW)
     this->clear_pending_adjust_();
   this->touch_();
@@ -112,6 +114,7 @@ void ClimateViewModel::set_target_high(float value) {
     return;
   this->target_high_ = value;
   this->target_high_valid_ = true;
+  this->setpoint_sources_[static_cast<size_t>(Control::HIGH)] = SetpointSource::PUSH;
   if (this->pending_adjust_ && this->pending_adjust_control_ == Control::HIGH)
     this->clear_pending_adjust_();
   this->touch_();
@@ -375,6 +378,8 @@ ClimateViewModel::Intent ClimateViewModel::commit_encoder_(int32_t ticks) {
     this->pending_adjust_ = true;
     this->pending_adjust_control_ = this->focus_;
     this->pending_adjust_setpoint_ = intent.value;
+    // A knob-driven move: the view snaps the handle (it tracks the knob 1:1).
+    this->setpoint_sources_[static_cast<size_t>(this->focus_)] = SetpointSource::LOCAL;
     this->touch_();
   }
   return intent;

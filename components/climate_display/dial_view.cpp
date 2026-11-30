@@ -29,6 +29,17 @@ constexpr size_t TEXT_BUFFER_SIZE = 24;
 constexpr float DIAL_START_ANGLE = 135.0f;
 constexpr float DIAL_SWEEP = 270.0f;
 
+// Push-driven setpoint moves glide the handle and its zone-arc endpoint
+// along the ring; encoder-driven moves stay instant snaps (the knob tracks
+// its handle 1:1). Short enough that the next HA push (round trips are
+// ~1 s apart) retargets cleanly, long enough to read as motion. The glide
+// tweens a fixed-point temperature (one decimal - the display precision),
+// so handle and arc cannot drift out of sync with each other. The lv_anim
+// API used here is identical on the supported LVGL line (9.5/9.6) and the
+// anim system is core (always compiled), so no lvgl_compat.h branch.
+constexpr uint32_t SETPOINT_GLIDE_MS = 250;
+constexpr float TEMP_FIXED_SCALE = 10.0f;
+
 // Colors from the reference screenshot (fixed, not theme-derived): a dark
 // background and a darker track, a red heat-zone arc (dial start .. low
 // setpoint), a blue cool-zone arc (high setpoint .. dial end), light text.
@@ -558,6 +569,9 @@ void DialView::render(const ClimateViewModel &vm) {
   // displayed_mode() returns by value and several sections need it: compute
   // once, pass down.
   const std::string mode = vm.displayed_mode();
+  // Glide frames rewrite the zone arcs outside render(): they re-apply the
+  // last rendered mode (any mode change goes through a render itself).
+  this->cur_mode_ = mode;
   this->render_background_(vm);
   this->render_zones_(vm, mode);
   this->render_target_row_(vm);
@@ -594,32 +608,23 @@ void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode
   // The current-temperature pip sits on the ring wherever the current
   // temperature falls (hidden until the entity pushes one).
   this->place_ring_dot_(RING_DOT_PIP, this->pip_current_, vm.current_valid(), vm.current_temperature());
-  // The colored zone arcs follow the mode: in heat only the heat zone
-  // (dial start .. setpoint), in cool only the cool zone (setpoint .. dial
-  // end), in heat_cool both (the dark track between the setpoints is the
-  // comfort band). Other modes show the plain dark track.
+  // The setpoint handles follow the mode: heat/cool carry the single target
+  // handle, heat_cool the low/high pair, and the setpoint-less modes show no
+  // handle at all (the handles' zone arcs follow in write_zone_arcs_).
   const bool heat_cool = vm.heat_cool();
-  float heat_end = DIAL_START_ANGLE;
-  float cool_start = DIAL_START_ANGLE + DIAL_SWEEP;
   if (heat_cool) {
     const bool low_valid = vm.target_low_valid();
     const bool high_valid = vm.target_high_valid();
-    const float low = vm.displayed_setpoint(Control::LOW);
-    const float high = vm.displayed_setpoint(Control::HIGH);
-    if (low_valid)
-      heat_end = this->angle_for_(low);
-    if (high_valid)
-      cool_start = this->angle_for_(high);
-    this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, low_valid, low);
-    this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, high_valid, high);
+    this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, low_valid, vm.displayed_setpoint(Control::LOW));
+    this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, high_valid, vm.displayed_setpoint(Control::HIGH));
     this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, false, 0.0f);
   } else {
     // Only heat/cool carry a single setpoint (HA: auto/dry/fan_only/off have
     // no target temperature), so the handle and its zone arc stay hidden in
     // the other modes.
     const bool valid = vm.temperature_valid() && vm.single_setpoint_mode();
-    const float target = vm.displayed_setpoint(Control::TARGET);
-    this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, valid, target);
+    this->place_ring_dot_(RING_DOT_TARGET, this->handle_target_, valid,
+                          vm.displayed_setpoint(Control::TARGET));
     this->place_ring_dot_(RING_DOT_LOW, this->handle_low_, false, 0.0f);
     this->place_ring_dot_(RING_DOT_HIGH, this->handle_high_, false, 0.0f);
     // The target handle's ring follows the zone the target belongs to (the
@@ -633,13 +638,34 @@ void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode
       // The center dot carries the same zone tint as the ring.
       lv_obj_set_style_bg_color(this->handle_dot_target_, ring, 0);
     }
-    if (valid) {
-      if (mode == "heat")
-        heat_end = this->angle_for_(target);
-      else if (mode == "cool")
-        cool_start = this->angle_for_(target);
-      // other modes (off, auto, ...): plain track, no zone arc
-    }
+  }
+  this->write_zone_arcs_(vm, mode);
+}
+
+void DialView::write_zone_arcs_(const ClimateViewModel &vm, const std::string &mode) {
+  // The colored zone arcs follow the mode: in heat only the heat zone
+  // (dial start .. setpoint), in cool only the cool zone (setpoint .. dial
+  // end), in heat_cool both (the dark track between the setpoints is the
+  // comfort band). Other modes show the plain dark track. Endpoints read
+  // the ring's *drawn* temperatures, so a gliding handle and its arc
+  // endpoint sweep together.
+  const bool heat_cool = vm.heat_cool();
+  float heat_end = DIAL_START_ANGLE;
+  float cool_start = DIAL_START_ANGLE + DIAL_SWEEP;
+  if (heat_cool) {
+    if (vm.target_low_valid())
+      heat_end = this->angle_for_(
+          this->ring_draw_temp_(RING_DOT_LOW, vm.displayed_setpoint(Control::LOW)));
+    if (vm.target_high_valid())
+      cool_start = this->angle_for_(
+          this->ring_draw_temp_(RING_DOT_HIGH, vm.displayed_setpoint(Control::HIGH)));
+  } else if (vm.temperature_valid() && vm.single_setpoint_mode()) {
+    const float target = this->ring_draw_temp_(RING_DOT_TARGET, vm.displayed_setpoint(Control::TARGET));
+    if (mode == "heat")
+      heat_end = this->angle_for_(target);
+    else if (mode == "cool")
+      cool_start = this->angle_for_(target);
+    // other modes (off, auto, ...): plain track, no zone arc
   }
   // Zone arcs: only re-set the spans when they actually moved (each
   // lv_arc_set_angles invalidates the full 420px arc box otherwise).
@@ -1005,25 +1031,117 @@ void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float
   // intersecting object. The dial range participates because angle_for_
   // feeds on it. This is the only writer of the dot's hidden flag - a raw
   // hide elsewhere would desync the cache and make a later re-show be
-  // skipped.
+  // skipped. The cache holds the COMMANDED temperature even while a glide
+  // is in flight; the in-flight state lives in glides_[which], and every
+  // hide/cancel/snap path cancels the anim and realigns the dot to the
+  // commanded value first - a gliding dot's position only ever lags the
+  // cache, never leads it (the sole-writer invariant, extended to the
+  // glide's exec callback which is this owner's anim).
   RingDotState &cache = this->ring_dots_[which];
   const float vmin = this->vm_ != nullptr ? this->vm_->min_temperature() : 0.0f;
   const float vmax = this->vm_ != nullptr ? this->vm_->max_temperature() : 0.0f;
   if (cache.valid && cache.visible == visible &&
       (!visible || (cache.temp == temp && cache.vmin == vmin && cache.vmax == vmax)))
     return;
+  // A setpoint dot that moved because an HA push landed glides to its new
+  // angle (its zone-arc endpoint sweeps along - write_zone_arcs_ reads the
+  // glide's live value). Everything else snaps: local (encoder) moves,
+  // first placements, (re)shows, and range re-maps (the temperature held
+  // while vmin/vmax moved its angle).
+  const bool glide = visible && cache.valid && cache.visible && temp != cache.temp && vmin == cache.vmin &&
+                     vmax == cache.vmax && this->vm_ != nullptr &&
+                     this->vm_->setpoint_source(control_for_dot_(which)) == SetpointSource::PUSH;
   cache = RingDotState{true, visible, temp, vmin, vmax};
   if (!visible) {
+    this->cancel_glide_(which);
     set_hidden(dot, true);
     return;
   }
   set_hidden(dot, false);
+  if (glide) {
+    this->start_glide_(which, dot, temp);
+    return;
+  }
+  this->cancel_glide_(which);
+  this->glides_[which].current = temp;  // keeps the arc feed in sync with the snap
+  this->align_ring_dot_(dot, temp);
+}
+
+Control DialView::control_for_dot_(RingDot which) {
+  switch (which) {
+    case RING_DOT_TARGET:
+      return Control::TARGET;
+    case RING_DOT_LOW:
+      return Control::LOW;
+    case RING_DOT_HIGH:
+      return Control::HIGH;
+    case RING_DOT_PIP:
+    case RING_DOT_COUNT:
+      break;
+  }
+  return Control::MODE;  // the pip: no setpoint source, so it never glides
+}
+
+void DialView::align_ring_dot_(lv_obj_t *dot, float temp) const {
   const float rad = this->angle_for_(temp) * std::numbers::pi_v<float> / 180.0f;
   // Aligned to the widget center (the dial is centered in the widget);
   // LV_ALIGN_CENTER offsets the object's center, so no half-size correction.
   const int32_t x = static_cast<int32_t>(lroundf(this->geom_.ring_radius * cosf(rad)));
   const int32_t y = static_cast<int32_t>(lroundf(this->geom_.ring_radius * sinf(rad)));
   lv_obj_align(dot, LV_ALIGN_CENTER, x, y);
+}
+
+void DialView::start_glide_(RingDot which, lv_obj_t *dot, float temp) {
+  SetpointGlide &g = this->glides_[which];
+  // A new push while one is running re-glides from the dot's current angle
+  // (LVGL would also replace a same-var/-exec anim on start; the explicit
+  // cancel keeps the invariant local to this function).
+  this->cancel_glide_(which);
+  g.view = this;
+  g.dot = dot;
+  g.active = true;
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, &g);
+  lv_anim_set_exec_cb(&a, &DialView::glide_exec_);
+  lv_anim_set_values(&a, static_cast<int32_t>(lroundf(g.current * TEMP_FIXED_SCALE)),
+                     static_cast<int32_t>(lroundf(temp * TEMP_FIXED_SCALE)));
+  lv_anim_set_duration(&a, SETPOINT_GLIDE_MS);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_set_completed_cb(&a, &DialView::glide_done_);
+  lv_anim_start(&a);
+}
+
+void DialView::cancel_glide_(RingDot which) {
+  SetpointGlide &g = this->glides_[which];
+  if (!g.active)
+    return;
+  lv_anim_delete(&g, &DialView::glide_exec_);
+  g.active = false;
+}
+
+float DialView::ring_draw_temp_(RingDot which, float commanded) const {
+  const SetpointGlide &g = this->glides_[which];
+  return g.active ? g.current : commanded;
+}
+
+void DialView::glide_exec_(void *var, int32_t temp_fixed) {
+  static_cast<SetpointGlide *>(var)->view->glide_tick_(static_cast<SetpointGlide *>(var), temp_fixed);
+}
+
+void DialView::glide_done_(lv_anim_t *a) {
+  static_cast<SetpointGlide *>(a->var)->active = false;
+}
+
+void DialView::glide_tick_(SetpointGlide *g, int32_t temp_fixed) {
+  // Runs from LVGL's animation timer, inside LvglComponent::loop() - the
+  // single-task invariant holds, and only this owner's anim touches the
+  // dot between renders. LVGL always applies the end value on completion,
+  // so the final frame lands exactly on the cached commanded temperature.
+  g->current = static_cast<float>(temp_fixed) / TEMP_FIXED_SCALE;
+  this->align_ring_dot_(g->dot, g->current);
+  if (this->vm_ != nullptr)
+    this->write_zone_arcs_(*this->vm_, this->cur_mode_);
 }
 
 bool DialView::set_text_if_changed_(lv_obj_t *label, std::string &cache, const char *text) {
