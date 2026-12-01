@@ -1,19 +1,42 @@
-# Reference config: an ESPHome climate_display showing a Home Assistant
-# climate entity on the Elecrow CrowPanel 2.1" HMI (ESP32-S3, 480x480 round
-# IPS, rotary knob). The widget is size-agnostic - the dial scales to the
-# widget's box (100%/100% fills this panel) - but the compile-time font
-# sizes must be scaled with it (see the font notes below). The board
-# plumbing below (esp32 board, PSRAM flags, PCF8574, ST7701S init
-# sequence, boot power-up) is CrowPanel 2.1"-specific, per the vendor
-# ESPHome examples
-# (github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen).
+# =============================================================================
+# climate_display - reference config for the Elecrow CrowPanel 2.1" HMI
+# =============================================================================
+#
+# A complete, validated config: the ESPHome climate_display widget showing
+# and controlling a Home Assistant climate entity on a 480x480 round IPS
+# panel, driven by the board's rotary knob.
+#
+# This board (CrowPanel 2.1"):
+#   ESP32-S3R8 (8 MB PSRAM, 16 MB flash) - 2.1" round 480x480 IPS, ST7701S
+#   driver (pixels over the RGB-parallel bus, commands over SPI), CST816
+#   capacitive touch (unused by this config), rotary encoder + knob-press
+#   switch, PCF8574 I2C expander for the panel power/reset lines.
+#   Vendor repo (pin maps, ESPHome examples):
+#   github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen
+#
+# How this differs from the sibling example in this repo:
+#   example-elecrow-crowpanels-1.46.yaml
+#     360 px round panel, ST77961 driven all-SPI (no RGB bus, no PCF8574 -
+#     direct-GPIO power rails), plus the board's ambient WS2812 LED ring.
+#   config/test*.yaml are local test configs (gitignored), not examples.
 #
 # Before first use:
-#   - set the wifi credentials (substitutions below, or swap for !secret)
-#   - set entity_id to the climate entity to show
-#   - integrate the device in HA (one-click, no MQTT) and check
-#     "Allow the device to perform Home Assistant actions" on the
-#     integration's config page (required for the control side)
+#   1. set the wifi credentials (substitutions below, or swap for !secret)
+#   2. set entity_id to the climate entity to show (in the widget block
+#      at the end of this file)
+#   3. integrate the device in HA (one-click, no MQTT) and check "Allow the
+#      device to perform Home Assistant actions" on the integration's
+#      config page - required for the control side
+#
+# The widget is size-agnostic: the dial scales to the widget's box (here
+# 100%/100% is the full panel), but the compile-time font sizes must be
+# scaled along with it - see the Fonts section below.
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# Project & component
+# -----------------------------------------------------------------------------
 
 substitutions:
   device_name: climate-display
@@ -25,16 +48,18 @@ esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
 
-  # CrowPanel: PSRAM is OPI (psram: mode: octal below), flash stays DIO
-  # (esp32: flash_mode). The vendor examples set these as
-  # platformio_options, which the native esp-idf toolchain ignores.
+  # The vendor examples set the board's memory flags as platformio_options,
+  # which the esp-idf toolchain ignores. PSRAM (octal) and flash (DIO) are
+  # configured through the psram: and esp32: blocks; this flag tells the
+  # board support code that PSRAM is present.
   build_flags: "-DBOARD_HAS_PSRAM"
 
+  # The vendor's boot order: power the panel, pulse RESET, wait for the
+  # lines to settle, then bring up the backlight. (The 1.46" board boots
+  # differently - see its example.)
   on_boot:
     priority: 800
     then:
-      # Panel power before pulsing RESET (vendor boot sequence), then the
-      # backlight once the encoder lines have settled.
       - output.turn_on: lcd_power
       - output.turn_on: display_reset
       - delay: 100ms
@@ -53,9 +78,15 @@ external_components:
       ref: main
     components: [climate_display]
 
-# Bare section: importing the component module is what registers the
-# climate_display LVGL widget type (the widget itself lives under lvgl:).
+# This bare section is not a mistake: importing the component module is
+# what registers the climate_display widget type. The widget itself is
+# configured under the lvgl: block at the end of this file.
 climate_display:
+
+
+# -----------------------------------------------------------------------------
+# Chip & memory
+# -----------------------------------------------------------------------------
 
 esp32:
   board: esp32-s3-devkitc1-n16r8  # 16 MB flash / 8 MB octal PSRAM (R8)
@@ -71,10 +102,18 @@ esp32:
 psram:
   mode: octal
   speed: 80MHz
-  # The widget bakes its full-panel background (panel fill + state glow + dial
-  # track) as RGB565 images in PSRAM - one per glow tint, the plain one at
-  # attach and each glow variant lazily on first use (~0.9 MB live at 480x480,
-  # on top of the LVGL draw buffers), so PSRAM is required on panels this size.
+
+# PSRAM is required at this panel size. The widget pre-renders its
+# full-panel background - fill, state glow and dial track together - as
+# one RGB565 image per glow tint (~0.45 MB each at 480x480). The plain
+# background is rendered at startup; a tinted one is rendered the first
+# time its HVAC action appears. A typical session keeps about two images
+# live (~0.9 MB), on top of the LVGL draw buffers.
+
+
+# -----------------------------------------------------------------------------
+# Connectivity
+# -----------------------------------------------------------------------------
 
 logger:
   level: INFO
@@ -82,22 +121,35 @@ logger:
 wifi:
   ssid: ${wifi_ssid}
   password: ${wifi_password}
-  ap:  # fallback hotspot if the wifi connection fails
+
+  # Fallback hotspot (captive portal) if the wifi connection fails.
+  ap:
     ssid: ${device_name}-fallback
     password: "ChangeMeFallback"  # at least 8 chars; without one the AP is open
 
 captive_portal:
 
-# Required by the widget: homeassistant_states for the state subscriptions,
-# homeassistant_services for the control actions (the C++ static_asserts
-# catch a missing flag at compile time).
+# Required by the widget:
+#   homeassistant_states   - the climate state subscriptions
+#   homeassistant_services - the control actions
+# (the C++ static_asserts catch a missing flag at compile time).
 api:
   homeassistant_states: true
   homeassistant_services: true
 
 ota:
 
-# --- CrowPanel board plumbing ------------------------------------------
+
+# -----------------------------------------------------------------------------
+# Board plumbing - panel power, backlight
+# -----------------------------------------------------------------------------
+
+# The PCF8574 expander carries the panel control lines. Vendor pin map:
+#   P3  LCD power   (output)
+#   P4  LCD reset   (output, inverted)
+#   P5  knob press  (input, external pull-up)
+# The backlight is plain PWM on GPIO6.
+
 i2c:
   sda: GPIO38
   scl: GPIO39
@@ -106,8 +158,6 @@ pcf8574:
   - id: pcf
     address: 0x21
 
-# PCF8574 pin map (vendor): P3 LCD power (out), P4 LCD reset (out,
-# inverted), P5 knob press (in, external pull-up). Backlight on GPIO6 PWM.
 output:
   - platform: ledc
     pin: GPIO6
@@ -144,10 +194,18 @@ spi:
   clk_pin: 2
   mosi_pin: 1
 
-# Rotary knob inputs (verified on hardware):
-#  - A/B read swapped (A=GPIO4, B=GPIO42) so clockwise increases the value.
-#  - The knob has 2 felt detents per electrical quadrature cycle, hence
-#    resolution: 2 - one count per detent.
+
+# -----------------------------------------------------------------------------
+# Knob inputs
+# -----------------------------------------------------------------------------
+
+# Verified on hardware:
+#   - A and B are swapped relative to the vendor's labels (pin_a: GPIO4,
+#     pin_b: GPIO42); that is the order in which clockwise turns increase
+#     the value.
+#   - The knob has 2 felt detents per electrical quadrature cycle, so
+#     resolution: 2 gives one count per detent.
+
 sensor:
   - platform: rotary_encoder
     id: knob
@@ -179,20 +237,28 @@ binary_sensor:
     filters:
       - delayed_on_off: 20ms
 
-# Center-stack fonts: Roboto (tabular default digits keep the temperature
-# group pixel-stable as values change). Sizes are tuned for the 480 px dial;
-# all five are optional (omit to fall back to the LVGL default font).
+
+# -----------------------------------------------------------------------------
+# Fonts
+# -----------------------------------------------------------------------------
+
+# The center stack uses five Roboto sizes. Roboto's digits are tabular
+# (fixed-width) by default, so the temperature never re-centers as the
+# digits change. All five are optional (omit any to fall back to the LVGL
+# default font).
 #
-# A differently sized widget needs these sizes scaled by (widget edge / 480):
-# the dial geometry scales with the box, the fonts do not - they are
-# compile-time. Spacing derives from the fonts' real ink metrics, so rounding
-# is safe; if a size was not scaled the device logs "text does not fit".
-# Reference rows, order = font / font_decimal / font_unit / font_text /
-# font_chip / icon font (truncating):
+# The sizes below are tuned for the 480 px dial. The dial geometry scales
+# with the widget's box, but the fonts are compile-time and do not: for a
+# different widget size, multiply each size by (widget edge / 480). If a
+# size was not scaled, the device logs "text does not fit".
+#
+# Sizes for other widget sizes, in the order font / font_decimal /
+# font_unit / font_text / font_chip / icon font:
 #   480 px widget:  98  40  32  27  20  28   (this config)
 #   400 px widget:  81  33  26  22  16  23   (x5/6)
-#   360 px widget:  73  30  24  20  15  21   (x3/4)
+#   360 px widget:  74  30  24  20  15  21   (x0.75, the 1.46" example)
 #   240 px widget:  49  20  16  13  10  14   (x1/2)
+
 font:
   - file: "gfonts://Roboto@bold"
     id: roboto_98
@@ -209,21 +275,28 @@ font:
   - file: "gfonts://Roboto@bold"
     id: roboto_20
     size: 20
-  # Mode/fan card icons: Material Symbols Rounded (Google's Material 3
-  # icon set, Apache 2.0), pulled from Google's repo at first build (cached
-  # afterwards). Glyph list = the codepoints the widget maps HVAC modes and
-  # the fan glyph onto. A variable font: ESPHome renders its default,
-  # *outlined* instance.
+
+  # Mode/fan card icons: Material Symbols Rounded (Google's Material 3 icon
+  # set, Apache 2.0), downloaded from Google's repo at first build (cached
+  # afterwards, nothing vendored). The glyph list is the set of codepoints
+  # the widget maps the HVAC modes and the fan glyph onto. It is a variable
+  # font; ESPHome renders the default (outlined) instance.
   - file: "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
     id: mode_icons
     size: 28
     glyphs: "\uF8C7\uEF55\uEB3B\uEC20\uEFD8\uE430\uF168\uEC17"
 
+
+# -----------------------------------------------------------------------------
+# Display - ST7701S
+# -----------------------------------------------------------------------------
+
 display:
   - platform: st7701s
     id: my_display
-    # LVGL drives all drawing; the display must not clear or refresh
-    # on its own (per the ESPHome LVGL docs).
+
+    # LVGL drives all drawing; the display must not clear or refresh on its
+    # own (per the ESPHome LVGL docs).
     auto_clear_enabled: false
     update_interval: never
 
@@ -256,14 +329,14 @@ display:
     pclk_frequency: 18MHz
     pclk_inverted: true
 
-    # Vendor ST7701S init sequence.
+    # Vendor ST7701S init sequence - keep it command-for-command: the page
+    # 10h timing registers below (0xC0/0xC1/0xC2) place the image in the
+    # gate window; without them the UI sits shifted up on the glass while
+    # the framebuffer stays centered (troubleshooting/image-shifted-up-on-panel.md).
     init_sequence:
       - [0x01]
       - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]
 
-      # Vendor timing registers (page 10h): without 0xC0 (RTN1/RTN3 gate
-      # non-display periods) the scan places the image shifted up on the
-      # active area - see troubleshooting/image-shifted-up-on-panel.md.
       - [0xC0, 0x3B, 0x00]
       - [0xC1, 0x0B, 0x02]
       - [0xC2, 0x00, 0x02]
@@ -329,35 +402,81 @@ display:
       - [0x29]
       - delay 50ms
 
+
+# -----------------------------------------------------------------------------
+# Optional: live brightness numbers
+#
+# Instead of static ints, the widget's backlight levels can be number
+# entities of this device. Home Assistant then shows a slider for each,
+# automations can set them by entity id, and the widget follows them
+# on-device - no Home Assistant round trip - so they keep working with HA
+# disconnected and in mock mode. Uncomment this block and the matching
+# *_number bindings in the widget below; the standby level stays capped
+# at the active one.
+# -----------------------------------------------------------------------------
+
+# number:
+#   - platform: template
+#     name: "Display active level"
+#     id: display_active_level
+#     min_value: 0
+#     max_value: 255
+#     step: 1
+#     mode: slider
+#     optimistic: true
+#     initial_value: 200
+#     restore_value: true
+#   - platform: template
+#     name: "Display standby level"
+#     id: display_standby_level
+#     min_value: 0
+#     max_value: 255
+#     step: 1
+#     mode: slider
+#     optimistic: true
+#     initial_value: 51
+#     restore_value: true
+
+
+# -----------------------------------------------------------------------------
+# LVGL & the widget
+# -----------------------------------------------------------------------------
+
 lvgl:
   displays:
     - my_display
   buffer_size: 50%
   pages:
     - id: main_page
-      # The lvgl page is a bare lv_obj with LVGL's default light-theme
-      # chrome; zero it and match the dial background for a full-bleed
-      # panel (otherwise a light band frames the panel edge).
+      # A page is a bare lv_obj with LVGL's default light-theme chrome: a
+      # light background, 1 px border, padding. Zero the chrome and match
+      # the dial background, or a light band frames the panel edge
+      # (troubleshooting/light-band-at-panel-edges.md).
       bg_color: 0x161616
       border_width: 0
       pad_all: 0
       widgets:
         - climate_display:
+            # --- size (required) ------------------------------------------
             # The dial scales to this box: 100%/100% fills the panel, px
-            # sizes make a sub-panel dial. An unset size falls back to
-            # LVGL's 100x50 (rejected by config validation).
+            # sizes make a sub-panel dial. Leaving the size unset would
+            # fall back to LVGL's 100x50 and clip the dial, so config
+            # validation rejects a size-less widget.
             width: 100%
             height: 100%
 
+            # --- what it shows (required) ---------------------------------
             # The climate entity to show and control.
             entity_id: climate.living_room_ac
 
-            # Optional inputs driving the control loop: rotate to
-            # highlight/select controls, press to select and adjust.
+            # --- inputs (optional) ----------------------------------------
+            # Rotate to highlight/select controls, press to select and
+            # adjust. Without them the display still renders state.
             encoder: knob
             press_button: knob_press
 
-            # Center-stack fonts (omit any to use the LVGL default font).
+            # --- fonts (optional) ------------------------------------------
+            # See the Fonts section above; omit any to use the LVGL default.
             font: roboto_98
             font_decimal: roboto_40
             font_unit: roboto_32
@@ -365,64 +484,44 @@ lvgl:
             font_chip: roboto_20
             font_mode_icon: mode_icons
 
-            # Optional knobs (defaults shown): setpoint step, dial range
-            # fallback, and the mode/fan lists used until the entity's own
-            # hvac_modes / fan_modes attributes are pushed from HA.
+            # --- dial options (defaults shown) -----------------------------
+            # The setpoint step for each knob detent, the fallback dial
+            # range, and the mode/fan lists the widget uses until Home
+            # Assistant pushes the entity's own hvac_modes / fan_modes.
             # step: 0.5
             # min_temperature: 10
             # max_temperature: 30
             # hvac_modes: [off, heat, cool]
             # fan_modes: []   # empty hides the fan control until the
             #                 # entity exposes fan modes
-            # Optional tilt compensation: pre-rotates the whole dial (signed
-            # degrees, clockwise positive) to cancel a glass seated a few
-            # degrees off in its bezel. Per physical unit; tune by eye:
+
+            # Physical tilt compensation: pre-rotates the whole dial by
+            # signed degrees (clockwise positive) to cancel a glass seated
+            # a few degrees off in its bezel. Every unit sits slightly
+            # differently in its bezel - tune the value by eye
+            # (troubleshooting/display-appears-rotated.md).
             # rotation: 0
 
-            # Standby (defaults shown): after standby_timeout without knob
-            # input the backlight drops to standby_brightness; any input
-            # wakes to idle (the wake input is consumed) and restores the
-            # active level. Levels are absolute ints 0-255; without
-            # active_brightness the widget leaves the light alone outside
-            # standby. Without backlight nothing visibly dims;
-            # standby_timeout: 0s disables standby.
+            # --- standby dimming (defaults shown) --------------------------
+            # After standby_timeout with no knob input, the backlight
+            # dims to standby_brightness. Any input wakes the display and
+            # restores the active level - the waking turn/press only
+            # wakes, it does not move the highlight or select. Levels are
+            # ints 0-255. Without active_brightness, the widget does not
+            # touch the light outside standby. Without backlight:, nothing
+            # dims visibly. standby_timeout: 0s disables standby.
             backlight: display_backlight
             # standby_timeout: 5min
             # standby_brightness: 51   # = 20% of 255
             # active_brightness: 255
-            # To adjust the levels live, carry them on this device's own
-            # number entities instead: Home Assistant shows a slider for
-            # each, any automation can set them, and the widget follows
-            # them locally (works in mock mode and with HA disconnected
-            # too; the standby level stays capped at the active one).
-            # Add this top-level block and uncomment the bindings:
-            #
-            #   number:
-            #     - platform: template
-            #       name: "Display active level"
-            #       id: display_active_level
-            #       min_value: 0
-            #       max_value: 255
-            #       step: 1
-            #       mode: slider
-            #       optimistic: true
-            #       initial_value: 200
-            #       restore_value: true
-            #     - platform: template
-            #       name: "Display standby level"
-            #       id: display_standby_level
-            #       min_value: 0
-            #       max_value: 255
-            #       step: 1
-            #       mode: slider
-            #       optimistic: true
-            #       initial_value: 51
-            #       restore_value: true
-            #
+
+            # To move these levels live, uncomment the number: block in the
+            # "live brightness numbers" section above and bind it here
+            # (instead of the static *_brightness ints):
             # active_brightness_number: display_active_level
             # standby_brightness_number: display_standby_level
 
-            # Development options:
-            #   mock: true    - simulate HA locally (no server needed)
-            #   screenshot_after: 10 - snapshot the screen over JTAG
-            #     (see tools/screenshot.py)
+            # --- development -----------------------------------------------
+            # mock: true              # simulate HA locally (no server)
+            # screenshot_after: 10    # snapshot the screen over JTAG
+            #                         # (see tools/screenshot.py)

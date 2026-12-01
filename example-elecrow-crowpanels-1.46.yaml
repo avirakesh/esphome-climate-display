@@ -1,19 +1,46 @@
-# Reference config: an ESPHome climate_display showing a Home Assistant
-# climate entity on the Elecrow CrowPanel 1.46" HMI (ESP32-S3, 360x360 round
-# IPS, rotary knob). The widget is size-agnostic - the dial scales to the
-# widget's box (100%/100% fills this panel) - but the compile-time font
-# sizes must be scaled with it; they sit at x0.75 of the 480 px design here
-# (see the font notes below). The board plumbing below (esp32 board, PSRAM
-# flags, direct-GPIO power rails, mipi_spi init sequence) is CrowPanel
-# 1.46"-specific, per the vendor ESPHome examples
-# (github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display).
+# =============================================================================
+# climate_display - reference config for the Elecrow CrowPanel 1.46" HMI
+# =============================================================================
+#
+# A complete, validated config: the ESPHome climate_display widget showing
+# and controlling a Home Assistant climate entity on a 360x360 round IPS
+# panel, driven by the board's rotary knob. Like the 2.1" reference, plus
+# the board's ambient WS2812 LED ring (see ambient_light in the widget).
+#
+# This board (CrowPanel 1.46"):
+#   ESP32-S3R8 (8 MB PSRAM, 16 MB flash) - 1.46" round 360x360 IPS, ST77961
+#   driver (both commands and pixels travel over one SPI bus), rotary
+#   encoder +
+#   knob-press switch, ambient WS2812 ring (8 pixels, GPIO48) behind a
+#   GPIO17 power gate. There is no PCF8574 on this board - everything
+#   is direct GPIO.
+#   Vendor repo (pin maps, ESPHome examples):
+#   github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display
+#
+# How this differs from the sibling example in this repo:
+#   example-elecrow-crowpanels-2.1.yaml
+#     480 px round panel, ST7701S over an RGB-parallel bus plus SPI
+#     commands, power and reset lines through a PCF8574 expander, no LED
+#     ring, and a different boot sequence.
+#   config/test*.yaml are local test configs (gitignored), not examples.
 #
 # Before first use:
-#   - set the wifi credentials (substitutions below, or swap for !secret)
-#   - set entity_id to the climate entity to show
-#   - integrate the device in HA (one-click, no MQTT) and check
-#     "Allow the device to perform Home Assistant actions" on the
-#     integration's config page (required for the control side)
+#   1. set the wifi credentials (substitutions below, or swap for !secret)
+#   2. set entity_id to the climate entity to show (in the widget block
+#      at the end of this file)
+#   3. integrate the device in HA (one-click, no MQTT) and check "Allow the
+#      device to perform Home Assistant actions" on the integration's
+#      config page - required for the control side
+#
+# The widget is size-agnostic: the dial scales to the widget's box (here
+# 100%/100% is the full panel); the font sizes below are 0.75x the 480 px
+# reference sizes - see the Fonts section below.
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# Project & component
+# -----------------------------------------------------------------------------
 
 substitutions:
   device_name: climate-display-146
@@ -25,26 +52,35 @@ esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
 
-  # CrowPanel: PSRAM is OPI (psram: mode: octal below), flash stays DIO
-  # (esp32: flash_mode). The vendor examples set these as
-  # platformio_options, which the native esp-idf toolchain ignores.
+  # The vendor examples set the board's memory flags as platformio_options,
+  # which the esp-idf toolchain ignores. PSRAM (octal) and flash (DIO) are
+  # configured through the psram: and esp32: blocks; this flag tells the
+  # board support code that PSRAM is present.
   build_flags: "-DBOARD_HAS_PSRAM"
 
+  # Priority -1000 (the scheduler's AFTER constant) runs this after every
+  # component's setup(). Two reasons, both specific to this board:
+  #   1. output.turn_on actions that run before an output's setup() are
+  #      silently dropped - raw-GPIO outputs do not latch them. So the
+  #      power rails are ALWAYS_ON switches driven by their own setup()
+  #      instead (see the switch: block). Details:
+  #      troubleshooting/on-boot-priority-drops-component-writes.md
+  #   2. The LED ring's power rail must come on only after the panel has
+  #      finished initializing - powering it during SPI panel init garbles
+  #      the LCD. Details:
+  #      troubleshooting/led-ring-rail-at-boot-garbles-lcd.md
   on_boot:
-    # -1000 = the scheduler's AFTER constant: run after all component
-    # setup(). Component-control actions queued at the vendor examples'
-    # priority 800 never reach raw-GPIO outputs, and the ring rail must
-    # come up only after panel init (troubleshooting/on-boot-priority-drops-component-writes.md).
     priority: -1000
     then:
-      # Backlight once the encoder lines have settled.
+      # Wait for the input lines to settle, then bring up the backlight.
       - delay: 500ms
       - light.turn_on:
           id: display_backlight
           brightness: 0.5
-      # Energize the LED ring rail only after panel init and first paint;
-      # the pulse effect re-streams pixel frames every 500 ms, so the
-      # ring comes up within half a second of this.
+
+      # The ring's power comes on last - after the panel is up and its
+      # first paint has settled. The pulse effect streams a new frame
+      # every 500 ms, so the ring lights up within half a second.
       - delay: 1s
       - switch.turn_on: ring_power
 
@@ -56,9 +92,15 @@ external_components:
       ref: main
     components: [climate_display]
 
-# Bare section: importing the component module is what registers the
-# climate_display LVGL widget type (the widget itself lives under lvgl:).
+# This bare section is not a mistake: importing the component module is
+# what registers the climate_display widget type. The widget itself is
+# configured under the lvgl: block at the end of this file.
 climate_display:
+
+
+# -----------------------------------------------------------------------------
+# Chip & memory
+# -----------------------------------------------------------------------------
 
 esp32:
   board: esp32-s3-devkitc1-n16r8  # 16 MB flash / 8 MB octal PSRAM (R8)
@@ -74,11 +116,18 @@ esp32:
 psram:
   mode: octal
   speed: 80MHz
-  # The widget bakes its full-panel background (panel fill + state glow + dial
-  # track) as RGB565 images in PSRAM - one per glow tint, the plain one at
-  # attach and each glow variant lazily on first use (~0.26 MB each at
-  # 360x360, ~0.5 MB live in a typical session, on top of the LVGL draw
-  # buffers). PSRAM still required: the LVGL draw buffers alone eat SRAM.
+
+# PSRAM is required at this panel size. The widget pre-renders its
+# full-panel background - fill, state glow and dial track together - as
+# one RGB565 image per glow tint (~0.25 MB each at 360x360). The plain
+# background is rendered at startup; a tinted one is rendered the first
+# time its HVAC action appears. A typical session keeps about two images
+# live (~0.5 MB), on top of the LVGL draw buffers.
+
+
+# -----------------------------------------------------------------------------
+# Connectivity
+# -----------------------------------------------------------------------------
 
 logger:
   level: INFO
@@ -86,40 +135,49 @@ logger:
 wifi:
   ssid: ${wifi_ssid}
   password: ${wifi_password}
-  ap:  # fallback hotspot if the wifi connection fails
+
+  # Fallback hotspot (captive portal) if the wifi connection fails.
+  ap:
     ssid: ${device_name}-fallback
     password: "ChangeMeFallback"  # at least 8 chars; without one the AP is open
 
 captive_portal:
 
-# Required by the widget: homeassistant_states for the state subscriptions,
-# homeassistant_services for the control actions (the C++ static_asserts
-# catch a missing flag at compile time).
+# Required by the widget:
+#   homeassistant_states   - the climate state subscriptions
+#   homeassistant_services - the control actions
+# (the C++ static_asserts catch a missing flag at compile time).
 api:
   homeassistant_states: true
   homeassistant_services: true
 
 ota:
 
-# --- CrowPanel 1.46" board plumbing --------------------------------------
-# No PCF8574 on this board - power rails, backlight and knob inputs are all
+
+# -----------------------------------------------------------------------------
+# Board plumbing - power rails, backlight, LED ring
+# -----------------------------------------------------------------------------
+
+# No PCF8574 on this board: power rails, backlight and knob inputs are all
 # direct GPIO (vendor pin map).
 
 output:
-  # Panel backlight PWM (vendor: 5 kHz).
   - platform: ledc
     pin:
       number: 46
-      # Vendor-fixed wiring; the ROM-message strap has no boot effect here.
+      # The vendor board hardwires GPIO46. It is a boot strapping pin,
+      # but here that only affects a boot-ROM log message, so the warning
+      # is safe to silence.
       ignore_strapping_warning: true
     id: bl_pwm
-    frequency: 5000Hz
+    frequency: 5000Hz  # 5 kHz, matching the vendor example
 
 switch:
-  # Board rails driven by their OWN component setup (restore_mode), like
-  # the vendor Arduino writes them in setup(): an output.turn_on queued
-  # from on_boot before the output's setup() is silently dropped (raw-GPIO
-  # outputs do not latch pre-setup writes).
+  # The rails are driven by their own component setup (restore_mode), like
+  # the vendor Arduino code does in setup(): an output.turn_on queued from
+  # on_boot before the output's setup() never lands - raw-GPIO outputs
+  # ignore writes that happen before setup() runs.
+
   - platform: gpio
     id: vcc_5
     name: "VCC_5 Control"
@@ -129,11 +187,11 @@ switch:
         output: true
     restore_mode: ALWAYS_ON
 
-  # Ambient LED ring power gate (vendor schematic: GPIO17 -> transistor ->
-  # the pixels' 5V rail; the data level shifter's 5V side). The ring is
-  # dead while this floats. Keep it OFF at setup and energize it in
-  # on_boot (see the note there): gating the rail on while the SPI panel
-  # initializes garbles the display on many boots.
+  # LED ring power gate (vendor schematic: GPIO17 -> transistor -> the
+  # pixels' 5V rail; the data level shifter's 5V side). The ring stays
+  # dark while this gate is OFF. The switch is OFF during setup on purpose;
+  # on_boot turns it on once the panel has initialized (see the on_boot
+  # note above).
   - platform: gpio
     id: ring_power
     internal: true
@@ -143,7 +201,6 @@ switch:
         output: true
     restore_mode: ALWAYS_OFF
 
-  # 3.3V rail (vendor switch, kept ALWAYS_ON).
   - platform: gpio
     id: vcc_3
     name: "VCC_3 Control"
@@ -154,6 +211,7 @@ switch:
     restore_mode: ALWAYS_ON
 
 light:
+  # Panel backlight, dimmed by the widget in standby (backlight: below).
   - platform: monochromatic
     name: "LCD Backlight"
     output: bl_pwm
@@ -161,10 +219,9 @@ light:
     default_transition_length: 0s
     restore_mode: ALWAYS_ON
 
-  # The board's ambient LED ring: 8 WS2812-compatible pixels on GPIO48
-  # (vendor: NEO_GRB + NEO_KHZ800). The widget drives it from the HVAC
-  # action (ambient_light in the widget block); the built-in pulse effect
-  # provides the breathing look.
+  # The board's ambient LED ring: 8 WS2812-compatible pixels on GPIO48.
+  # The widget drives it from the HVAC action (ambient_light: below);
+  # the built-in pulse effect provides the breathing look.
   - platform: esp32_rmt_led_strip
     name: "Ambient LED Ring"
     id: ambient_ring
@@ -177,9 +234,10 @@ light:
       - pulse:
           transition_length: 1.5s
           update_interval: 500ms
+
       # Optional alternative cue ("spin"): one dark pixel rotating over
-      # the action tint (current_color is what the widget sets). Enable
-      # it with ambient_effect: Spin in the widget block below.
+      # the action tint (current_color is what the widget sets). Uncomment
+      # here and select it with ambient_effect: Spin in the widget below.
       # - addressable_lambda:
       #     name: "Spin"
       #     update_interval: 200ms
@@ -197,17 +255,24 @@ spi:
   clk_pin: 10
   mosi_pin: 11
 
-# Rotary knob inputs (verified on hardware): the vendor pin order works as
-# documented (A=45, B=42 - clockwise increases the value). The knob has 2
-# felt detents per electrical quadrature cycle, hence resolution: 2 - one
-# count per detent. If a unit ever runs the other way, swap pin_a/pin_b
-# (see troubleshooting/encoder-wiring.md).
+
+# -----------------------------------------------------------------------------
+# Knob inputs
+# -----------------------------------------------------------------------------
+
+# Verified on hardware: in the vendor's pin order (A=45, B=42), clockwise
+# turns increase the value. The knob has 2 felt detents per electrical
+# quadrature cycle, so resolution: 2 gives one count per detent. If a
+# unit ever runs the other way, swap pin_a/pin_b
+# (troubleshooting/encoder-wiring.md).
+
 sensor:
   - platform: rotary_encoder
     id: knob
     pin_a:
       number: 45
-      # Vendor-fixed wiring; the VDD_SPI strap has no boot effect here.
+      # Vendor-fixed wiring; strapping pin with no boot effect here
+      # (see the backlight note above).
       ignore_strapping_warning: true
       mode:
         input: true
@@ -236,12 +301,22 @@ binary_sensor:
     filters:
       - delayed_on_off: 20ms
 
-# Center-stack fonts: Roboto (tabular default digits keep the temperature
-# group pixel-stable as values change). Sizes are the 2.1" config's 480 px
-# row x0.75, tuned and verified on the 360 px dial; all five are optional
-# (omit to fall back to the LVGL default font). A differently sized widget
-# needs these sizes scaled by (widget edge / 480) - if a size was not
-# scaled the device logs "text does not fit".
+
+# -----------------------------------------------------------------------------
+# Fonts
+# -----------------------------------------------------------------------------
+
+# The center stack uses five Roboto sizes. Roboto's digits are tabular
+# (fixed-width) by default, so the temperature never re-centers as the
+# digits change. All five are optional (omit any to fall back to the LVGL
+# default font).
+#
+# These sizes match the "360 px" row of the reference table in the 2.1"
+# file (0.75x the 480 px sizes), tuned and verified on this 360 px dial.
+# The fonts are compile-time, so a different widget size needs them scaled
+# by (widget edge / 480); if a size was not scaled, the device logs
+# "text does not fit".
+
 font:
   - file: "gfonts://Roboto@bold"
     id: roboto_74
@@ -255,36 +330,48 @@ font:
   - file: "gfonts://Roboto@bold"
     id: roboto_20
     size: 20
+
   # Mode/fan card labels.
   - file: "gfonts://Roboto@bold"
     id: roboto_15
     size: 15
-  # Mode/fan card icons: Material Symbols Rounded (Google's Material 3
-  # icon set, Apache 2.0), pulled from Google's repo at first build (cached
-  # afterwards). Glyph list = the codepoints the widget maps HVAC modes and
-  # the fan glyph onto. A variable font: ESPHome renders its default,
-  # *outlined* instance.
+
+  # Mode/fan card icons: Material Symbols Rounded (Google's Material 3 icon
+  # set, Apache 2.0), downloaded from Google's repo at first build (cached
+  # afterwards, nothing vendored). The glyph list is the set of codepoints
+  # the widget maps the HVAC modes and the fan glyph onto. It is a variable
+  # font; ESPHome renders the default (outlined) instance.
   - file: "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
     id: mode_icons
     size: 21
     glyphs: "\uF8C7\uEF55\uEB3B\uEC20\uEFD8\uE430\uF168\uEC17"
 
+
+# -----------------------------------------------------------------------------
+# Display - ST77961 (mipi_spi)
+# -----------------------------------------------------------------------------
+
 display:
   - platform: mipi_spi
     id: my_display
-    # The successor of the vendor example's deprecated ili9xxx CUSTOM mode:
-    # the same ST77961 command list, carried command-for-command. mipi_spi
-    # appends the standard bring-up itself - PIXFMT (16-bit; a 3Ah here is a
-    # config error), SLPOUT + the 120 ms settle, DISPON - so the vendor's
-    # 3Ah/11h/29h entries are dropped in favour of those.
+
+    # model: CUSTOM is the successor of the deprecated ili9xxx CUSTOM
+    # mode the vendor example uses, and carries the same ST77961 command
+    # list, command for command. mipi_spi sends the standard bring-up
+    # itself: pixel format at 16 bits (a 3Ah line here would be a config
+    # error), then SLPOUT with its 120 ms settle, then DISPON. The
+    # vendor's 3Ah/11h/29h entries are left out because mipi_spi already
+    # covers them.
     model: CUSTOM
-    # LVGL drives all drawing; the display must not clear or refresh
-    # on its own (per the ESPHome LVGL docs).
+
+    # LVGL drives all drawing; the display must not clear or refresh on its
+    # own (per the ESPHome LVGL docs).
     auto_clear_enabled: false
     update_interval: never
 
     cs_pin: GPIO9
-    # Vendor-fixed wiring; the JTAG-source strap has no boot effect here.
+    # Vendor-fixed wiring; strapping pin, no boot effect here (see the
+    # backlight note in the output: block).
     dc_pin:
       number: 3
       mode:
@@ -346,35 +433,93 @@ display:
       - [0x2A, 0x00, 0x00, 0x01, 0x67]
       - [0x2B, 0x00, 0x00, 0x01, 0x67]
 
+
+# -----------------------------------------------------------------------------
+# Optional: live brightness numbers
+#
+# Instead of static ints, the widget's backlight levels can be number
+# entities of this device. Home Assistant then shows a slider for each,
+# automations can set them by entity id, and the widget follows them
+# on-device - no Home Assistant round trip - so they keep working with HA
+# disconnected and in mock mode. Uncomment this block and the matching
+# *_number bindings in the widget below; the standby level stays capped
+# at the active one.
+# -----------------------------------------------------------------------------
+
+# number:
+#   - platform: template
+#     name: "Display active level"
+#     id: display_active_level
+#     min_value: 0
+#     max_value: 255
+#     step: 1
+#     mode: slider
+#     optimistic: true
+#     initial_value: 200
+#     restore_value: true
+#   - platform: template
+#     name: "Display standby level"
+#     id: display_standby_level
+#     min_value: 0
+#     max_value: 255
+#     step: 1
+#     mode: slider
+#     optimistic: true
+#     initial_value: 51
+#     restore_value: true
+#   # Brightness for the ambient action ring; if unset, the light's own
+#   # level applies.
+#   - platform: template
+#     name: "Ambient ring level"
+#     id: ambient_ring_level
+#     min_value: 0
+#     max_value: 255
+#     step: 1
+#     mode: slider
+#     optimistic: true
+#     initial_value: 160
+#     restore_value: true
+
+
+# -----------------------------------------------------------------------------
+# LVGL & the widget
+# -----------------------------------------------------------------------------
+
 lvgl:
   displays:
     - my_display
   buffer_size: 50%
   pages:
     - id: main_page
-      # The lvgl page is a bare lv_obj with LVGL's default light-theme
-      # chrome; zero it and match the dial background for a full-bleed
-      # panel (otherwise a light band frames the panel edge).
+      # A page is a bare lv_obj with LVGL's default light-theme chrome: a
+      # light background, 1 px border, padding. Zero the chrome and match
+      # the dial background, or a light band frames the panel edge
+      # (troubleshooting/light-band-at-panel-edges.md).
       bg_color: 0x161616
       border_width: 0
       pad_all: 0
       widgets:
         - climate_display:
+            # --- size (required) ------------------------------------------
             # The dial scales to this box: 100%/100% fills the panel, px
-            # sizes make a sub-panel dial. An unset size falls back to
-            # LVGL's 100x50 (rejected by config validation).
+            # sizes make a sub-panel dial. Leaving the size unset would
+            # fall back to LVGL's 100x50 and clip the dial, so config
+            # validation rejects a size-less widget.
             width: 100%
             height: 100%
 
+            # --- what it shows (required) ---------------------------------
             # The climate entity to show and control.
             entity_id: climate.living_room_ac
 
-            # Optional inputs driving the control loop: rotate to
-            # highlight/select controls, press to select and adjust.
+            # --- inputs (optional) ----------------------------------------
+            # Rotate to highlight/select controls, press to select and
+            # adjust. Without them the display still renders state.
             encoder: knob
             press_button: knob_press
 
-            # Center-stack fonts (omit any to use the LVGL default font).
+            # --- fonts (optional) ------------------------------------------
+            # See the Fonts section above; omit any to use the LVGL default.
             font: roboto_74
             font_decimal: roboto_30
             font_unit: roboto_24
@@ -382,87 +527,72 @@ lvgl:
             font_chip: roboto_15
             font_mode_icon: mode_icons
 
-            # Optional knobs (defaults shown): setpoint step, dial range
-            # fallback, and the mode/fan lists used until the entity's own
-            # hvac_modes / fan_modes attributes are pushed from HA.
+            # --- dial options (defaults shown) -----------------------------
+            # The setpoint step for each knob detent, the fallback dial
+            # range, and the mode/fan lists the widget uses until Home
+            # Assistant pushes the entity's own hvac_modes / fan_modes.
             # step: 0.5
             # min_temperature: 10
             # max_temperature: 30
             # hvac_modes: [off, heat, cool]
             # fan_modes: []   # empty hides the fan control until the
             #                 # entity exposes fan modes
-            # Optional tilt compensation: pre-rotates the whole dial (signed
-            # degrees, clockwise positive) to cancel a glass seated a few
-            # degrees off in its bezel. Per physical unit; tune by eye:
+
+            # Physical tilt compensation: pre-rotates the whole dial by
+            # signed degrees (clockwise positive) to cancel a glass seated
+            # a few degrees off in its bezel. Every unit sits slightly
+            # differently in its bezel - tune the value by eye
+            # (troubleshooting/display-appears-rotated.md). The unit this
+            # config was verified on needed 3.0.
             # rotation: 0
 
-            # Standby (defaults shown): after standby_timeout without knob
-            # input the backlight drops to standby_brightness; any input
-            # wakes to idle (the wake input is consumed) and restores the
-            # active level. Levels are absolute ints 0-255; without
-            # active_brightness the widget leaves the light alone outside
-            # standby. Without backlight nothing visibly dims;
-            # standby_timeout: 0s disables standby.
+            # --- standby dimming (defaults shown) --------------------------
+            # After standby_timeout with no knob input, the backlight
+            # dims to standby_brightness. Any input wakes the display and
+            # restores the active level - the waking turn/press only
+            # wakes, it does not move the highlight or select. Levels are
+            # ints 0-255. Without active_brightness, the widget does not
+            # touch the light outside standby. Without backlight:, nothing
+            # dims visibly. standby_timeout: 0s disables standby.
             backlight: display_backlight
             # standby_timeout: 5min
             # standby_brightness: 51   # = 20% of 255
             # active_brightness: 255
-            # To adjust the levels live, carry them on this device's own
-            # number entities instead: Home Assistant shows a slider for
-            # each, any automation can set them, and the widget follows
-            # them locally (works in mock mode and with HA disconnected
-            # too; the standby level stays capped at the active one).
-            # Add this top-level block and uncomment the bindings:
-            #
-            #   number:
-            #     - platform: template
-            #       name: "Display active level"
-            #       id: display_active_level
-            #       min_value: 0
-            #       max_value: 255
-            #       step: 1
-            #       mode: slider
-            #       optimistic: true
-            #       initial_value: 200
-            #       restore_value: true
-            #     - platform: template
-            #       name: "Display standby level"
-            #       id: display_standby_level
-            #       min_value: 0
-            #       max_value: 255
-            #       step: 1
-            #       mode: slider
-            #       optimistic: true
-            #       initial_value: 51
-            #       restore_value: true
-            #
+
+            # To move these levels live, uncomment the number: block in the
+            # "live brightness numbers" section above and bind it here
+            # (instead of the static *_brightness ints):
             # active_brightness_number: display_active_level
             # standby_brightness_number: display_standby_level
 
-            # Ambient action LEDs (optional): the ring shows the heating
-            # color while heating, the cooling color while cooling, and
-            # stays off for every other action. Needs the "pulse" effect
-            # on the light (above).
+            # --- ambient action LEDs (this board has the ring) -------------
+            # The ring tracks the HVAC action: heating color while heating,
+            # cooling color while cooling, off for every other action.
+            # This needs the light to define the pulse effect - see the
+            # light: block.
             ambient_light: ambient_ring
-            # Effect name for the action cue (default: pulse - the
-            # breathing look). Any effect the light defines works; on an
-            # addressable ring an addressable_lambda "spin" (a rotating
-            # dark pixel over the action tint) is a nice alternative.
+
+            # Which effect the ring plays, chosen by name (default:
+            # pulse, the breathing look). Any effect the light defines
+            # works; the "spin"
+            # addressable_lambda (commented in the light: block) is a nice
+            # alternative on an addressable ring.
             # ambient_effect: pulse
-            # Action colors (default orange/red and blue). A CSS color
-            # name or a 0xRRGGBB value.
-            # ambient_heat_color: 0xFF4D1A
-            # ambient_cool_color: 0x1A8CFF
-            # Ring level: 0-255 int (unset: the light's own level - a
-            # level set from HA stands). The effect's own envelope
-            # (pulse's breathing) rides on top. ambient_brightness_number
-            # instead binds one of this device's number entities (a
-            # slider in HA, followed locally - see the number: block
-            # sketch in the standby notes above).
+
+            # Action colors: a CSS color name or 0xRRGGBB.
+            # ambient_heat_color: 0xFF4D1A   # default orange/red
+            # ambient_cool_color: 0x1A8CFF   # default blue
+
+            # Overall ring brightness, 0-255. If unset, the ring keeps
+            # whatever level it already has - for example one set from
+            # Home Assistant; the pulse effect's breathing modulates on
+            # top of that level. For live control, bind the
+            # ambient_ring_level number (see the "live brightness
+            # numbers" section above).
             # ambient_brightness: 128
             # ambient_brightness_number: ambient_ring_level
 
-            # Development options:
-            #   mock: true    - simulate HA locally (no server needed)
-            #   screenshot_after: 10 - snapshot the screen over JTAG
-            #     (see tools/screenshot.py)
+            # --- development -----------------------------------------------
+            # mock: true              # simulate HA locally (no server)
+            # screenshot_after: 10    # snapshot the screen over JTAG
+            #                         # (see tools/screenshot.py)
