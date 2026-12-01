@@ -147,6 +147,8 @@ lvgl:
             #                                 # hvac_modes attribute takes over)
             # fan_modes: []         # fan-control fallback (empty: hidden until
             #                       # the entity exposes fan modes)
+            # rotation: 0           # tilt compensation, signed degrees
+            #                       # (clockwise +) - see the notes
             # standby_timeout: 5min # 0s disables standby
             # standby_brightness: 51   # 0-255 int
             # active_brightness: 255   # unset = leave the light alone
@@ -174,6 +176,12 @@ Notes:
   design. If you scale the widget (or use a different panel), scale the font `size:`s with it
   (≈ ×0.75 for 360 on 480 — verified on the CrowPanel 1.46") — or the center stack won't fit. When
   something overflows, the device logs a `text does not fit …` warning naming what to scale.
+- **Tilt compensation** (`rotation`): if the LCD sits slightly rotated in its bezel (common on round
+  modules), the UI reads a few degrees tilted on the glass even though the framebuffer renders
+  straight. `rotation` pre-rotates the whole dial in the framebuffer to cancel it: signed degrees,
+  clockwise positive (a counter-clockwise-tilted glass takes a positive value), default 0. Tune it
+  by eye on your panel — it is a property of the physical unit, not the board model. Details:
+  [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md).
 - **Brightness levels** (`active_brightness`/`standby_brightness`) are an absolute 0–255 integer.
   To adjust them live, bind the device's own number entities with `active_brightness_number` /
   `standby_brightness_number` — declare them as `platform: template` numbers (0–255, `restore_value:

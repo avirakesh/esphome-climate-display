@@ -93,6 +93,10 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_chip_font(const font::Font *font) { this->dial_.apply_chip_font(font); }
   /// The Material 3 icon font for the cards; without it the cards show text.
   void set_mode_icon_font(const font::Font *font) { this->dial_.apply_mode_icon_font(font); }
+  /// Pre-rotates the dial to cancel a glass seated a few degrees off in its
+  /// bezel: signed degrees, clockwise positive, a per-panel value (the view
+  /// owns the mechanism - DialView::set_rotation).
+  void set_rotation(float degrees) { this->dial_.set_rotation(degrees); }
   void set_encoder(rotary_encoder::RotaryEncoderSensor *encoder);
   void set_press_button(binary_sensor::BinarySensor *button);
 

@@ -18,6 +18,10 @@ class DialView {
  public:
   /// Build all LVGL objects inside ``parent``.
   void attach(lv_obj_t *parent);
+  /// Pre-rotate the whole widget (background bake and live objects alike)
+  /// by signed degrees, clockwise positive, to cancel a glass seated a few
+  /// degrees off in its bezel. Only called for a non-zero rotation.
+  void set_rotation(float degrees);
   /// Apply a center-stack font (may arrive after attach); the view re-lays
   /// out the temperature group.
   void apply_font(const font::Font *font);

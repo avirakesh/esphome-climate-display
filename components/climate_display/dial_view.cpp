@@ -302,6 +302,22 @@ void DialView::attach(lv_obj_t *parent) {
   this->layout_temp_();
 }
 
+void DialView::set_rotation(float degrees) {
+  // Pre-rotates the widget in the framebuffer to cancel a glass seated a
+  // few degrees off in its bezel (troubleshooting/display-appears-rotated.md).
+  // LVGL's rotation style takes signed 0.1-degree units (3600 = a full turn),
+  // clockwise positive - the same convention as the dial placement math -
+  // and applies to the object's whole subtree: LVGL stages the subtree in a
+  // layer clipped to the refresh area and composites it rotated, so partial
+  // refreshes stay area-proportional. The pivot style defaults to the
+  // object's top-left corner, so it is pinned to the center; as percents,
+  // apply_box_'s re-seeds keep it centered.
+  const int32_t tenths = static_cast<int32_t>(std::lround(degrees * 10.0f));
+  lv_obj_set_style_transform_rotation(this->parent_, tenths, 0);
+  lv_obj_set_style_transform_pivot_x(this->parent_, lv_pct(50), 0);
+  lv_obj_set_style_transform_pivot_y(this->parent_, lv_pct(50), 0);
+}
+
 // --- background baking -----------------------------------------------------------------
 
 void DialView::bake_background_(int variant) {

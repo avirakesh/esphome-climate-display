@@ -108,6 +108,7 @@ CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
 CONF_MOCK = "mock"
 CONF_PRESS_BUTTON = "press_button"
+CONF_ROTATION = "rotation"
 CONF_SCREENSHOT_AFTER = "screenshot_after"
 CONF_STANDBY_BRIGHTNESS = "standby_brightness"
 CONF_STANDBY_BRIGHTNESS_NUMBER = "standby_brightness_number"
@@ -154,6 +155,22 @@ def _number_id(value):
     return cv.use_id(Number)(value)
 
 
+def _rotation(value):
+    # Bounded to +/-45 degrees: rotation compensates a bezel tilt, it is not
+    # a general screen rotation. Quarter turns (90/180/270) belong to the
+    # display platform's own rotation option - much cheaper than the widget
+    # transform this option drives (which stages the subtree in a layer on
+    # every refresh).
+    try:
+        return cv.float_range(min=-45.0, max=45.0)(value)
+    except cv.Invalid as exc:
+        raise cv.Invalid(
+            "rotation must be between -45.0 and 45.0 degrees (it compensates "
+            "a glass seated a few degrees off in its bezel); for a 90/180/270 "
+            "degree rotation use the display platform's own rotation option"
+        ) from exc
+
+
 def _ambient_color(value):
     # A CSS color name or 0xRRGGBB (the same surface ESPHome's own light
     # color options take); resolves to the integer the C++ side splits into
@@ -184,6 +201,13 @@ SCHEMA = {
     # hidden until the entity pushes its fan_modes; set a list to test fan
     # control in mock mode.
     cv.Optional(CONF_FAN_MODES, default=[]): cv.ensure_list(_fan_mode),
+    # Physical tilt compensation: pre-rotates the whole dial by signed
+    # degrees (clockwise positive) to cancel a glass seated a few degrees
+    # off in its bezel. A per-panel value; 0 (the default) applies no
+    # rotation. Capped at +/-45: quarter turns belong to the display
+    # platform's own rotation option (see _rotation; details in
+    # troubleshooting/display-appears-rotated.md).
+    cv.Optional(CONF_ROTATION, default=0.0): _rotation,
     # Standby: after standby_timeout without encoder/press input the
     # backlight light drops to standby_brightness; any input wakes and
     # restores. Without "backlight" (a light entity driving the panel
@@ -346,6 +370,9 @@ class ClimateDisplayWidget(WidgetType):
         lv_add(var.set_max_temperature(config[CONF_MAX_TEMPERATURE]))
         lv_add(var.set_hvac_modes(config[CONF_HVAC_MODES]))
         lv_add(var.set_fan_modes(config[CONF_FAN_MODES]))
+        # Only a non-zero rotation costs anything; the default emits nothing.
+        if (rotation := config.get(CONF_ROTATION, 0.0)) != 0.0:
+            lv_add(var.set_rotation(rotation))
         # Optional center-stack fonts: each key maps to the setter forwarding it
         # to the DialView (w.var is a codegen MockObj, so getattr emits the call).
         for conf_key, setter_name in (

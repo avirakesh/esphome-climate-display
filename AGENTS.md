@@ -23,7 +23,10 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   the component (`ambient_light:` action LEDs, verified breathing on-panel in mock mode); that
 >   integration surfaced two board gotchas, both fixed and documented
 >   (troubleshooting/on-boot-priority-drops-component-writes.md,
->   troubleshooting/led-ring-rail-at-boot-garbles-lcd.md).
+>   troubleshooting/led-ring-rail-at-boot-garbles-lcd.md). Same board verified the `rotation:` tilt
+>   compensation (§1): mock-mode JTAG screenshot shows the dial-gap edges shifted exactly +3° with
+>   `rotation: 3.0` — the bench value this unit needs (its glass sits ~3° CCW in the bezel); the 2.1"'s
+>   real-HA config awaits its own tuned value.
 >
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
@@ -177,6 +180,14 @@ any input wakes it.
   - **Range:** the dial's temperature range follows the entity's `min_temp` / `max_temp` (pushed from
     HA), falling back to the configured `min_temperature` / `max_temperature`. Preset mode is out of
     scope (follow-up, mainly useful on bigger panels).
+  - **Tilt compensation:** the optional `rotation:` option (signed degrees, clockwise positive,
+    default 0, capped at ±45° — a quarter turn is the display's own `rotation:` job) pre-rotates
+    the whole widget (background bake and live objects alike) in the framebuffer, canceling a
+    glass seated a few degrees off in its round bezel: the framebuffer renders straight, only the
+    glass is crooked. It rides LVGL's object transform style on the widget root (whole-subtree
+    layer, staged per refresh area; pivot pinned to center), is a per-physical-unit tuning value,
+    and costs nothing when unset (codegen emits no setter).
+    → [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md)
 - **Input: two — rotary and press — drive one selection state machine.** The reference board has a
   rotary encoder and a knob-press switch. The two inputs are interchangeable
   front ends for a single `IDLE` → `HIGHLIGHT` → `SELECTED` state machine (implemented in the pure
@@ -326,7 +337,8 @@ components/
 
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
-  `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`, standby
+  `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`,
+  `rotation` (tilt compensation, see §1), standby
   `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` plus the `*_brightness_number`
   bindings (`cv.use_id(number.Number)`) that carry the same levels on the device's own number entities,
   ambient `ambient_light`/`ambient_effect`/`ambient_heat_color`/
@@ -618,6 +630,9 @@ lvgl:
             # fan_modes: [off, low, medium, high]       # optional fallback (default: [] — fan control hidden
             #                                            # until the entity pushes its fan_modes); the only
             #                                            # source in mock mode
+            # rotation: 0                               # optional: tilt compensation, signed degrees
+            #                                            # (clockwise +; cancels glass rotated in the
+            #                                            # bezel — see troubleshooting entry)
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
@@ -795,6 +810,14 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   branch. `lv_anim_start` replaces an in-flight anim with the same `(var, exec_cb)`; completion always
   applies the end value through `exec_cb` (so the view's gating cache can hold the commanded value
   throughout); ticks run on LVGL's anim timer inside `lv_timer_handler` — the same single task.
+- **`lv_obj` transform styles (the `rotation:` tilt compensation) are core in LVGL 9.5/9.6** — same
+  style names on both supported versions (`transform_rotation`, `transform_pivot_x/y`), no
+  `lvgl_compat.h` branch. Two behaviors to know: the rotation unit is **0.1 degrees** (3600 = a full
+  turn), clockwise positive; and the pivot style defaults to the object's
+  **top-left corner**, so a center rotation must pin it to `lv_pct(50)` (DialView pins both).
+  A transform style routes the object's **whole subtree** through a layer staged from the refresh area
+  (lv_refr.c `layer_get_area`: transformed box ∩ clip, inverse-mapped), so partial refreshes stay
+  area-proportional. → [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md)
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
   against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed fork: 9.6 removed
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format

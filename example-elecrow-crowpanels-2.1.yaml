@@ -374,6 +374,10 @@ lvgl:
             # hvac_modes: [off, heat, cool]
             # fan_modes: []   # empty hides the fan control until the
             #                 # entity exposes fan modes
+            # Optional tilt compensation: pre-rotates the whole dial (signed
+            # degrees, clockwise positive) to cancel a glass seated a few
+            # degrees off in its bezel. Per physical unit; tune by eye:
+            # rotation: 0
 
             # Standby (defaults shown): after standby_timeout without knob
             # input the backlight drops to standby_brightness; any input
