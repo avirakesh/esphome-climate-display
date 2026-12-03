@@ -16,9 +16,9 @@ namespace esphome::climate_display {
 /// value reproduces the original hard-coded constant exactly). Pure C++ (no
 /// LVGL/ESPHome headers), so it is host-testable (see tests/).
 struct DialGeometry {
-  /// The 8 stacked solid bands of the baked state-glow vignette (see
-  /// dial_view.cpp: the opacities are not a geometry property).
-  static constexpr int GLOW_BAND_COUNT = 8;
+  /// The 8 nested solid disks of the baked state glow (see
+  /// baked_background.cpp: the opacities are not a geometry property).
+  static constexpr int GLOW_DISK_COUNT = 8;
 
   int32_t base;     ///< the reference dimension: min(panel width, height)
   int32_t panel_w;  ///< the background bake size (the widget's box)
@@ -91,19 +91,20 @@ struct DialGeometry {
   int32_t pill_pad;
   int32_t pill_top_y;
 
-  /// The state glow: GLOW_BAND_COUNT concentric bands, all ending at
-  /// glow_outer (just past the panel's half-size) and stacked from the
-  /// track's inner edge outwards - the band widths run from the full span
-  /// down to a narrow outer band.
-  int32_t glow_outer;
-  int32_t glow_band_width[GLOW_BAND_COUNT];
+  /// The state glow: GLOW_DISK_COUNT nested filled disks around the panel
+  /// center, the largest radius glow_reach - the opacities stack, so the
+  /// wash is strongest at the center and fades to nothing at glow_reach,
+  /// which stops short of the dial track.
+  int32_t glow_reach;
+  int32_t glow_disk_radius[GLOW_DISK_COUNT];
 
   /// Build the geometry for a square panel of ``base`` px (the build-time
   /// seed from CLIMATE_DISPLAY_BASE_SIZE).
   static DialGeometry from_base(int32_t base);
   /// Build the geometry for a ``w`` x ``h`` widget box: the dial in-scribes
   /// the smaller dimension and centers on the box, while the background
-  /// bake covers the whole box (rect corners simply carry no glow tint).
+  /// bake covers the whole box (the centered glow stays inside the smaller
+  /// dimension either way).
   static DialGeometry from_box(int32_t w, int32_t h);
 };
 

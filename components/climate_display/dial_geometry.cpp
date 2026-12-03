@@ -85,15 +85,13 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   g.pill_pad = scaled(6, base);
   g.pill_top_y = scaled(8, base);
 
-  // The glow vignette spans from the track's inner edge to just past the
-  // panel's half-size; the bands keep a full outer radius and shrink inwards
-  // (their opacities stack; see dial_view.cpp).
-  g.glow_outer = (std::max(g.panel_w, g.panel_h) + 2) / 2;
-  const int32_t track_inner = g.ring_radius - g.ring_width / 2;
-  const int32_t span = std::max<int32_t>(1, g.glow_outer - track_inner);
-  const int32_t step = (span - scaled_min_one(4, base)) / (GLOW_BAND_COUNT - 1);
-  for (int i = 0; i < GLOW_BAND_COUNT; i++)
-    g.glow_band_width[i] = std::max<int32_t>(1, span - i * step);
+  // The state glow: a central wash of nested filled disks (the opacities
+  // stack in the bake - see baked_background.cpp). The design reach of 140
+  // stops well short of the track's inner edge (188 at the design base).
+  g.glow_reach = std::max<int32_t>(1, scaled(140, base));
+  const int32_t step = (g.glow_reach - scaled_min_one(4, base)) / (GLOW_DISK_COUNT - 1);
+  for (int i = 0; i < GLOW_DISK_COUNT; i++)
+    g.glow_disk_radius[i] = std::max<int32_t>(1, g.glow_reach - i * step);
 
   return g;
 }

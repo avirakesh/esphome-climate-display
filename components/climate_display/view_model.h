@@ -43,9 +43,10 @@ enum class UiState : uint8_t { IDLE, HIGHLIGHT, SELECTED };
 enum class AmbientCue : uint8_t { OFF, HEAT, COOL };
 
 /// The dial background's state-glow tint. The values are deliberately the
-/// DialView's GLOW_TINTS array indices (and +1, the pre-baked background
-/// variant indices - variant 0 is the plain panel); NONE drives no glow.
-enum class GlowTint : int8_t { NONE = -1, HEAT = 0, COOL = 1, DRY = 2 };
+/// BakedBackground's glow_tints array indices (and +1, the pre-baked
+/// background variant indices - variant 0 is the plain panel); NONE drives
+/// no glow.
+enum class GlowTint : int8_t { NONE = -1, HEAT = 0, COOL = 1, DRY = 2, FAN = 3 };
 
 /// The state cues an HVAC action drives, shared by every surface that
 /// renders the action - the dial's background glow and the ambient action

@@ -43,6 +43,12 @@ const lv_color_t HEAT_COLOR = lv_color_make(0x88, 0x3F, 0x35);
 const lv_color_t COOL_COLOR = lv_color_make(0x09, 0x56, 0x77);
 /// The dry-mode glow tint (a muted amber; DRY_COLOR is for the sun icon).
 const lv_color_t DRY_GLOW_COLOR = lv_color_make(0x7A, 0x58, 0x1E);
+/// The fan action's glow tint (a light neutral grey; the ambient LEDs
+/// deliberately stay off for fan - they read heat/cool only). The green
+/// channel sits ~13 below red/blue: the stacked 565-blend of the glow disks
+/// lifts green on this panel (the plain background itself renders
+/// (16,20,16)), and the compensation makes the wash read neutral grey.
+const lv_color_t FAN_GLOW_COLOR = lv_color_make(0x9E, 0x8F, 0x9E);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
 const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
@@ -167,10 +173,11 @@ void DialView::attach(lv_obj_t *parent) {
   // NB: this bake's cost lands before the mock/screenshot timers are created,
   // and a fixed-delay capture point shifts one mock tick when attach's cost
   // changes - see troubleshooting/screenshot-capture-mock-tick-skew.md.
-  this->bg_.attach(parent, this->geom_,
-                   BakedBackground::Style{BG_COLOR, TRACK_COLOR, {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR},
-                                          static_cast<int32_t>(DIAL_START_ANGLE),
-                                          static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP)});
+  this->bg_.attach(parent, this->geom_, BakedBackground::Style{
+                                           BG_COLOR, TRACK_COLOR,
+                                           {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR, FAN_GLOW_COLOR},
+                                           static_cast<int32_t>(DIAL_START_ANGLE),
+                                           static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP)});
   // The width/height styles are applied by codegen after set_obj(), so the
   // box only resolves at the first layout. Size changes are recorded and
   // rebuilt from the housekeeping poll once settled - a rebuild run

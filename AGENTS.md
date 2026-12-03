@@ -148,9 +148,11 @@ any input wakes it.
     current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above the zone
     arcs, below the handles).
   - **The background:** fixed dark (`#161616`, the track a darker `#0F0F0F`) carrying a **state glow**:
-    when the HVAC action is heating/cooling/drying, a round edge vignette tints the panel border (heating
-    red `#883F35`, cooling blue `#095677`, drying amber; hidden for idle/off/fan/unknown). It is drawn as
-    concentric solid-fill arc bands with stacked opacities — a true full-panel radial gradient blows the
+    when the HVAC action is heating/cooling/drying/fan, a soft wash tints the dial's center behind the
+    center stack, brightest at the panel center and fading to nothing just inside the ring (heating
+    red `#883F35`, cooling blue `#095677`, drying amber, fan light grey `#9E9E9E`; hidden for
+    idle/off/unknown). It is drawn as nested solid-fill disks with stacked opacities — a true
+    full-panel radial gradient blows the
     task watchdog
     ([troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md))
     — and the whole background (panel fill + glow + dial track) is pre-baked into one RGB565 image per
@@ -504,7 +506,7 @@ The consuming device needs:
 - `display:` component for the panel — `auto_clear_enabled: false` and `update_interval: never` per the LVGL
   docs (CrowPanel: `st7701s`, 480×480 RGB-parallel + SPI command channel, vendor init sequence)
 - **PSRAM budget:** the widget bakes the full-panel background as one RGB565 image per glow tint
-  (2·W·H bytes each — 4 variants at 480×480 ≈ 1.76 MB worst case, allocated from PSRAM; the plain
+  (2·W·H bytes each — 5 variants at 480×480 ≈ 2.2 MB worst case, allocated from PSRAM; the plain
   variant bakes at attach and each glow variant lazily on first use, so a typical session holds ~2
   live ≈ 0.9 MB, on top of the LVGL draw buffers). Enable `psram:` on 480-class panels; a failed bake
   is logged (`climate_display.dial`) and degrades to the previous background.
@@ -671,10 +673,10 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   asserts `r_end != 0` and crash-loops the render pass.
   → [radial-gradient-zero-end-radius.md](troubleshooting/radial-gradient-zero-end-radius.md)
 - A **full-panel radial gradient trips the task watchdog** (per-pixel blend over 480×480 exceeds the
-  5 s loopTask budget) — the state glow is concentric solid-fill bands baked into the background
+  5 s loopTask budget) — the state glow is a stack of nested solid-fill disks baked into the background
   image instead. → [full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md)
 - **Arc/blend opacities below ~16 render as nothing** on the RGB565 panel (5–6-bit channel
-  quantization; no accumulation across stacked bands) — glow bands keep `arc_opa` ≥ ~16.
+  quantization; no accumulation across stacked bands) — glow disks keep `arc_opa` ≥ ~16.
   → [glow-bands-invisible-low-opa.md](troubleshooting/glow-bands-invisible-low-opa.md)
 - **The ST7701S init must match the vendor command-for-command** — the page-10h timing registers
   (`0xC0`/`0xC1`/`0xC2`) place the image in the gate window; omit them and the UI shifts up on the

@@ -13,13 +13,14 @@ radial thermostat:
 ![The dial while heating: action label, large current temperature, target, mode and fan cards, red state glow](docs/images/thermostat-heat.png)
 
 *Captured off the reference CrowPanel (mock mode) over USB-JTAG with
-[tools/screenshot.py](tools/screenshot.py). The shot shows the HVAC action ("Heating") and the
-panel's red state glow, the current temperature (22.5 °C) and target (24.0), the setpoint handle
+[tools/screenshot.py](tools/screenshot.py). The shot shows the HVAC action ("Heating") over the
+panel's red center glow, the current temperature (22.4 °C) and target (24.0), the setpoint handle
 and current-temperature pip on the ring, and the mode/fan cards.*
 
 - **What it shows:** the current and target temperature (a low/high range in `heat_cool`), the
-  HVAC mode, the fan mode when the entity exposes one, and the current HVAC action. The panel
-  border carries a **state glow**: red while heating, blue while cooling, amber while drying. If
+  HVAC mode, the fan mode when the entity exposes one, and the current HVAC action. A **state
+  glow** washes the dial's center: red while heating, blue while cooling, amber while drying,
+  light grey while the fan blows. If
   Home Assistant is unreachable, a red "HA offline" pill appears.
 - **Control:** with a rotary encoder and a press button wired up, the knob selects the mode, the
   fan mode and the setpoints, and adjusts them.

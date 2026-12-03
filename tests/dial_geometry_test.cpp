@@ -47,17 +47,19 @@ static void test_design_base_exact() {
   CHECK(g.outline_highlight_card_w == 2 && g.outline_highlight_card_pad == 2);
   CHECK(g.outline_highlight_handle_w == 3 && g.outline_highlight_handle_pad == 2);
   CHECK(g.pill_h == 28 && g.pill_radius == 14 && g.pill_pad == 6 && g.pill_top_y == 8);
-  CHECK(g.glow_outer == 241);
+  CHECK(g.glow_reach == 140);
 }
 
-// The glow bands must match the original hand-tuned table.
-static void test_design_base_glow_bands() {
+// The glow disks must match the design table: nested filled disks, largest
+// first, and the largest must stop short of the track's inner edge
+// (199 - 22/2 = 188 at the design base), keeping the ring's inside dark.
+static void test_design_base_glow_disks() {
   const ecd::DialGeometry g = ecd::DialGeometry::from_base(480);
-  const int32_t expected[ecd::DialGeometry::GLOW_BAND_COUNT] = {53, 46, 39, 32, 25, 18, 11, 4};
-  for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
-    CHECK(g.glow_band_width[i] == expected[i]);
-  // The innermost band must start at the track's inner edge (199 - 22/2 = 188).
-  CHECK(g.glow_outer - g.glow_band_width[0] == g.ring_radius - g.ring_width / 2);
+  const int32_t expected[ecd::DialGeometry::GLOW_DISK_COUNT] = {140, 121, 102, 83, 64, 45, 26, 7};
+  for (int i = 0; i < ecd::DialGeometry::GLOW_DISK_COUNT; i++)
+    CHECK(g.glow_disk_radius[i] == expected[i]);
+  CHECK(g.glow_reach == g.glow_disk_radius[0]);
+  CHECK(g.glow_reach < g.ring_radius - g.ring_width / 2);
 }
 
 // The header's CLIMATE_DISPLAY_BASE_SIZE is the design base: the start-up
@@ -82,11 +84,11 @@ static void test_half_scale() {
   CHECK(g.action_y == -43);  // -87 / 2 truncates toward zero
   CHECK(g.target_y == 44);
   CHECK(g.action_ink_gap == 20 && g.target_ink_gap == 22);
-  CHECK(g.glow_outer == 121);  // (240 + 2) / 2
-  // Bands: track inner edge 94, span 27, min width 2, step (27-2)/7 = 3.
-  const int32_t expected[ecd::DialGeometry::GLOW_BAND_COUNT] = {27, 24, 21, 18, 15, 12, 9, 6};
-  for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
-    CHECK(g.glow_band_width[i] == expected[i]);
+  CHECK(g.glow_reach == 70);  // scaled(140, 240)
+  // Disks: min radius 2, step (70-2)/7 = 9.
+  const int32_t expected[ecd::DialGeometry::GLOW_DISK_COUNT] = {70, 61, 52, 43, 34, 25, 16, 7};
+  for (int i = 0; i < ecd::DialGeometry::GLOW_DISK_COUNT; i++)
+    CHECK(g.glow_disk_radius[i] == expected[i]);
 }
 
 // --- Sub-design bases: focus-outline strokes keep the design width ---
@@ -126,9 +128,9 @@ static void test_degenerate_boxes() {
     CHECK(g.outline_selected_w >= 1);
     CHECK(g.outline_highlight_card_w >= 1);
     CHECK(g.outline_highlight_handle_w >= 1);
-    for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
-      CHECK(g.glow_band_width[i] >= 1);
-    CHECK(g.glow_outer >= 1);
+    for (int i = 0; i < ecd::DialGeometry::GLOW_DISK_COUNT; i++)
+      CHECK(g.glow_disk_radius[i] >= 1);
+    CHECK(g.glow_reach >= 1);
   }
 }
 
@@ -144,7 +146,7 @@ static void test_monotone() {
   CHECK(small.pill_h <= big.pill_h);
   CHECK(small.action_ink_gap <= big.action_ink_gap);
   CHECK(small.target_ink_gap <= big.target_ink_gap);
-  CHECK(small.glow_outer <= big.glow_outer);
+  CHECK(small.glow_reach <= big.glow_reach);
 }
 
 // --- from_box: the runtime corrective path's entry ---
@@ -157,14 +159,14 @@ static void test_from_box_square_equals_from_base() {
   const ecd::DialGeometry b = ecd::DialGeometry::from_base(480);
   CHECK(a.base == b.base && a.panel_w == b.panel_w && a.panel_h == b.panel_h);
   CHECK(a.dial_size == b.dial_size && a.ring_radius == b.ring_radius && a.card_y == b.card_y);
-  bool bands_equal = true;
-  for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
-    bands_equal = bands_equal && a.glow_band_width[i] == b.glow_band_width[i];
-  CHECK(bands_equal);
+  bool disks_equal = true;
+  for (int i = 0; i < ecd::DialGeometry::GLOW_DISK_COUNT; i++)
+    disks_equal = disks_equal && a.glow_disk_radius[i] == b.glow_disk_radius[i];
+  CHECK(disks_equal);
 }
 
-// A non-square box: the dial in-scribes the smaller edge, the glow reaches
-// the larger one.
+// A non-square box: the dial in-scribes the smaller edge, and the glow
+// reach scales with that same base (it stays centered and inside).
 static void test_from_box_non_square() {
   const ecd::DialGeometry g = ecd::DialGeometry::from_box(480, 400);
   CHECK(g.base == 400);
@@ -172,14 +174,14 @@ static void test_from_box_non_square() {
   CHECK(g.dial_size == 350);  // 420 scaled by 400
   CHECK(g.ring_width == 18);
   CHECK(g.ring_radius == 166);  // (350 - 18) / 2
-  CHECK(g.glow_outer == 241);  // (max(480, 400) + 2) / 2
-  // Bands: track inner edge 166 - 9 = 157, span 84, min width 3, step (84-3)/7 = 11.
-  const int32_t expected[ecd::DialGeometry::GLOW_BAND_COUNT] = {84, 73, 62, 51, 40, 29, 18, 7};
-  for (int i = 0; i < ecd::DialGeometry::GLOW_BAND_COUNT; i++)
-    CHECK(g.glow_band_width[i] == expected[i]);
+  CHECK(g.glow_reach == 116);  // scaled(140, 400)
+  // Disks: min radius 3, step (116-3)/7 = 16.
+  const int32_t expected[ecd::DialGeometry::GLOW_DISK_COUNT] = {116, 100, 84, 68, 52, 36, 20, 4};
+  for (int i = 0; i < ecd::DialGeometry::GLOW_DISK_COUNT; i++)
+    CHECK(g.glow_disk_radius[i] == expected[i]);
   // Orientation does not matter: only the bake box swaps with a 90-degree turn.
   const ecd::DialGeometry r = ecd::DialGeometry::from_box(400, 480);
-  CHECK(r.base == g.base && r.dial_size == g.dial_size && r.glow_outer == g.glow_outer);
+  CHECK(r.base == g.base && r.dial_size == g.dial_size && r.glow_reach == g.glow_reach);
   CHECK(r.panel_w == 400 && r.panel_h == 480);
 }
 
@@ -192,7 +194,7 @@ static void test_from_box_degenerate() {
 
 int main() {
   test_design_base_exact();
-  test_design_base_glow_bands();
+  test_design_base_glow_disks();
   test_fallback_define_is_design_base();
   test_half_scale();
   test_outline_floor_at_subdesign_base();

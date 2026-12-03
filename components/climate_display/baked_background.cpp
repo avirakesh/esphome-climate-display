@@ -12,13 +12,15 @@ namespace {
 // bake/rescale/failure lines read as one story in the console.
 constexpr const char *TAG = "climate_display.dial";
 
-/// The glow's stacked band opacities: the widths are geometry
-/// (DialGeometry::glow_band_width), the opacities are not a pixel dimension
-/// so they live here. Each stays >= ~16 because the RGB565 blend rounds
-/// smaller steps away (troubleshooting/glow-bands-invisible-low-opa.md), and
-/// stacked bands beat a true full-panel radial gradient because that trips
-/// the task watchdog (troubleshooting/full-panel-radial-gradient-watchdog.md).
-const lv_opa_t GLOW_BAND_OPAS[DialGeometry::GLOW_BAND_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
+/// The glow's nested-disk opacities: the radii are geometry
+/// (DialGeometry::glow_disk_radius), the opacities are not a pixel dimension
+/// so they live here - largest disk dimmest, smallest brightest, so the
+/// stacked wash peaks at the panel center. Each stays >= ~16 because the
+/// RGB565 blend rounds smaller steps away
+/// (troubleshooting/glow-bands-invisible-low-opa.md), and stacked disks beat
+/// a true full-panel radial gradient because that trips the task watchdog
+/// (troubleshooting/full-panel-radial-gradient-watchdog.md).
+const lv_opa_t GLOW_DISK_OPAS[DialGeometry::GLOW_DISK_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
 
 }  // namespace
 
@@ -28,7 +30,7 @@ void BakedBackground::attach(lv_obj_t *parent, const DialGeometry &geom, const S
   this->canvas_ = lv_canvas_create(parent);
   set_clickable(this->canvas_, false);
   set_scrollable(this->canvas_, false);
-  // Eagerly baking all four variants would cost 4 x 460,800 B of PSRAM;
+  // Eagerly baking all five variants would cost 5 x 460,800 B of PSRAM;
   // a typical session needs ~2 live.
   this->bake_(0);
 }
@@ -118,7 +120,7 @@ void BakedBackground::bake_(int variant) {
   this->bufs_[variant] = buf;
 
   // Draw the panel into it through a layer bound to the canvas:
-  // fill -> glow bands -> dark dial track (the zone arcs/handles/labels stay
+  // fill -> glow disks -> dark dial track (the zone arcs/handles/labels stay
   // live objects drawn on top of the canvas).
   lv_canvas_set_draw_buf(this->canvas_, buf);
   lv_layer_t layer;
@@ -138,12 +140,15 @@ void BakedBackground::bake_(int variant) {
   arc.start_angle = 0;
   arc.end_angle = 360;  // full circle
   arc.rounded = false;
-  if (variant > 0) {  // variant 0: plain, no glow bands
+  if (variant > 0) {  // variant 0: plain, no glow disks
     arc.color = this->style_.glow_tints[variant - 1];
-    for (int i = 0; i < DialGeometry::GLOW_BAND_COUNT; i++) {
-      arc.radius = this->geom_->glow_outer;
-      arc.width = this->geom_->glow_band_width[i];
-      arc.opa = GLOW_BAND_OPAS[i];
+    for (int i = 0; i < DialGeometry::GLOW_DISK_COUNT; i++) {
+      // A filled disk: an arc whose width equals its radius has inner
+      // radius 0 (LVGL clamps width to the radius). Nested largest-first,
+      // smallest brightest last - the center gets the whole stack.
+      arc.radius = this->geom_->glow_disk_radius[i];
+      arc.width = this->geom_->glow_disk_radius[i];
+      arc.opa = GLOW_DISK_OPAS[i];
       lv_draw_arc(&layer, &arc);
     }
   }

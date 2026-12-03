@@ -467,8 +467,15 @@ static void test_action_cue_table() {
     CHECK(cue.ambient == ecd::AmbientCue::OFF);
   }
   {
-    // idle/off/fan/unknown, and the empty action before the first push.
-    for (const char *action : {"idle", "off", "fan", "unknown", ""}) {
+    // Fan: grey panel glow, also deliberately no ring cue (the LEDs read
+    // heat/cool only).
+    const auto cue = ecd::cue_for_action("fan");
+    CHECK(cue.glow == ecd::GlowTint::FAN);
+    CHECK(cue.ambient == ecd::AmbientCue::OFF);
+  }
+  {
+    // idle/off/unknown, and the empty action before the first push.
+    for (const char *action : {"idle", "off", "unknown", ""}) {
       const auto cue = ecd::cue_for_action(action);
       CHECK(cue.glow == ecd::GlowTint::NONE);
       CHECK(cue.ambient == ecd::AmbientCue::OFF);
@@ -480,6 +487,7 @@ static void test_action_cue_table() {
   CHECK(static_cast<int>(ecd::GlowTint::HEAT) == 0);
   CHECK(static_cast<int>(ecd::GlowTint::COOL) == 1);
   CHECK(static_cast<int>(ecd::GlowTint::DRY) == 2);
+  CHECK(static_cast<int>(ecd::GlowTint::FAN) == 3);
 }
 
 // --- NaN payloads (HA serializes a NaN float attribute as "nan", which

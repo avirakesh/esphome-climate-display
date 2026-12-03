@@ -179,7 +179,9 @@ ActionCue cue_for_action(const std::string &action) {
     return {GlowTint::COOL, AmbientCue::COOL};
   if (action == "drying")
     return {GlowTint::DRY, AmbientCue::OFF};  // the amber glow only: no dry ring cue
-  return {GlowTint::NONE, AmbientCue::OFF};   // idle/off/fan/unknown, and "" before the first push
+  if (action == "fan")
+    return {GlowTint::FAN, AmbientCue::OFF};  // the grey glow only: the LEDs read heat/cool only
+  return {GlowTint::NONE, AmbientCue::OFF};   // idle/off/unknown, and "" before the first push
 }
 
 // --- interaction input ---------------------------------------------------------
@@ -506,6 +508,8 @@ void ClimateViewModel::mock_tick() {
     action = "heating";
   } else if (this->mode_ == "cool" && this->mock_current_ > target + 0.05f) {
     action = "cooling";
+  } else if (this->mode_ == "fan_only") {
+    action = "fan";  // what HA's fan_only mode reports: blowing, no heat/cool
   }
   this->set_current_temperature(this->mock_current_);
   this->set_hvac_action(action);

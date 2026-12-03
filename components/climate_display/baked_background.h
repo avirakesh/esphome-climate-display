@@ -7,9 +7,10 @@
 namespace esphome::climate_display {
 
 /// The dial's pre-baked state background: the dark panel fill, the
-/// state-glow edge vignette (concentric solid-fill annuli - a true full-panel
-/// radial gradient blows the task watchdog) and the dial track, baked into
-/// one RGB565 draw buf per glow tint (PSRAM) and shown through one canvas.
+/// state-glow center wash (a stack of nested solid-fill disks - brightest
+/// at the panel center; a true full-panel radial gradient blows the task
+/// watchdog) and the dial track, baked into one RGB565 draw buf per glow
+/// tint (PSRAM) and shown through one canvas.
 /// Variant 0 (plain) bakes at attach, glow variants lazily on first use.
 /// Live bands would be re-drawn by every partial refresh (their boxes
 /// intersect any dirty rect); a canvas swap is a pointer assignment. The
@@ -25,7 +26,7 @@ namespace esphome::climate_display {
 /// buf alive in canvas_stale_buf_ until a later bake re-points the canvas.
 class BakedBackground {
  public:
-  static constexpr int GLOW_TINT_COUNT = 3;                 // heat, cool, dry
+  static constexpr int GLOW_TINT_COUNT = 4;                 // heat, cool, dry, fan
   static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;  // variant 0: plain
   /// drawn_glow_ sentinel: no tint has been shown, or the shown variant's
   /// last bake failed (PSRAM) - unreachable by any GlowTint value, so the

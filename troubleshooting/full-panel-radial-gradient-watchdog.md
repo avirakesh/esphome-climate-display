@@ -28,11 +28,12 @@ API.
 ## Fix
 
 Drop the gradient object and fake the gradient with geometry the SW renderer
-handles cheaply: **concentric arc bands with solid fills** (`lv_arc` full
+handles cheaply: **concentric solid-fill arcs** (`lv_arc` full
 circles, `arc_width` ramping, `arc_opa` stacked). Solid-color blends are a
-fast path; eight full-circle bands cost microseconds. See `BakedBackground::bake_()`
-in `baked_background.cpp` (the bands: widths from `DialGeometry::glow_band_width`,
-opacities from `GLOW_BAND_OPAS` in the same file).
+fast path; eight full circles cost microseconds. See `BakedBackground::bake_()`
+in `baked_background.cpp` (today's glow: nested disks, radii from
+`DialGeometry::glow_disk_radius`, opacities from `GLOW_DISK_OPAS` in the same
+file; the technique is identical to the edge vignette this fix replaced).
 
 Follow-up gotcha in the same fix: the bands' `arc_opa` values must stay
 **>= ~16**. LVGL blends against the RGB565 framebuffer, whose channels carry
