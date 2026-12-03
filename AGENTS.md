@@ -333,6 +333,7 @@ components/
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
     ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
     ├── baked_background.h/.cpp # pre-baked state background: RGB565 panel bakes per glow tint + draw-buf lifetime
+    ├── center_stack.h/.cpp     # the center texts: action/temp/target/pill, fonts + ink-metric placement
     └── screenshot.h/.cpp       # dev-only: one-shot capture of the screen to a kept-alive buffer (compile-switched)
 ```
 
@@ -388,8 +389,11 @@ components/
     commit and cleared by the matching HA push (which confirms or overrides it), a focus change, or
     disconnection — and the interaction state machine; the `displayed_*` queries fold the override in, and
     each write detent returns an `Intent` for the wiring.
-  - **`DialView`** (owns all the LVGL objects) attaches the pre-baked state
-    background (a **`BakedBackground`** collaborator, `baked_background.h/.cpp`:
+  - **`DialView`** owns the dial objects (zone arcs, the
+    current-temperature pip, setpoint handles, the mode/fan cards — filled
+    rounded rectangles in the dial's bottom gap) and renders the view-model
+    state, delegating two extractions to collaborators: the pre-baked state
+    background (a **`BakedBackground`**, `baked_background.h/.cpp`:
     panel fill, state-glow bands and dial track, baked into one PSRAM RGB565
     draw buf per glow variant and shown through one canvas as the parent's
     first child — the plain variant bakes at attach as the guaranteed base,
@@ -397,10 +401,14 @@ components/
     stays one buffer instead of four; an action change is a
     `lv_canvas_set_draw_buf` pointer swap, the canvas itself never hides
     because the track lives in the bake; the type also owns the draw-buf
-    lifetime rule — see section 4), the zone arcs, the
-    current-temperature pip, setpoint handles, labels,
-    the mode/fan cards (filled rounded rectangles in the dial's bottom gap) and the offline pill,
-    and renders the view-model state. `render()` gates every write against a
+    lifetime rule — see section 4) and the center stack (a **`CenterStack`**,
+    `center_stack.h/.cpp`: the action label, the temperature group, the
+    target row and the offline pill — the objects, their fonts, the
+    text-write gating caches and the font-metric-derived placement; its
+    pill is created last through `attach_pill` so LVGL's creation-order
+    z-order keeps it above the cards, and a small public read surface —
+    `action_y()`/`target_y()`/`digits_ink()`/label getters — feeds
+    `warn_fit`'s overflow checks). `render()` gates every write against a
     cached last-drawn value: LVGL's setters always refresh (see section 4), so
     unchanged writes would repaint the whole dial on every encoder detent.
     A push-driven setpoint move is glided by a view-owned `lv_anim`
@@ -422,13 +430,14 @@ components/
     runs before the new sizes have gone through a layout pass, so the initial
     draw places from stale measurements. A later rescale places from an
     already-settled box and takes the single pass.
-    Center-stack placement is font-metric-derived: `action_y_()`/`target_y_()`
-    place the action label and target row from the fonts' ink metrics plus two
-    geometry ink-gap constants, so the vertical rhythm holds when the user's
-    font sizes scale without proportional line heights (at the reference
-    pairing the derivation reproduces the design offsets exactly; the geometry
-    offsets are the no-metrics fallback). `pill_h_()` never shrinks the pill
-    below its fixed-size default font. `warn_fit()` (2 s poll) warns once per
+    Center-stack placement (`CenterStack::relayout()`) is font-metric-derived:
+    `action_y()`/`target_y()` place the action label and target row from the
+    fonts' ink metrics plus two geometry ink-gap constants, so the vertical
+    rhythm holds when the user's font sizes scale without proportional line
+    heights (at the reference pairing the derivation reproduces the design
+    offsets exactly; the geometry offsets are the no-metrics fallback).
+    `pill_h_()` never shrinks the pill below its fixed-size default font.
+    `warn_fit()` (2 s poll) warns once per
     distinct state when text or icons overflow the ring's inner circle or a
     mode/fan card — the fonts are compile-time constants, so the only fix is
     the YAML's `size:`s.

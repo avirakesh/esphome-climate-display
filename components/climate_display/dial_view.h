@@ -6,15 +6,18 @@
 #include "esphome/components/lvgl/lvgl_esphome.h"
 
 #include "baked_background.h"
+#include "center_stack.h"
 #include "dial_geometry.h"
 #include "view_model.h"
 
 namespace esphome::climate_display {
 
-/// The LVGL view of the thermostat: owns all LVGL objects (the dial arc, the
-/// current-temperature pip, the setpoint handles, the labels, the mode/fan
-/// cards and the offline pill) and the dial geometry. It renders the view
-/// model state.
+/// The LVGL view of the thermostat: owns the dial geometry and the dial
+/// objects (the zone arcs, the current-temperature pip, the setpoint
+/// handles, the mode/fan cards), and renders the view model state. The
+/// center stack (action/temperature/target texts and the offline pill) and
+/// the pre-baked background live in their collaborators (center_stack.h,
+/// baked_background.h).
 class DialView {
  public:
   /// Build all LVGL objects inside ``parent``.
@@ -23,8 +26,8 @@ class DialView {
   /// by signed degrees, clockwise positive, to cancel a glass seated a few
   /// degrees off in its bezel. Only called for a non-zero rotation.
   void set_rotation(float degrees);
-  /// Apply a center-stack font (may arrive after attach); the view re-lays
-  /// out the temperature group.
+  /// Apply a center-stack font (may arrive after attach); the stack re-lays
+  /// out the temperature group. The view re-renders (a font can move text).
   void apply_font(const font::Font *font);
   void apply_decimal_font(const font::Font *font);
   void apply_unit_font(const font::Font *font);
@@ -46,12 +49,6 @@ class DialView {
   void warn_fit();
 
  private:
-  /// The ink (glyph box) metrics of one letter, used to align label text by
-  /// its ink instead of its line box.
-  struct GlyphInk {
-    int32_t height{0};  ///< ink box height in px
-    int32_t offset{0};  ///< line box center minus ink center in px
-  };
   /// Create a colored zone arc (no track, no knob) for the heat/cool spans.
   lv_obj_t *create_zone_arc_(const lv_color_t &color);
   /// Create a setpoint handle on the dial ring (white fill, colored ring,
@@ -135,22 +132,6 @@ class DialView {
   /// deferred - see poll_pending_box and the pending_*_ fields.
   static void on_size_changed_(lv_event_t *event);
   void apply_box_(int32_t w, int32_t h);
-  /// The ink metrics of ``letter`` in ``font`` (all zeros when either is
-  /// unavailable).
-  GlyphInk ink_for_(const lv_font_t *font, uint32_t letter) const;
-  /// The action label's y offset, derived from the fonts' ink metrics plus
-  /// geom_.action_ink_gap, so the vertical rhythm holds when font sizes do
-  /// not scale exactly with the dial. Falls back to geom_.action_y without
-  /// usable metrics.
-  int32_t action_y_() const;
-  /// The target row's y offset, the same derivation below the digits.
-  int32_t target_y_() const;
-  /// The offline pill's height: geom_.pill_h, but never below its
-  /// (unscaled, LVGL-default) label font's line height plus a gap.
-  int32_t pill_h_() const;
-  /// Re-align the objects whose placement is font-metric-derived (after
-  /// attach, a font change, or a box rebuild).
-  void relayout_stack_();
   /// Re-render after a font application (no-op before the first render -
   /// codegen emits the font setters after ``set_obj`` may already have
   /// rendered once).
@@ -158,21 +139,14 @@ class DialView {
     if (this->vm_ != nullptr)
       this->render(*this->vm_);
   }
-  /// Center the temperature group (digits + unit/decimal column) on the
-  /// dial, ink-aligned.
-  void layout_temp_();
   // --- render sections (called by render(), in this order; each owns the
-  /// gating caches of the objects it writes — see the cache block below) -----
+  /// gating caches of the objects it writes — see the cache block below).
+  /// The center-stack sections (target row, temperature, action) are
+  /// CenterStack's, called from render() directly.
   /// Pip, setpoint handles, target-handle ring color, zone arc spans.
   void render_zones_(const ClimateViewModel &vm, const std::string &mode);
-  /// The target row ("--"/single/low·high), hidden in setpoint-less modes.
-  void render_target_row_(const ClimateViewModel &vm);
   /// Mode card (icon or label), mode/fan pair layout, fan card text/glyph.
   void render_cards_(const ClimateViewModel &vm, const std::string &mode);
-  /// The temperature group text, then re-layouts it when it changed.
-  void render_temperature_(const ClimateViewModel &vm);
-  /// The HVAC action label.
-  void render_action_(const ClimateViewModel &vm);
   /// The focus gate: calls render_focus_ only when focus/state/mode moved.
   void render_focus_if_changed_(const ClimateViewModel &vm, const std::string &mode);
   /// Apply or clear the focus outline from the view model state. ``mode`` is
@@ -226,17 +200,11 @@ class DialView {
   lv_obj_t *handle_dot_low_{nullptr};
   lv_obj_t *handle_dot_high_{nullptr};
   /// Center stack (per the reference screenshot): the HVAC action above the
-  /// current temperature (large digits, with the °C unit and the smaller
-  /// decimal digit stacked in a right-hand column), and the target row
-  /// (low·high range) below it.
-  lv_obj_t *action_label_{nullptr};
-  lv_obj_t *temp_int_label_{nullptr};
-  /// Hidden while no current temperature is available.
-  lv_obj_t *temp_dec_label_{nullptr};
-  lv_obj_t *temp_unit_label_{nullptr};
-  /// Horizontal row holding the target label.
-  lv_obj_t *target_row_{nullptr};
-  lv_obj_t *target_label_{nullptr};
+  /// current temperature, the target row below it, and the offline pill.
+  /// Objects, fonts, text caches and the font-metric-derived placement are
+  /// the collaborator's (center_stack.h); the design colors arrive at
+  /// attach.
+  CenterStack stack_;
   /// Mode/fan cards in the dial's bottom gap (at the reference's bottom
   /// "−"/"+" positions).
   lv_obj_t *mode_card_{nullptr};
@@ -255,14 +223,8 @@ class DialView {
   lv_obj_t *fan_row_{nullptr};
   lv_obj_t *fan_icon_{nullptr};
   lv_obj_t *fan_card_label_{nullptr};
-  lv_obj_t *offline_pill_{nullptr};
 
-  /// Center-stack fonts (optional; the LVGL default font applies when null).
-  const font::Font *font_large_{nullptr};
-  const font::Font *font_decimal_{nullptr};
-  const font::Font *font_unit_{nullptr};
-  const font::Font *font_text_{nullptr};
-  /// Mode/fan card label font (optional).
+  /// Card label font (optional).
   const font::Font *font_chip_{nullptr};
   /// Mode card icon font (optional; Material Symbols codepoints).
   const font::Font *font_mode_icon_{nullptr};
@@ -296,10 +258,8 @@ class DialView {
     int32_t arc_lo{-8}, arc_hi{-8};  ///< zone arc span angles (-8 unreachable)
     std::string ring_mode;          ///< target-handle ring color source
   };
-  /// render_target_row_:
-  struct TargetRowCache {
-    std::string text;
-  };
+  /// render_target_row_/render_temperature_/render_action_ moved to
+  /// CenterStack with the objects they gate (center_stack.h).
   /// render_cards_: fan_enabled drives the mode/fan card pairing layout;
   /// mode_label/fan_label cache the RAW mode/fan value, not the formatted
   /// text (card_label_ would allocate per render otherwise, and the text is
@@ -312,16 +272,6 @@ class DialView {
     std::string mode_label, fan_label{"\x01"};
     std::string mode_icon, mode_icon2;
   };
-  /// render_temperature_:
-  struct TemperatureCache {
-    std::string temp_int, temp_dec;
-  };
-  /// render_action_ (caches the RAW pushed action; capitalize_ runs only
-  /// when it changed, and "--" for the empty initial state is the label's
-  /// creation text):
-  struct ActionCache {
-    std::string action;
-  };
   /// render_focus_if_changed_ (the gate; render_focus_ itself stays uncached
   /// as a unit - it only runs when the gate fires):
   struct FocusCache {
@@ -331,10 +281,7 @@ class DialView {
     std::string mode;  ///< render_focus_ also tints the mode icon
   };
   ZonesCache zones_cache_;
-  TargetRowCache target_cache_;
   CardsCache cards_cache_;
-  TemperatureCache temp_cache_;
-  ActionCache action_cache_;
   FocusCache focus_cache_;
   /// warn_fit (the last report logged; the warning re-fires only when the
   /// text/box/font combination changes again; not a render() cache):
