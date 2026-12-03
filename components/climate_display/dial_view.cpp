@@ -69,14 +69,6 @@ const lv_color_t PIP_STOP_COLORS[] = {lv_color_white(), lv_color_white()};
 const lv_opa_t PIP_STOP_OPAS[] = {LV_OPA_COVER, LV_OPA_TRANSP};
 const uint8_t PIP_STOP_FRACS[] = {0, 255};
 
-/// The glow's stacked band opacities: the widths are geometry
-/// (geom_.glow_band_width), the opacities are not a pixel dimension so they
-/// live here. Each stays >= ~16 because the RGB565 blend rounds smaller steps
-/// away (troubleshooting/glow-bands-invisible-low-opa.md), and stacked bands
-/// beat a true full-panel radial gradient because that trips the task
-/// watchdog (troubleshooting/full-panel-radial-gradient-watchdog.md).
-const lv_opa_t GLOW_BAND_OPAS[DialGeometry::GLOW_BAND_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
-
 /// First letter capitalized for display (the reference shows "Idle"); the
 /// view model keeps the raw value HA pushed.
 std::string capitalize_(const std::string &text) {
@@ -111,10 +103,6 @@ std::string card_label_(const std::string &value) {
   add_word(word);
   return text;
 }
-
-/// The glow tints, indexed by GlowTint (NONE excluded; the cue table's
-/// glow field is a GlowTint, view_model.h).
-const lv_color_t GLOW_TINTS[] = {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR};
 
 /// How each HVAC mode reads on the dial: the mode card's Material 3 icon
 /// (UTF-8 codepoints - any full Material Symbols font carries these glyphs;
@@ -189,20 +177,16 @@ void DialView::attach(lv_obj_t *parent) {
   // shown through one canvas: live bands would be re-drawn by every partial
   // refresh (their boxes intersect any dirty rect) and 480 px circle masks
   // are the SW renderer's most expensive primitive on this board
-  // (troubleshooting/full-panel-radial-gradient-watchdog.md). Only the plain
-  // variant bakes here - it is the base every session shows, so it is
-  // guaranteed before any PSRAM-tight glow bake can fail; the glow variants
-  // bake lazily in render_background_.
+  // (troubleshooting/full-panel-radial-gradient-watchdog.md). The bake, the
+  // variant gating and the draw-buf lifetime rule are BakedBackground's
+  // (baked_background.h); the glow tints pair with the zone arcs' colors.
   // NB: this bake's cost lands before the mock/screenshot timers are created,
   // and a fixed-delay capture point shifts one mock tick when attach's cost
   // changes - see troubleshooting/screenshot-capture-mock-tick-skew.md.
-  this->bg_canvas_ = lv_canvas_create(parent);
-  set_clickable(this->bg_canvas_, false);
-  set_scrollable(this->bg_canvas_, false);
-  // Eagerly baking all four variants would cost 4 x 460,800 B of PSRAM;
-  // a typical session needs ~2 live.
-  this->bake_background_(0);
-
+  this->bg_.attach(parent, this->geom_,
+                   BakedBackground::Style{BG_COLOR, TRACK_COLOR, {HEAT_COLOR, COOL_COLOR, DRY_GLOW_COLOR},
+                                          static_cast<int32_t>(DIAL_START_ANGLE),
+                                          static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP)});
   // The width/height styles are applied by codegen after set_obj(), so the
   // box only resolves at the first layout. Size changes are recorded and
   // rebuilt from the housekeeping poll once settled - a rebuild run
@@ -334,75 +318,6 @@ void DialView::set_rotation(float degrees) {
   lv_obj_set_style_transform_pivot_y(this->parent_, lv_pct(50), 0);
 }
 
-// --- background baking -----------------------------------------------------------------
-
-void DialView::bake_background_(int variant) {
-  // Variant index = glow tint index + 1; variant 0 is the plain (unglowed)
-  // panel. Draw bufs come from PSRAM on large panels; on allocation failure
-  // log and leave the slot null - the canvas is only repointed after a
-  // successful bake, so a failed bake can never leave the panel on a
-  // half-baked or unintended variant.
-  lv_draw_buf_t *buf =
-      lv_draw_buf_create(this->geom_.panel_w, this->geom_.panel_h, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
-  if (buf == nullptr) {
-    ESP_LOGE(TAG, "background bake failed: no PSRAM for variant %d (%d bytes needed)", variant,
-             static_cast<int>(this->geom_.panel_w * this->geom_.panel_h * 2));
-    return;
-  }
-  this->bg_bufs_[variant] = buf;
-
-  // Draw the panel into it through a layer bound to the canvas:
-  // fill -> glow bands -> dark dial track (the zone arcs/handles/labels stay
-  // live objects drawn on top of the canvas).
-  lv_canvas_set_draw_buf(this->bg_canvas_, buf);
-  lv_layer_t layer;
-  lv_canvas_init_layer(this->bg_canvas_, &layer);
-
-  lv_area_t whole = {0, 0, this->geom_.panel_w - 1, this->geom_.panel_h - 1};
-  lv_draw_rect_dsc_t bg;
-  lv_draw_rect_dsc_init(&bg);
-  bg.bg_color = BG_COLOR;
-  bg.bg_opa = LV_OPA_COVER;
-  lv_draw_rect(&layer, &bg, &whole);
-
-  lv_draw_arc_dsc_t arc;
-  lv_draw_arc_dsc_init(&arc);
-  arc.center.x = this->geom_.panel_w / 2;
-  arc.center.y = this->geom_.panel_h / 2;
-  arc.start_angle = 0;
-  arc.end_angle = 360;  // full circle
-  arc.rounded = false;
-  if (variant > 0) {  // variant 0: plain, no glow bands
-    arc.color = GLOW_TINTS[variant - 1];
-    for (int i = 0; i < DialGeometry::GLOW_BAND_COUNT; i++) {
-      arc.radius = this->geom_.glow_outer;
-      arc.width = this->geom_.glow_band_width[i];
-      arc.opa = GLOW_BAND_OPAS[i];
-      lv_draw_arc(&layer, &arc);
-    }
-  }
-  // The dark track (baked: it never changes).
-  arc.color = TRACK_COLOR;
-  arc.opa = LV_OPA_COVER;
-  arc.radius = this->geom_.dial_size / 2;
-  arc.width = this->geom_.ring_width;
-  arc.start_angle = DIAL_START_ANGLE;
-  arc.end_angle = DIAL_START_ANGLE + DIAL_SWEEP;
-  arc.rounded = true;
-  lv_draw_arc(&layer, &arc);
-
-  lv_canvas_finish_layer(this->bg_canvas_, &layer);
-
-  if (this->bg_canvas_stale_buf_ != nullptr) {
-    // The canvas now points at the fresh buf: a buf kept alive by
-    // apply_box_ because a re-bake failed while the canvas displayed it
-    // (troubleshooting/canvas-drawbuf-freed-before-repoint.md) is now
-    // unreachable — free it, after the re-point, never before.
-    lv_draw_buf_destroy(this->bg_canvas_stale_buf_);
-    this->bg_canvas_stale_buf_ = nullptr;
-  }
-}
-
 // --- geometry correction on a resolved box ----------------------------------------
 
 void DialView::on_size_changed_(lv_event_t *event) {
@@ -442,7 +357,6 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   ESP_LOGI(TAG, "dial rescaled to the widget box %dx%d (seeded for %d px)", static_cast<int>(w),
            static_cast<int>(h), static_cast<int>(this->geom_.base));
 
-  const int shown_glow = this->drawn_glow_;
   this->geom_ = DialGeometry::from_box(w, h);
 
   // Geometry-dependent object sizes and styles. LVGL re-aligns aligned
@@ -482,50 +396,14 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_set_style_pad_all(this->offline_pill_, this->geom_.pill_pad, 0);
   lv_obj_align(this->offline_pill_, LV_ALIGN_TOP_MID, 0, this->geom_.pill_top_y);
 
-  // Re-bake the background for the new box. The old draw bufs may only be
-  // freed once the canvas points at a new one: lv_canvas_set_draw_buf
-  // drops the image-cache entry of the src it replaces by resolving that
-  // src's type, so freeing the buffer the canvas still points at first is
-  // a use-after-free read (troubleshooting/canvas-drawbuf-freed-before-
-  // repoint.md). Stash the old, bake the new (each set_draw_buf then drops
-  // a still-live src), then free the stash — except when no re-bake of
-  // the displayed variant succeeded (PSRAM): the canvas is still on that
-  // old buf then, and every refresh would read freed pixels, so it stays
-  // alive in bg_canvas_stale_buf_ (the documented degradation to the
-  // previous background) until a later bake re-points the canvas and frees
-  // it.
-  lv_draw_buf_t *old_bufs[BG_VARIANT_COUNT];
-  for (int i = 0; i < BG_VARIANT_COUNT; i++) {
-    old_bufs[i] = this->bg_bufs_[i];
-    this->bg_bufs_[i] = nullptr;
-  }
-  this->bake_background_(0);
-  if (shown_glow >= 0)
-    this->bake_background_(shown_glow + 1);
-  // The variant the canvas points at before this re-bake (plain, unless a
-  // glow tint is shown; -2 has never shown anything, but attach's plain
-  // bake may well have pointed the canvas).
-  const int shown_variant = shown_glow >= 0 ? shown_glow + 1 : 0;
-  // Each successful bake re-points the canvas to a fresh buf; only when
-  // neither did can an old buf still be the canvas's src.
-  const bool repointed = this->bg_bufs_[0] != nullptr || this->bg_bufs_[shown_variant] != nullptr;
-  for (int i = 0; i < BG_VARIANT_COUNT; i++) {
-    if (old_bufs[i] == nullptr)
-      continue;
-    if (!repointed && i == shown_variant) {
-      this->bg_canvas_stale_buf_ = old_bufs[i];
-      continue;
-    }
-    lv_draw_buf_destroy(old_bufs[i]);
-  }
-  if (this->bg_bufs_[shown_variant] == nullptr) {
-    // The displayed variant has no fresh buf (the bake failed - PSRAM):
-    // the canvas is on the plain variant or on the kept-alive stale one;
-    // GLOW_BAKE_FAILED is unreachable by any GlowTint value, so
-    // render_background_ treats the next render as a tint change and
-    // retries the bake.
-    this->drawn_glow_ = GLOW_BAKE_FAILED;
-  }
+  // Re-bake the background for the new box: the plain variant plus the
+  // shown glow tint, with the old bufs freed only once the canvas points
+  // at fresh ones (BakedBackground's lifetime rule - see
+  // baked_background.h and troubleshooting/canvas-drawbuf-freed-before-
+  // repoint.md). A failed re-bake of the displayed variant leaves the
+  // canvas on its kept-alive old buf and re-arms the bake for the next
+  // render.
+  this->bg_.resize();
 
   // The gating caches gate values that geometry feeds (ring radii, outline
   // widths/pads, arc spans on the resized arcs): reset them so the render
@@ -614,36 +492,17 @@ void DialView::render(const ClimateViewModel &vm) {
   // Glide frames rewrite the zone arcs outside render(): they re-apply the
   // last rendered mode (any mode change goes through a render itself).
   this->cur_mode_ = mode;
-  this->render_background_(vm);
+  // The pre-baked state background: show() swaps the glow variant when the
+  // action's tint changes (variant gating and lazy bakes inside the type).
+  // The glow comes from the shared action->cue table (view_model.h), same
+  // as the ambient LED cue.
+  this->bg_.show(static_cast<int>(cue_for_action(vm.hvac_action()).glow));
   this->render_zones_(vm, mode);
   this->render_target_row_(vm);
   this->render_cards_(vm, mode);
   this->render_temperature_(vm);
   this->render_action_(vm);
   this->render_focus_if_changed_(vm, mode);
-}
-
-void DialView::render_background_(const ClimateViewModel &vm) {
-  // The state background: swap the pre-baked panel when the action's tint
-  // changes. The canvas is never hidden: the dial track lives in the bake,
-  // so idle/off use the plain variant. The glow comes from the shared
-  // action->cue table (view_model.h), same as the ambient LED cue; the
-  // GlowTint value is the variant index minus one (NONE -> the plain
-  // variant 0).
-  const int glow = static_cast<int>(cue_for_action(vm.hvac_action()).glow);
-  if (glow == this->drawn_glow_)
-    return;
-  const int variant = glow + 1;
-  // Glow variants bake on first use; the bake repoints the canvas and fills
-  // it in one synchronous pass, so no refresh can see a half-drawn variant.
-  if (this->bg_bufs_[variant] == nullptr)
-    this->bake_background_(variant);
-  // Accept the new tint only when a buffer exists: a failed bake keeps
-  // drawn_glow_, so the next render retries.
-  if (this->bg_bufs_[variant] == nullptr)
-    return;
-  this->drawn_glow_ = glow;
-  lv_canvas_set_draw_buf(this->bg_canvas_, this->bg_bufs_[variant]);
 }
 
 void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode) {

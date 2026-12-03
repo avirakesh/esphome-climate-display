@@ -5,6 +5,7 @@
 #include "esphome/components/font/font.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
 
+#include "baked_background.h"
 #include "dial_geometry.h"
 #include "view_model.h"
 
@@ -129,10 +130,6 @@ class DialView {
   /// The ``apply_*_font`` entry points call this once per label, then
   /// re-render once.
   static void apply_font_(const font::Font *font, const font::Font **slot, lv_obj_t *label);
-  /// Bake one background variant into an RGB565 draw buffer: the dark panel
-  /// fill, the state-glow bands (skipped for variant 0, the plain variant),
-  /// and the dial track ring. Variant index = glow tint index + 1.
-  void bake_background_(int variant);
   /// LV_EVENT_SIZE_CHANGED handler for the parent: records the resolved box
   /// when it differs from the build-time seed. The rebuild itself is
   /// deferred - see poll_pending_box and the pending_*_ fields.
@@ -166,8 +163,6 @@ class DialView {
   void layout_temp_();
   // --- render sections (called by render(), in this order; each owns the
   /// gating caches of the objects it writes — see the cache block below) -----
-  /// Pre-baked background canvas: swaps the glow variant on action changes.
-  void render_background_(const ClimateViewModel &vm);
   /// Pip, setpoint handles, target-handle ring color, zone arc spans.
   void render_zones_(const ClimateViewModel &vm, const std::string &mode);
   /// The target row ("--"/single/low·high), hidden in setpoint-less modes.
@@ -203,29 +198,11 @@ class DialView {
   /// design base) and corrected to the widget's resolved box by apply_box_
   /// when they differ.
   DialGeometry geom_{DialGeometry::from_base(CLIMATE_DISPLAY_BASE_SIZE)};
-  /// Pre-baked background: the dark panel fill, the state-glow edge vignette
-  /// (concentric solid-fill annuli — a true full-panel radial gradient blows
-  /// the task watchdog) and the dial track, baked into one RGB565 draw buf
-  /// per glow tint (PSRAM) and shown through one canvas. Variant 0 (plain)
-  /// bakes at attach, glow variants lazily on first use. Live bands would be
-  /// re-drawn by every partial refresh; a canvas swap is a pointer
-  /// assignment. The canvas is never hidden — the dial track lives in the
-  /// bake too.
-  static constexpr int GLOW_TINT_COUNT = 3;  // heat, cool, dry
-  static constexpr int BG_VARIANT_COUNT = GLOW_TINT_COUNT + 1;
-  /// drawn_glow_ sentinel: no tint has been shown, or the shown variant's
-  /// last bake failed (PSRAM) - unreachable by any GlowTint value, so the
-  /// next render_background_ re-tests the tint and retries the bake.
-  static constexpr int GLOW_BAKE_FAILED = -2;
-  lv_obj_t *bg_canvas_{nullptr};
-  lv_draw_buf_t *bg_bufs_[BG_VARIANT_COUNT] = {};
-  /// A stale-geometry draw buf the canvas still points at because the last
-  /// re-bake of its variant failed (PSRAM): like every draw buf, it must
-  /// outlive the canvas's pointer to it, so apply_box_ keeps it alive here
-  /// instead of freeing it; bake_background_ frees it once a successful
-  /// bake has re-pointed the canvas. Only the canvas's current variant can
-  /// dangle, so one slot suffices.
-  lv_draw_buf_t *bg_canvas_stale_buf_{nullptr};
+  /// Pre-baked state background: panel fill, glow vignette and dial track,
+  /// one RGB565 draw buf per glow tint shown through one canvas. The design,
+  /// the gating (which tint is shown) and the draw-buf lifetime rule live
+  /// with the type (baked_background.h).
+  BakedBackground bg_;
   /// Heat-zone arc: from the dial start to the low setpoint (red).
   lv_obj_t *heat_arc_{nullptr};
   /// Cool-zone arc: from the high setpoint to the dial end (blue).
@@ -313,8 +290,6 @@ class DialView {
     bool visible{false};
     float temp{0.0f}, vmin{0.0f}, vmax{0.0f};  ///< the placement inputs
   };
-  /// render_background_:
-  int drawn_glow_{GLOW_BAKE_FAILED};  ///< shown glow tint (a GlowTint value; GLOW_BAKE_FAILED: none shown)
   /// render_zones_ (place_ring_dot_'s own cache included):
   RingDotState ring_dots_[RING_DOT_COUNT] = {};
   int32_t drawn_arc_lo_{-8}, drawn_arc_hi_{-8};  ///< zone arc span angles (-8 unreachable)

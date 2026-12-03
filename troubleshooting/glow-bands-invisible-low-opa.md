@@ -22,7 +22,7 @@ accumulate** (each blend is quantized against the already-rounded result).
 
 Give each band an opa of at least ~16 and shape the gradient ramp on those
 steps instead of many sub-threshold layers (`GLOW_BAND_OPAS` in
-`dial_view.cpp` — opa 18..60, ramping the *composites*, not one ultra-thin layer per step).
+`baked_background.cpp` — opa 18..60, ramping the *composites*, not one ultra-thin layer per step).
 The 5-bit channel spacing (~8/255 on red) is coarse enough that the steps
 still read as a smooth gradient at panel scale.
 

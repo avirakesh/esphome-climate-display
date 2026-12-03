@@ -31,7 +31,8 @@ design seed, so `apply_box_` no-ops and the bufs are never re-baked.
 
 ## Fix
 
-Reorder in `apply_box_`: stash the old bufs and null the slots, bake the new
+Reorder in the re-bake path (`apply_box_` at the time, since extracted to
+**`BakedBackground::resize()`**): stash the old bufs and null the slots, bake the new
 ones (each `set_draw_buf` now drops a still-live src), and only then
 `lv_draw_buf_destroy` the stashed bufs. The single-task invariant still means
 no render can observe the intermediate state — but the cache-drop path now
@@ -42,7 +43,7 @@ the canvas still points at the old buf of the displayed variant, so freeing
 that buf with the rest of the stash leaves the canvas reading freed pixels
 on every refresh (and the retry sentinel only fired for glow variants, never
 for the plain one). The failed variant's old buf is now kept alive
-(`bg_canvas_stale_buf_`) until a later successful bake re-points the canvas
+(`BakedBackground::canvas_stale_buf_`) until a later successful bake re-points the canvas
 and frees it — the documented "degrade to the previous background" behavior,
 which the free-all cleanup had broken.
 

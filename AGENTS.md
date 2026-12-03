@@ -332,6 +332,7 @@ components/
     ├── view_model.h/.cpp       # pure state machine: climate state + interaction/standby state + brightness levels + intents
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
     ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
+    ├── baked_background.h/.cpp # pre-baked state background: RGB565 panel bakes per glow tint + draw-buf lifetime
     └── screenshot.h/.cpp       # dev-only: one-shot capture of the screen to a kept-alive buffer (compile-switched)
 ```
 
@@ -387,14 +388,16 @@ components/
     commit and cleared by the matching HA push (which confirms or overrides it), a focus change, or
     disconnection — and the interaction state machine; the `displayed_*` queries fold the override in, and
     each write detent returns an `Intent` for the wiring.
-  - **`DialView`** (owns all the LVGL objects) builds and positions the
-    background canvas (first child, behind everything: panel fill, state-glow
-    bands and dial track, pre-baked into one PSRAM RGB565 draw buf per glow
-    variant — the plain variant bakes at attach as the guaranteed base, the
-    heat/cool/dry bakes are lazy on first use so the eager PSRAM cost stays
-    one buffer instead of four; an action change is a
+  - **`DialView`** (owns all the LVGL objects) attaches the pre-baked state
+    background (a **`BakedBackground`** collaborator, `baked_background.h/.cpp`:
+    panel fill, state-glow bands and dial track, baked into one PSRAM RGB565
+    draw buf per glow variant and shown through one canvas as the parent's
+    first child — the plain variant bakes at attach as the guaranteed base,
+    the heat/cool/dry bakes are lazy on first use so the eager PSRAM cost
+    stays one buffer instead of four; an action change is a
     `lv_canvas_set_draw_buf` pointer swap, the canvas itself never hides
-    because the track lives in the bake), the zone arcs, the
+    because the track lives in the bake; the type also owns the draw-buf
+    lifetime rule — see section 4), the zone arcs, the
     current-temperature pip, setpoint handles, labels,
     the mode/fan cards (filled rounded rectangles in the dial's bottom gap) and the offline pill,
     and renders the view-model state. `render()` gates every write against a
@@ -786,7 +789,8 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   the view model, host-tested, read by both the dial view and the wiring layer. Hand-copied per-layer
   mappings drift: the dial's glow mapped `preheating` to the heat tint while the ambient copy lit the
   ring only for `heating`, and the ambient comment claimed the two matched. The cross-layer index
-  contract (glow tint = the view's `GLOW_TINTS`/background-variant table position) is carried by the
+  contract (glow tint = the background's `BakedBackground` variant-table
+  position, variant = tint + 1) is carried by the
   `GlowTint` enum; its numeric values are pinned in the host test. The dial's per-mode presentation
   (card icon codepoints, icon tints, target-handle ring color) follows the same rule — one `ModeStyle`
   row per mode in `dial_view.cpp`, not parallel per-mode switch-chains.
@@ -947,6 +951,8 @@ Builder now. CLI remains the interface for component development.
 │       ├── dial_geometry.cpp
 │       ├── dial_view.h
 │       ├── dial_view.cpp
+│       ├── baked_background.h
+│       ├── baked_background.cpp
 │       ├── screenshot.h
 │       └── screenshot.cpp
 ├── tools/
