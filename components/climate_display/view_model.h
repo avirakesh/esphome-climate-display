@@ -10,6 +10,11 @@ namespace esphome::climate_display {
 /// One of the selectable controls on the thermostat dial.
 enum class Control : uint8_t { MODE, FAN, TARGET, LOW, HIGH };
 
+/// How many Control values there are: sizes the fixed arrays below. A plain
+/// constant, not a sentinel enumerator - switches over Control must stay
+/// exhaustive under -Wswitch, so the enum carries no COUNT member.
+constexpr uint8_t CONTROL_COUNT = 5;
+
 /// Where a setpoint control's displayed value last moved from:
 /// LOCAL  - a widget commit (the optimistic override; the knob drives its
 ///          handle, so the view moves it instantly, 1:1).
@@ -22,7 +27,7 @@ enum class SetpointSource : uint8_t { NONE, LOCAL, PUSH };
 /// Fixed-size: rotation asks for it on every focus cycle, and a std::vector
 /// would heap-allocate on the target.
 struct ControlOrder {
-  std::array<Control, 5> items{};
+  std::array<Control, CONTROL_COUNT> items{};
   uint8_t count{0};
 };
 
@@ -57,6 +62,11 @@ struct ActionCue {
 /// Look up the cues for a pushed HVAC action; the empty action (before the
 /// first push) drives nothing. Host-tested (tests/view_model_test.cpp).
 ActionCue cue_for_action(const std::string &action);
+
+/// Clamp a 0-255 brightness level (HA's brightness scale). One home for the
+/// rule: config ints, number-entity payloads and the standby/wake levels all
+/// pass through it, so an out-of-range value never reaches a light call.
+int clamp_brightness(int level);
 
 /// Pure view model: the climate entity state plus the interaction state.
 /// It computes what the view should show (an in-flight write stays displayed
@@ -309,7 +319,7 @@ class ClimateViewModel {
   /// Per-control setpoint provenance (indexed by the Control value; the
   /// MODE/FAN slots stay NONE): LOCAL from an optimistic commit, PUSH from
   /// a state setter (HA push / the mock). The view animates push moves only.
-  std::array<SetpointSource, 5> setpoint_sources_{};
+  std::array<SetpointSource, CONTROL_COUNT> setpoint_sources_{};
 
   // Environment
   bool connected_{false};

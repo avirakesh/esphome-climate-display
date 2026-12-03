@@ -25,11 +25,12 @@ float clampf(float value, float lowest, float highest) {
   return value < lowest ? lowest : (value > highest ? highest : value);
 }
 
-/// Clamp a 0-255 brightness level (shared by config and entity payloads,
-/// so an out-of-range value never reaches the light call).
-int clamp_brightness(int level) { return level < 0 ? 0 : (level > 255 ? 255 : level); }
-
 }  // namespace
+
+/// Clamp a 0-255 brightness level (shared by config and entity payloads,
+/// so an out-of-range value never reaches the light call; the wiring layer's
+/// number-entity path rounds a float into it).
+int clamp_brightness(int level) { return level < 0 ? 0 : (level > 255 ? 255 : level); }
 
 // --- climate state -----------------------------------------------------------
 

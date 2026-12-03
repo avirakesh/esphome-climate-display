@@ -35,13 +35,18 @@ float parse_or_nan_(StringRef state) { return parse_float_or_nan(state.str()); }
 
 #ifdef USE_NUMBER
 /// A bound number's published value as a 0-255 level (same scale as the
-/// brightness options; -1: ignore this publish). Out-of-range clamps, NaN
-/// (a never-published entity) drops.
+/// brightness options; -1: ignore this publish). The clamp rule itself is
+/// the view model's clamp_brightness - this only adds the float steps: NaN
+/// (a never-published entity) drops, and the range is checked on the float
+/// before the int conversion (lround of an out-of-range float would be UB).
 int level_from_number_(float value) {
   if (!std::isfinite(value))
     return -1;
-  const float rounded = std::lround(value);
-  return rounded < 0 ? 0 : (rounded > 255 ? 255 : static_cast<int>(rounded));
+  if (value < 0.0f)
+    return clamp_brightness(0);
+  if (value > 255.0f)
+    return clamp_brightness(255);
+  return clamp_brightness(static_cast<int>(std::lround(value)));
 }
 #endif  // USE_NUMBER
 

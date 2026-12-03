@@ -154,6 +154,22 @@ const ModeStyle &mode_style_(const std::string &mode) {
   return FALLBACK;
 }
 
+/// The fan card's Material 3 icon by fan mode: the fan-off glyph while the
+/// fan mode is off, a neutral fan glyph for any other mode. Same
+/// one-table-per-presentation rule as the mode styles above.
+const char *fan_glyph_(const std::string &mode) {
+  static const struct {
+    const char *mode;
+    const char *glyph;
+  } GLYPHS[] = {
+      {"off", "\uEC17"},  // mode_fan_off
+  };
+  for (const auto &entry : GLYPHS)
+    if (mode == entry.mode)
+      return entry.glyph;
+  return "\uF168";  // mode_fan
+}
+
 }  // namespace
 
 void DialView::attach(lv_obj_t *parent) {
@@ -786,7 +802,7 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
       this->drawn_fan_label_ = fan;
       lv_label_set_text(this->fan_card_label_, card_label_(fan).c_str());
       if (this->font_mode_icon_ != nullptr)
-        lv_label_set_text(this->fan_icon_, fan == "off" ? "\uEC17" : "\uF168");  // mode_fan_off / mode_fan
+        lv_label_set_text(this->fan_icon_, fan_glyph_(fan));
     }
     if (this->font_mode_icon_ != nullptr)
       set_hidden(this->fan_icon_, false);
@@ -800,7 +816,7 @@ void DialView::render_temperature_(const ClimateViewModel &vm) {
   // current temperature is known).
   bool temp_changed = false;
   if (vm.current_valid()) {
-    this->format_(vm.current_temperature(), buf, sizeof(buf));
+    snprintf(buf, sizeof(buf), "%.1f", vm.current_temperature());
     char *dot = strchr(buf, '.');
     if (dot != nullptr)
       *dot = '\0';
@@ -1213,7 +1229,8 @@ int32_t DialView::action_y_() const {
   // The digits are ink-centered on the dial center, their ink top at
   // -(h/2); lift the action by the ink gap and center its cap box there.
   const int32_t digits_ink_top = -(digits.height / 2);
-  const int32_t cap_center = digits_ink_top - this->geom_.action_ink_gap - (cap.height - cap.height / 2);
+  const int32_t cap_center =
+      digits_ink_top - this->geom_.action_ink_gap - (cap.height + 1) / 2;  // ceil half-height
   return cap_center + cap.offset;  // label box center from the ink center (ink_for_ sign)
 }
 
@@ -1347,10 +1364,6 @@ void DialView::layout_temp_() {
   // Decimal: ink bottom at the digits' ink bottom.
   const int32_t dec_y = ink_int.height / 2 - ink_dec.height / 2;
   lv_obj_align(this->temp_dec_label_, LV_ALIGN_CENTER, x0 + w_int + w_dec / 2, dec_y + ink_dec.offset);
-}
-
-void DialView::format_(float value, char *buf, size_t size) {
-  snprintf(buf, size, "%.1f", value);
 }
 
 }  // namespace esphome::climate_display

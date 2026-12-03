@@ -183,8 +183,6 @@ class DialView {
   /// Apply or clear the focus outline from the view model state. ``mode`` is
   /// the shared displayed_mode() value (it also tints the mode icon).
   void render_focus_(const ClimateViewModel &vm, const std::string &mode) const;
-  /// Format a temperature with one decimal into ``buf``.
-  static void format_(float value, char *buf, size_t size);
 
   lv_obj_t *parent_{nullptr};
   /// The latest box from LV_EVENT_SIZE_CHANGED (0: none pending) and the
