@@ -450,6 +450,8 @@ void DialView::apply_box_(int32_t w, int32_t h) {
 
   lv_obj_set_style_text_letter_space(this->temp_int_label_, this->geom_.digit_letter_space, 0);
   this->relayout_stack_();  // action/target/pill placement is font-metric-derived
+  // The first corrective rebuild needs that pass twice - see stack_placed_.
+  const bool first_box = !this->stack_placed_;
 
   lv_obj_set_size(this->mode_card_, this->geom_.card_w, this->geom_.card_h);
   lv_obj_set_style_radius(this->mode_card_, this->geom_.card_radius, 0);
@@ -517,7 +519,15 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   this->drawn_arc_lo_ = this->drawn_arc_hi_ = -8;
   this->focus_drawn_ = false;
 
-  this->relayout_stack_();
+  // The center-stack placement above ran against measurements taken before
+  // this rebuild's size writes went through a layout pass, so on the very
+  // first corrective rebuild the numbers land off - place the stack once more
+  // now that the box holds. A later rescale places from an already-settled
+  // box, so it needs only the single pass above.
+  if (first_box) {
+    this->stack_placed_ = true;
+    this->relayout_stack_();
+  }
   this->re_render_();
 }
 

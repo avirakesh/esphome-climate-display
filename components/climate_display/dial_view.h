@@ -196,6 +196,11 @@ class DialView {
   int32_t pending_h_{0};
   int32_t checked_w_{0};
   int32_t checked_h_{0};
+  /// The center stack has been placed against a settled box. The first
+  /// corrective rebuild (apply_box_) places it twice because its first pass
+  /// measures before the new sizes went through a layout pass; after that the
+  /// single pass is enough (see the note in apply_box_).
+  bool stack_placed_{false};
   /// All pixel dimensions: seeded from CLIMATE_DISPLAY_BASE_SIZE (the 480 px
   /// design base) and corrected to the widget's resolved box by apply_box_
   /// when they differ.

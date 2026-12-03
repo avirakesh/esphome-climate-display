@@ -142,7 +142,7 @@ void ClimateDisplay::subscribe_() {
   this->subscribe_homeassistant_state(&ClimateDisplay::on_fan_modes_, this->entity_id_, "fan_modes");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_min_temp_, this->entity_id_, "min_temp");
   this->subscribe_homeassistant_state(&ClimateDisplay::on_max_temp_, this->entity_id_, "max_temp");
-  ESP_LOGD(TAG, "watching %s: 11 state/attribute subscriptions", this->entity_id_.c_str());
+  ESP_LOGD(TAG, "watching %s: state and climate attributes", this->entity_id_.c_str());
 }
 
 void ClimateDisplay::maybe_render_() {
@@ -261,9 +261,10 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
   if (intent.empty())
     return;
   // One switch covers both paths: in mock mode the intent updates the local
-  // simulated state (which stands in for HA's confirmed push, so the render
-  // happens here); the real path calls the HA service and refreshes from
-  // the state push that comes back.
+  // simulated state (which stands in for HA's confirmed push); the real path
+  // calls the HA service and refreshes from the state push that comes back.
+  // Neither renders here - the encoder listener renders once the whole intent
+  // is applied, which covers mock mode's local state change too.
   const bool mock = this->vm_.mock();
   // Silently no-op while HA is unreachable: the confirmed state that would
   // refresh the panel can't come back, so no optimistic display either.
@@ -323,8 +324,6 @@ void ClimateDisplay::apply_intent_(const ClimateViewModel::Intent &intent) {
     case ClimateViewModel::Intent::Type::NONE:
       break;  // unreachable: the empty() guard above filtered it
   }
-  if (mock)
-    this->maybe_render_();
 }
 
 void ClimateDisplay::call_set_mode_(const char *service, const char *attribute, const std::string &mode) {

@@ -414,6 +414,11 @@ components/
     reset — `apply_box_`) is deferred to the housekeeping poll until the box
     settles, never run inside the event
     ([troubleshooting/resize-rebuild-inside-layout-crash.md](troubleshooting/resize-rebuild-inside-layout-crash.md)).
+    The **first** corrective rebuild places the center stack twice
+    (`stack_placed_`): that pass measures label boxes, and the first time it
+    runs before the new sizes have gone through a layout pass, so the initial
+    draw places from stale measurements. A later rescale places from an
+    already-settled box and takes the single pass.
     Center-stack placement is font-metric-derived: `action_y_()`/`target_y_()`
     place the action label and target row from the fonts' ink metrics plus two
     geometry ink-gap constants, so the vertical rhythm holds when the user's
