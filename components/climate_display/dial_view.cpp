@@ -389,7 +389,7 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   lv_obj_set_style_radius(this->fan_card_, this->geom_.card_radius, 0);
   lv_obj_set_style_pad_column(this->mode_icon_row_, this->geom_.card_pad_column, 0);
   lv_obj_set_style_pad_column(this->fan_row_, this->geom_.card_pad_column, 0);
-  const int32_t mode_x = this->drawn_fan_enabled_ ? -this->geom_.mode_card_x : 0;
+  const int32_t mode_x = this->cards_cache_.fan_enabled ? -this->geom_.mode_card_x : 0;
   lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, mode_x, this->geom_.card_y);
   lv_obj_align(this->fan_card_, LV_ALIGN_CENTER, this->geom_.fan_card_x, this->geom_.card_y);
 
@@ -408,10 +408,10 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   // The gating caches gate values that geometry feeds (ring radii, outline
   // widths/pads, arc spans on the resized arcs): reset them so the render
   // below rewrites those objects.
-  for (RingDotState &cache : this->ring_dots_)
+  for (RingDotState &cache : this->zones_cache_.ring_dots)
     cache = RingDotState{};
-  this->drawn_arc_lo_ = this->drawn_arc_hi_ = -8;
-  this->focus_drawn_ = false;
+  this->zones_cache_.arc_lo = this->zones_cache_.arc_hi = -8;
+  this->focus_cache_.drawn = false;
 
   // The center-stack placement above ran against measurements taken before
   // this rebuild's size writes went through a layout pass, so on the very
@@ -531,8 +531,8 @@ void DialView::render_zones_(const ClimateViewModel &vm, const std::string &mode
     // The target handle's ring follows the zone the target belongs to (the
     // outline color too, so highlight/selection match the handle's zone);
     // the tint comes from the per-mode style table.
-    if (mode != this->drawn_ring_mode_) {
-      this->drawn_ring_mode_ = mode;
+    if (mode != this->zones_cache_.ring_mode) {
+      this->zones_cache_.ring_mode = mode;
       const lv_color_t ring = mode_style_(mode).ring;
       lv_obj_set_style_border_color(this->handle_target_, ring, 0);
       lv_obj_set_style_outline_color(this->handle_target_, ring, 0);
@@ -572,13 +572,13 @@ void DialView::write_zone_arcs_(const ClimateViewModel &vm, const std::string &m
   // lv_arc_set_angles invalidates the full 420px arc box otherwise).
   const int32_t heat_end_i = static_cast<int32_t>(heat_end);
   const int32_t cool_start_i = static_cast<int32_t>(cool_start);
-  if (heat_end_i != this->drawn_arc_lo_) {
+  if (heat_end_i != this->zones_cache_.arc_lo) {
     lv_arc_set_angles(this->heat_arc_, static_cast<int32_t>(DIAL_START_ANGLE), heat_end_i);
-    this->drawn_arc_lo_ = heat_end_i;
+    this->zones_cache_.arc_lo = heat_end_i;
   }
-  if (cool_start_i != this->drawn_arc_hi_) {
+  if (cool_start_i != this->zones_cache_.arc_hi) {
     lv_arc_set_angles(this->cool_arc_, cool_start_i, static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP));
-    this->drawn_arc_hi_ = cool_start_i;
+    this->zones_cache_.arc_hi = cool_start_i;
   }
 }
 
@@ -609,7 +609,7 @@ void DialView::render_target_row_(const ClimateViewModel &vm) {
     } else {
       snprintf(buf, sizeof(buf), "--");
     }
-    set_text_if_changed_(this->target_label_, this->drawn_target_, buf);
+    set_text_if_changed_(this->target_label_, this->target_cache_.text, buf);
   }
 }
 
@@ -618,9 +618,9 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
   // the mode has one in the style table, the text label otherwise.
   const ModeStyle &style = mode_style_(mode);
   if (this->font_mode_icon_ != nullptr && style.icon1 != nullptr) {
-    set_text_if_changed_(this->mode_card_icon_, this->drawn_mode_icon_, style.icon1);
+    set_text_if_changed_(this->mode_card_icon_, this->cards_cache_.mode_icon, style.icon1);
     if (style.icon2 != nullptr) {
-      set_text_if_changed_(this->mode_card_icon2_, this->drawn_mode_icon2_, style.icon2);
+      set_text_if_changed_(this->mode_card_icon2_, this->cards_cache_.mode_icon2, style.icon2);
       set_hidden(this->mode_card_icon2_, false);
     } else {
       set_hidden(this->mode_card_icon2_, true);
@@ -630,8 +630,8 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
   } else {
     // Cache holds the RAW mode: the label text is a pure function of it, so
     // an unchanged raw value means card_label_ would produce the same text.
-    if (mode != this->drawn_mode_label_) {
-      this->drawn_mode_label_ = mode;
+    if (mode != this->cards_cache_.mode_label) {
+      this->cards_cache_.mode_label = mode;
       lv_label_set_text(this->mode_card_label_, card_label_(mode).c_str());
     }
     set_hidden(this->mode_icon_row_, true);
@@ -640,8 +640,8 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
   // The card pair layout (mode/fan side by side, or the mode card centered
   // alone): re-align only when the fan control's presence changes.
   const bool fan_enabled = vm.fan_mode_enabled();
-  if (fan_enabled != this->drawn_fan_enabled_) {
-    this->drawn_fan_enabled_ = fan_enabled;
+  if (fan_enabled != this->cards_cache_.fan_enabled) {
+    this->cards_cache_.fan_enabled = fan_enabled;
     if (fan_enabled) {
       // Symmetric pair: mode at the "−" position, fan at the "+" position.
       lv_obj_align(this->mode_card_, LV_ALIGN_CENTER, -this->geom_.mode_card_x, this->geom_.card_y);
@@ -657,8 +657,8 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
     // once. Same raw-value label cache as the mode card; the fan glyph
     // (off vs. not) rides the same gate.
     const std::string fan = vm.displayed_fan_mode();
-    if (fan != this->drawn_fan_label_) {
-      this->drawn_fan_label_ = fan;
+    if (fan != this->cards_cache_.fan_label) {
+      this->cards_cache_.fan_label = fan;
       lv_label_set_text(this->fan_card_label_, card_label_(fan).c_str());
       if (this->font_mode_icon_ != nullptr)
         lv_label_set_text(this->fan_icon_, fan_glyph_(fan));
@@ -679,15 +679,15 @@ void DialView::render_temperature_(const ClimateViewModel &vm) {
     char *dot = strchr(buf, '.');
     if (dot != nullptr)
       *dot = '\0';
-    temp_changed = set_text_if_changed_(this->temp_int_label_, this->drawn_temp_int_, buf);
+    temp_changed = set_text_if_changed_(this->temp_int_label_, this->temp_cache_.temp_int, buf);
     if (dot != nullptr) {
       char dec[TEXT_BUFFER_SIZE];
       snprintf(dec, sizeof(dec), ".%s", dot + 1);
-      temp_changed |= set_text_if_changed_(this->temp_dec_label_, this->drawn_temp_dec_, dec);
+      temp_changed |= set_text_if_changed_(this->temp_dec_label_, this->temp_cache_.temp_dec, dec);
       set_hidden(this->temp_dec_label_, false);
     }
   } else {
-    temp_changed = set_text_if_changed_(this->temp_int_label_, this->drawn_temp_int_, "--");
+    temp_changed = set_text_if_changed_(this->temp_int_label_, this->temp_cache_.temp_int, "--");
     set_hidden(this->temp_dec_label_, true);
   }
   if (temp_changed)
@@ -700,9 +700,9 @@ void DialView::render_action_(const ClimateViewModel &vm) {
   // action's "--" is the label's creation text, so the initial state needs
   // no write.
   const std::string &action = vm.hvac_action();
-  if (action == this->drawn_action_)
+  if (action == this->action_cache_.action)
     return;
-  this->drawn_action_ = action;
+  this->action_cache_.action = action;
   if (action.empty())
     lv_label_set_text(this->action_label_, "--");
   else
@@ -714,12 +714,12 @@ void DialView::render_focus_if_changed_(const ClimateViewModel &vm, const std::s
   // (icon tint) moved.
   const Control focus = vm.focus();
   const UiState state = vm.ui_state();
-  if (!this->focus_drawn_ || focus != this->drawn_focus_ || state != this->drawn_state_ ||
-      mode != this->drawn_focus_mode_) {
-    this->focus_drawn_ = true;
-    this->drawn_focus_ = focus;
-    this->drawn_state_ = state;
-    this->drawn_focus_mode_ = mode;
+  if (!this->focus_cache_.drawn || focus != this->focus_cache_.focus || state != this->focus_cache_.state ||
+      mode != this->focus_cache_.mode) {
+    this->focus_cache_.drawn = true;
+    this->focus_cache_.focus = focus;
+    this->focus_cache_.state = state;
+    this->focus_cache_.mode = mode;
     this->render_focus_(vm, mode);
   }
 }
@@ -938,7 +938,7 @@ void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float
   // commanded value first - a gliding dot's position only ever lags the
   // cache, never leads it (the sole-writer invariant, extended to the
   // glide's exec callback which is this owner's anim).
-  RingDotState &cache = this->ring_dots_[which];
+  RingDotState &cache = this->zones_cache_.ring_dots[which];
   const float vmin = this->vm_ != nullptr ? this->vm_->min_temperature() : 0.0f;
   const float vmax = this->vm_ != nullptr ? this->vm_->max_temperature() : 0.0f;
   if (cache.valid && cache.visible == visible &&

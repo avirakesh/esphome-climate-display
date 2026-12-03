@@ -281,46 +281,64 @@ class DialView {
   /// area — the zone arcs span the whole dial, so unchanged writes are the
   /// difference between a label-sized and a screen-sized refresh. These hold
   /// the last values pushed to LVGL; render() only writes on a real change.
-  /// INVARIANT: each field is written by exactly one owner (below), because
-  /// a second writer beside the cache desyncs it - a raw flag write the
-  /// cache does not see makes the owner skip the write that would undo it
-  /// (see the place_ring_dot_ note in dial_view.cpp).
+  /// INVARIANT: each struct below is written by exactly one owner (named on
+  /// it), because a second writer beside the cache desyncs it - a raw flag
+  /// write the cache does not see makes the owner skip the write that would
+  /// undo it (see the place_ring_dot_ note in dial_view.cpp).
   struct RingDotState {
     bool valid{false};  ///< unset sentinel: the first render always writes
     bool visible{false};
     float temp{0.0f}, vmin{0.0f}, vmax{0.0f};  ///< the placement inputs
   };
   /// render_zones_ (place_ring_dot_'s own cache included):
-  RingDotState ring_dots_[RING_DOT_COUNT] = {};
-  int32_t drawn_arc_lo_{-8}, drawn_arc_hi_{-8};  ///< zone arc span angles (-8 unreachable)
-  std::string drawn_ring_mode_;                  ///< target-handle ring color source
+  struct ZonesCache {
+    RingDotState ring_dots[RING_DOT_COUNT] = {};
+    int32_t arc_lo{-8}, arc_hi{-8};  ///< zone arc span angles (-8 unreachable)
+    std::string ring_mode;          ///< target-handle ring color source
+  };
   /// render_target_row_:
-  std::string drawn_target_;
-  /// render_cards_:
-  bool drawn_fan_enabled_{false};  ///< mode/fan card pairing layout
-  /// drawn_mode_label_/drawn_fan_label_ cache the RAW mode/fan value, not
-  /// the formatted text: card_label_ would allocate per render otherwise,
-  /// and the text is a pure function of the raw value. (The fan glyph is
-  /// derived from the fan mode in the same gate — no separate cache.)
-  /// drawn_fan_label_ starts at a sentinel no fan mode can equal so the
-  /// first render writes the label and glyph whatever the state is.
-  std::string drawn_mode_label_, drawn_fan_label_{"\x01"};
-  std::string drawn_mode_icon_, drawn_mode_icon2_;
+  struct TargetRowCache {
+    std::string text;
+  };
+  /// render_cards_: fan_enabled drives the mode/fan card pairing layout;
+  /// mode_label/fan_label cache the RAW mode/fan value, not the formatted
+  /// text (card_label_ would allocate per render otherwise, and the text is
+  /// a pure function of the raw value; the fan glyph rides the fan_label
+  /// gate - no separate cache). fan_label starts at a sentinel no fan mode
+  /// can equal so the first render writes the label and glyph whatever the
+  /// state is.
+  struct CardsCache {
+    bool fan_enabled{false};
+    std::string mode_label, fan_label{"\x01"};
+    std::string mode_icon, mode_icon2;
+  };
   /// render_temperature_:
-  std::string drawn_temp_int_, drawn_temp_dec_;
+  struct TemperatureCache {
+    std::string temp_int, temp_dec;
+  };
   /// render_action_ (caches the RAW pushed action; capitalize_ runs only
   /// when it changed, and "--" for the empty initial state is the label's
   /// creation text):
-  std::string drawn_action_;
-  /// warn_fit (the last report logged; the warning re-fires only when the
-  /// text/box/font combination changes again):
-  std::string warned_fit_;
+  struct ActionCache {
+    std::string action;
+  };
   /// render_focus_if_changed_ (the gate; render_focus_ itself stays uncached
-  /// as a unit — it only runs when the gate fires):
-  bool focus_drawn_{false};
-  Control drawn_focus_{Control::MODE};
-  UiState drawn_state_{UiState::IDLE};
-  std::string drawn_focus_mode_;  ///< render_focus_ also tints the mode icon
+  /// as a unit - it only runs when the gate fires):
+  struct FocusCache {
+    bool drawn{false};
+    Control focus{Control::MODE};
+    UiState state{UiState::IDLE};
+    std::string mode;  ///< render_focus_ also tints the mode icon
+  };
+  ZonesCache zones_cache_;
+  TargetRowCache target_cache_;
+  CardsCache cards_cache_;
+  TemperatureCache temp_cache_;
+  ActionCache action_cache_;
+  FocusCache focus_cache_;
+  /// warn_fit (the last report logged; the warning re-fires only when the
+  /// text/box/font combination changes again; not a render() cache):
+  std::string warned_fit_;
 };
 
 }  // namespace esphome::climate_display
