@@ -1,6 +1,8 @@
 # ESPHome-internals dependency report
 
-*Assessed 2026-11-20 against ESPHome 2026.9.1 (bundled LVGL 9.5.0), the version this repo develops against.*
+*Assessed 2026-11-20 against ESPHome 2026.9.1 (bundled LVGL 9.5.0), the version current at the time.
+The analysis below is that snapshot; the supported line has since been extended (currently
+2026.9.0–2026.11.1, LVGL 9.6.0) - §7 records the later certifications and what they changed.*
 
 **Question:** what does this component depend on inside ESPHome, and can it stop depending on
 specific ESPHome versions?
@@ -55,8 +57,10 @@ section is required and why import errors surface late (documented in
 
 ### 1.3 LVGL C API (upstream churn, mediated by ESPHome's pin)
 
-`dial_view.cpp` / `screenshot.cpp` use ~60 distinct `lv_*` functions. ESPHome pins the exact LVGL
-release (9.5.0), so the component is versioned against **two** things at once. Notable
+`dial_view.cpp` / `screenshot.cpp` use ~60 distinct `lv_*` functions. ESPHome pins one exact LVGL
+release per its own release (9.5.0 at the time of writing), so the component is versioned against
+**two** things at once — and the pin moves underneath it (2026.11.x already ships 9.6.0), which is
+why the C++ gates on the bundled LVGL version, not the ESPHome version. Notable
 version-sensitive uses already hit in this repo (AGENTS.md §4): `lv_timer_create` argument order and
 the repeat-count one-shot idiom (9.x vs 8.x), `lv_canvas` + `lv_draw_buf` (`LV_USE_IMAGE` coupling),
 `lv_grad_radial_init` semantics, `lv_snapshot_take` behind `add_lv_use("snapshot")`. Within LVGL 9.x
@@ -220,12 +224,13 @@ on the table as long as the component registers an LVGL widget type.
 
 Implemented, each as its own commit:
 
-- **C1 — codegen size seed deleted.** `_panel_base_size()` and the
-  `CLIMATE_DISPLAY_BASE_SIZE` define are gone; the widget always starts from the 480 px design
-  base and the runtime corrective (`DialView::apply_box_`) re-seeds at first layout. The
-  `CORE.config`/`CONF_DISPLAYS`/`get_display_metadata`/`CONF_ROTATION` internals reads are gone
-  with it, and the AGENTS.md §4 re-check list no longer carries the "reading the panel size at
-  codegen time" bullet.
+- **C1 — codegen size seed deleted.** `_panel_base_size()` is gone, along with the
+  `CLIMATE_DISPLAY_BASE_SIZE` *build define* it emitted; the C++ constant of the same name in
+  `dial_geometry.h` stays (it is the 480 px design base the geometry seeds from), so the widget
+  always starts from the design base and the runtime corrective (`DialView::apply_box_`) re-seeds
+  at first layout. The `CORE.config`/`CONF_DISPLAYS`/`get_display_metadata`/`CONF_ROTATION`
+  internals reads are gone with it, and the AGENTS.md §4 re-check list no longer carries the
+  "reading the panel size at codegen time" bullet.
 - **C2 — screenshot soft-gated.** `add_lv_use` is an optional import; a missing or throwing
   binding (or a missing `"snapshot"` lv_use) warns and ignores `screenshot_after` instead of
   failing the config. Happy-path generated code verified unchanged.
@@ -236,10 +241,12 @@ Implemented, each as its own commit:
   the failing symbol. `__init__.py` now imports no `esphome.components.lvgl.*` module directly;
   AGENTS.md forbids adding such imports elsewhere.
 
-Not yet done: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — none is needed today
-(2026.9.1 ships both `StringRef` and `std::string` subscribe overloads); adopt the guard style at
-the next observed fork. **Option D** (CI matrix) and the README/example.yaml support-range
-statement remain open work.
+The same seam on the firmware side, `lvgl_compat.h`, came later: the 2026.11.0 certification below
+produced the first fork to gate (LVGL 9.6 removed `LV_COLOR_16_SWAP`). Every bundled-LVGL fork now
+sits behind one `LV_VERSION_CHECK` gate there (the per-flag setters, the RGB565 byte order), and the
+call sites stay version-neutral. Gating the *bundled LVGL* version rather than
+`ESPHOME_VERSION_CODE` is deliberate: ESPHome's LVGL pin moves independently of its own version, so
+an ESPHome-side guard would branch on the wrong thing.
 
 **2026.11.0 certified (2026-11-20):** `esphome config`, codegen and a full esp32s3 compile pass, and
 the certification went through the hardware gate: cross-build screenshot diff on the reference
@@ -261,8 +268,8 @@ diff on the 1.46" panel (2026.11.0 vs 2026.11.1, same config and mock state) cam
 — all 259200 framebuffer bytes equal, not merely close. `SUPPORTED_THROUGH` is now `(2026, 11, 1)`;
 the project `.venv` and the 1.46" panel run 2026.11.1.
 
-Still open: the **C++** side carries no `ESPHOME_VERSION_CODE` guard yet — the first observed C++
-fork was on the *LVGL* side (`LVGL_VERSION_MAJOR/MINOR` gating in `screenshot.cpp`); adopt the
-ESPHome macro at the next ESPHome-side fork. **Option D**'s automation (a standing CI matrix
-instead of this one-off manual certification) and the README/example.yaml support-range statement
-remain open work.
+Still open: **Option D**'s automation (a standing CI matrix instead of this one-off manual
+certification). No `ESPHOME_VERSION_CODE` guard exists yet — every fork observed so far has been an
+LVGL one, and those are gated in `lvgl_compat.h`; adopt the ESPHome macro at the first
+ESPHome-side fork. The README states the supported line ("Version support"); the example configs
+carry no such statement.

@@ -30,8 +30,9 @@ API.
 Drop the gradient object and fake the gradient with geometry the SW renderer
 handles cheaply: **concentric arc bands with solid fills** (`lv_arc` full
 circles, `arc_width` ramping, `arc_opa` stacked). Solid-color blends are a
-fast path; eight full-circle bands cost microseconds. See `DialView::attach()`
-(the `GLOW_BANDS` table).
+fast path; eight full-circle bands cost microseconds. See `DialView::bake_background_()`
+(the bands: widths from `DialGeometry::glow_band_width`, opacities from
+`GLOW_BAND_OPAS` in `dial_view.cpp`).
 
 Follow-up gotcha in the same fix: the bands' `arc_opa` values must stay
 **>= ~16**. LVGL blends against the RGB565 framebuffer, whose channels carry

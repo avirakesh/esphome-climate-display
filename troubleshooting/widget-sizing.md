@@ -12,7 +12,8 @@ The component **never sets a size on the widget object itself** —
 `ClimateDisplay::set_obj()` just attaches the `DialView`, and the dial
 geometry is hard-coded in `dial_view.cpp`:
 
-- the dial arc is a fixed **420×420** (`DIAL_SIZE`) centered on the widget
+- the dial arc is a fixed **420×420** centered on the widget (today's
+  equivalent: `DialGeometry::dial_size`, 420 at the 480 px design base)
 - every label/card is positioned relative to the **widget's center**
 
 So the layout only looks right when the widget occupies the whole display
@@ -53,7 +54,7 @@ page:
 The config-time half landed first: the widget's `validate()` hook **fails the
 config** when `width` or `height` is not set, with a message naming the fix.
 The scaling half is done too: `DialGeometry` now scales every dimension to
-the widget's box — seeded from the panel at build time and corrected at
+the widget's box — seeded from the 480 px design base and corrected at
 runtime from `LV_EVENT_SIZE_CHANGED` (deferred and debounced; see
 [resize-rebuild-inside-layout-crash.md](resize-rebuild-inside-layout-crash.md))
 — so a px-sized widget renders a working sub-panel dial.
