@@ -122,6 +122,7 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_ambient_brightness(int level) { this->ambient_brightness_ = level; }
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
+  void set_pixel_shift_interval(uint32_t ms) { this->vm_.set_pixel_shift_interval(ms); }
   void set_active_brightness(int level) { this->vm_.set_active_brightness(level); }
   void set_standby_brightness(int level) { this->vm_.set_standby_brightness(level); }
 #ifdef USE_NUMBER

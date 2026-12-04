@@ -26,7 +26,14 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   troubleshooting/led-ring-rail-at-boot-garbles-lcd.md). Same board verified the `rotation:` tilt
 >   compensation (§1): mock-mode JTAG screenshot shows the dial-gap edges shifted exactly +3° with
 >   `rotation: 3.0` — the bench value this unit needs (its glass sits ~3° CCW in the bezel); the 2.1"'s
->   real-HA config awaits its own tuned value.
+>   real-HA config awaits its own tuned value. The same board later showed every-boot "stripes + a ghost
+>   of the dial's digits" with a byte-clean JTAG framebuffer — diagnosed as **LCD image retention** from
+>   hours of static mock content, not a boot/firmware fault
+>   (troubleshooting/ghost-image-after-long-static-display.md); the mitigation is the new
+>   `pixel_shift_interval:` burn-in wiggle (implemented; on-panel proof: a `3s`-interval build captures
+>   byte-equal to the baseline translated exactly (0,2), and the default 1min build captures
+>   byte-identical to it) and the unit itself recovered — ~45 min of a max-backlight color cycle left
+>   the flat dark field perfectly clean.
 >
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
@@ -190,6 +197,24 @@ any input wakes it.
     layer, staged per refresh area; pivot pinned to center), is a per-physical-unit tuning value,
     and costs nothing when unset (codegen emits no setter).
     → [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md)
+  - **Burn-in pixel shift:** the optional `pixel_shift_interval:` option (default **1min**, 0s disables)
+    nudges the whole widget 2 px along a four-step square — a static dial pinned to the same panel
+    cells for hours fatigues the LCD cells into visible image retention (ghost digits + stripes on
+    every later boot, JTAG-clean; the 1.46" bench unit proved this the hard way). The phase is pure
+    in `now` (`ClimateViewModel::pixel_shift`, host-tested; no state to drift); the wiring feeds it
+    to `DialView::set_pixel_shift` every housekeeping tick, equality-gated like every other write.
+    It rides LVGL's translate style (object transform, composes with `rotation:`, no pivot involved,
+    partial refreshes stay area-proportional). The 2 px step is invisible because the page background
+    matches the bake's `#161616` (the light-band fix); screenshot baselines stay valid since the
+    first minute of every session sits at phase (0, 0). Scope: retention is edge-driven and the
+    wiggle breaks edge dwell, not the uniform (invisible) interior aging of wide features; it is a
+    defense against recoverable LCD image retention, not OLED burn-in; standby dimming is the
+    layered second defense (full caveats in the entry's "What the wiggle does — and does not —
+    defend against" section). On windowed-SPI panel classes (`mipi_spi`/`ili9xxx`) keep the widget
+    box a few px clear of the rim (e.g. 352 centered on 360): a phase-change window boundary at
+    the exact rim stresses visible lines on such drivers (verified on the 1.46"; the 2.1"'s
+    RGB-parallel panel has no window boundaries, `100%` stands there).
+    → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **Input: two — rotary and press — drive one selection state machine.** The reference board has a
   rotary encoder and a knob-press switch. The two inputs are interchangeable
   front ends for a single `IDLE` → `HIGHLIGHT` → `SELECTED` state machine (implemented in the pure
@@ -331,7 +356,7 @@ components/
     ├── lvgl_compat.h           # the single aggregation point for LVGL version forks (C++ side)
     ├── climate_display.h/.cpp  # wiring layer: HA subscriptions, service calls, input plumbing
     ├── ha_payload.h/.cpp       # pure HA state-payload parsing (Python-repr lists, float-or-NaN) - host-tested
-    ├── view_model.h/.cpp       # pure state machine: climate state + interaction/standby state + brightness levels + intents
+    ├── view_model.h/.cpp       # pure state machine: climate state + interaction/standby state + brightness levels + pixel-shift phase + intents
     ├── dial_geometry.h/.cpp    # pure geometry: every pixel dimension, scaled from the 480 px design constants
     ├── dial_view.h/.cpp        # the LVGL view: dial arc, temp pip, setpoint handles, labels
     ├── baked_background.h/.cpp # pre-baked state background: RGB565 panel bakes per glow tint + draw-buf lifetime
@@ -342,7 +367,7 @@ components/
 - **Python side (`__init__.py`):** subclass `WidgetType` to register the `climate_display` LVGL widget type.
   Schema takes the climate `entity_id`, the optional inputs `encoder` (a `rotary_encoder` sensor id) and
   `press_button` (a `binary_sensor` id), plus knobs (temp step, min/max, `hvac_modes`, `fan_modes`,
-  `rotation` (tilt compensation, see §1), standby
+  `rotation` (tilt compensation, see §1), `pixel_shift_interval` (burn-in protection, see §1), standby
   `backlight`/`standby_timeout`/`active_brightness`/`standby_brightness` plus the `*_brightness_number`
   bindings (`cv.use_id(number.Number)`) that carry the same levels on the device's own number entities,
   ambient `ambient_light`/`ambient_effect`/`ambient_heat_color`/
@@ -447,7 +472,8 @@ components/
     the idle timeout, the standby timeout (+ the backlight level sync,
     `sync_standby_`/`apply_backlight_`; brightness **number publishes** drive the same sync directly, on
     delivery — both syncs also skip while the component setup pass is still running, see
-    [troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)), the ambient action-LED sync (`sync_ambient_`, equality-gated), the connection poll (1 s) and the deferred dial
+    [troubleshooting/number-publish-in-setup-crashes-light.md](troubleshooting/number-publish-in-setup-crashes-light.md)), the ambient action-LED sync (`sync_ambient_`, equality-gated), the burn-in pixel-shift feed (`ClimateViewModel::pixel_shift(now)` →
+    `DialView::set_pixel_shift`, equality-gated), the connection poll (1 s) and the deferred dial
     rebuild (`DialView::poll_pending_box`), and a separate mock timer
     (1 s) advances the simulated temperature in mock mode (`lv_timer_create(cb, period, user_data)` in LVGL 9.5).
   - **Single-task invariant (load-bearing):** everything the component touches runs on ESPHome's one
@@ -652,6 +678,9 @@ lvgl:
             # rotation: 0                               # optional: tilt compensation, signed degrees
             #                                            # (clockwise +; cancels glass rotated in the
             #                                            # bezel — see troubleshooting entry)
+            # pixel_shift_interval: 1min                # optional: burn-in protection; the whole dial
+            #                                            # nudges 2 px along a 4-step square every
+            #                                            # interval (0s disables; see troubleshooting)
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
@@ -792,6 +821,12 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   of boots** (JTAG framebuffer stays clean — panel-side coupling, non-deterministic); energize it from
   `on_boot priority: -1000` after init + settle delay → 0/5.
   → [troubleshooting/led-ring-rail-at-boot-garbles-lcd.md](troubleshooting/led-ring-rail-at-boot-garbles-lcd.md)
+- **Hours of static content burn into the LCD (image retention)** — every later boot shows stripes + a
+  ghost of the old content on the glass, surviving power cycles, with a byte-clean JTAG framebuffer
+  (saturated fields mask it, a flat dark field reveals the ghost — the diagnostic rule: boot-sequence
+  corruption follows the boot, retention follows the content history). Mitigated by the widget's
+  `pixel_shift_interval:` wiggle (2 px four-step square).
+  → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
   comes as `['off', 'heat', 'cool']` (single quotes). `parse_quoted_list` (host-tested in
@@ -838,6 +873,10 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   A transform style routes the object's **whole subtree** through a layer staged from the refresh area
   (lv_refr.c `layer_get_area`: transformed box ∩ clip, inverse-mapped), so partial refreshes stay
   area-proportional. → [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md)
+- **`translate_x/y` styles (the burn-in `pixel_shift_interval:` nudge) are core in LVGL 9.5/9.6** —
+  same style names on both supported versions, unit is plain pixels, and they compose with
+  `transform_rotation` (same object-transform machinery, no pivot involved) — no `lvgl_compat.h`
+  branch. → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
   against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed fork: 9.6 removed
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format

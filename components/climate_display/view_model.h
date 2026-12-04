@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace esphome::climate_display {
@@ -172,6 +173,18 @@ class ClimateViewModel {
   void set_standby_timeout(uint32_t ms) { this->standby_timeout_ = ms; }
   bool standby() const { return this->standby_; }
 
+  // --- pixel shift (burn-in protection) ---------------------------------------
+
+  /// Nudge the whole widget a couple of pixels every ``ms`` so static content
+  /// never stays pinned to the same panel cells (LCD image retention — see
+  /// troubleshooting/ghost-image-after-long-static-display.md). 0 disables.
+  /// The phase only depends on ``now`` (no state to track): the wiring feeds
+  /// the result to the view every housekeeping tick.
+  void set_pixel_shift_interval(uint32_t ms) { this->pixel_shift_interval_ = ms; }
+  /// The shift offset (px) for the phase ``now`` lands in; (0, 0) when
+  /// disabled. A four-step square: (0,0) → (2,0) → (2,2) → (0,2).
+  std::pair<int16_t, int16_t> pixel_shift(uint32_t now) const;
+
   // --- backlight brightness (0-255 scale, the Home Assistant scale) ------
 
   /// Active (not-standby) level; -1 = unset. Both setters clamp to 0-255
@@ -307,6 +320,8 @@ class ClimateViewModel {
   /// timeout (which is not input).
   uint32_t last_user_input_{0};
   bool standby_{false};
+  /// Pixel-shift cadence (0: disabled) — see pixel_shift().
+  uint32_t pixel_shift_interval_{0};
   /// The optimistic override: the last value committed for the focused
   /// control, shown instead of the (stale) pushed value until a state push
   /// confirms it (every state setter clears the override it confirms), the

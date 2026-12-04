@@ -264,6 +264,23 @@ void DialView::set_rotation(float degrees) {
   lv_obj_set_style_transform_pivot_y(this->parent_, lv_pct(50), 0);
 }
 
+void DialView::set_pixel_shift(int16_t dx, int16_t dy) {
+  // Burn-in pixel shift: nudge the whole widget a couple of pixels so static
+  // content is never pinned to the same panel cells. Uses LVGL's translate
+  // style (part of the object transform, same subtree-layer machinery as the
+  // rotation above but no pivot needed), so it composes with the rotation
+  // tilt compensation and partial refreshes stay area-proportional. Gated
+  // against the last applied offset: a style write always invalidates the
+  // object, and the shift only changes once an interval. Details:
+  // troubleshooting/ghost-image-after-long-static-display.md.
+  if (dx == this->shift_dx_ && dy == this->shift_dy_)
+    return;
+  this->shift_dx_ = dx;
+  this->shift_dy_ = dy;
+  lv_obj_set_style_translate_x(this->parent_, dx, 0);
+  lv_obj_set_style_translate_y(this->parent_, dy, 0);
+}
+
 // --- geometry correction on a resolved box ----------------------------------------
 
 void DialView::on_size_changed_(lv_event_t *event) {

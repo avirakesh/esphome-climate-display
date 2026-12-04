@@ -502,6 +502,19 @@ lvgl:
             # (troubleshooting/display-appears-rotated.md).
             # rotation: 0
 
+            # --- burn-in protection (default shown) ------------------------
+            # The whole dial nudges 2 px along a four-step square every
+            # pixel_shift_interval, so static content never stays pinned to
+            # the same panel cells (LCD image retention - a ghost of the
+            # digits survives even power cycles; see
+            # troubleshooting/ghost-image-after-long-static-display.md).
+            # The nudge is invisible at this config's pairing; 0s disables it.
+            # Scope: retention is edge-driven and the wiggle breaks edge dwell
+            # (a defense against recoverable LCD image retention, not OLED
+            # burn-in); the standby dimming below is the layered second
+            # defense.
+            # pixel_shift_interval: 1min
+
             # --- standby dimming (defaults shown) --------------------------
             # After standby_timeout with no knob input, the backlight
             # dims to standby_brightness. Any input wakes the display and

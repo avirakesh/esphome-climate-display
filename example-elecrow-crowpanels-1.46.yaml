@@ -501,12 +501,18 @@ lvgl:
       widgets:
         - climate_display:
             # --- size (required) ------------------------------------------
-            # The dial scales to this box: 100%/100% fills the panel, px
-            # sizes make a sub-panel dial. Leaving the size unset would
-            # fall back to LVGL's 100x50 and clip the dial, so config
-            # validation rejects a size-less widget.
-            width: 100%
-            height: 100%
+            # The dial scales to this box; px sizes make a sub-panel dial.
+            # Leaving the size unset would fall back to LVGL's 100x50 and
+            # clip the dial, so config validation rejects a size-less widget.
+            # 352 rather than 100%: this panel class (windowed SPI updates)
+            # shows thin grey lines where a partial-update window boundary
+            # lands exactly on the rim, and the burn-in wiggle's phase
+            # changes move such a boundary with them. 4 px of margin keeps
+            # every phase clear of the rim (the ~2% dial shrink is not
+            # visible) - see troubleshooting/ghost-image-after-long-static-display.md.
+            width: 352
+            height: 352
+            align: CENTER
 
             # --- what it shows (required) ---------------------------------
             # The climate entity to show and control.
@@ -545,6 +551,19 @@ lvgl:
             # (troubleshooting/display-appears-rotated.md). The unit this
             # config was verified on needed 3.0.
             # rotation: 0
+
+            # --- burn-in protection (default shown) ------------------------
+            # The whole dial nudges 2 px along a four-step square every
+            # pixel_shift_interval, so static content never stays pinned to
+            # the same panel cells (LCD image retention - a ghost of the
+            # digits survives even power cycles; see
+            # troubleshooting/ghost-image-after-long-static-display.md).
+            # The nudge is invisible at this config's pairing; 0s disables it.
+            # Scope: retention is edge-driven and the wiggle breaks edge dwell
+            # (a defense against recoverable LCD image retention, not OLED
+            # burn-in); the standby dimming below is the layered second
+            # defense.
+            # pixel_shift_interval: 1min
 
             # --- standby dimming (defaults shown) --------------------------
             # After standby_timeout with no knob input, the backlight

@@ -107,6 +107,7 @@ CONF_HVAC_MODES = "hvac_modes"
 CONF_MAX_TEMPERATURE = "max_temperature"
 CONF_MIN_TEMPERATURE = "min_temperature"
 CONF_MOCK = "mock"
+CONF_PIXEL_SHIFT_INTERVAL = "pixel_shift_interval"
 CONF_PRESS_BUTTON = "press_button"
 CONF_ROTATION = "rotation"
 CONF_SCREENSHOT_AFTER = "screenshot_after"
@@ -208,6 +209,12 @@ SCHEMA = {
     # platform's own rotation option (see _rotation; details in
     # troubleshooting/display-appears-rotated.md).
     cv.Optional(CONF_ROTATION, default=0.0): _rotation,
+    # Burn-in pixel shift: every pixel_shift_interval the whole widget is
+    # nudged 2 px along a four-step square, so static dial content is never
+    # pinned to the same panel cells (LCD image retention - see
+    # troubleshooting/ghost-image-after-long-static-display.md). 0s disables.
+    cv.Optional(CONF_PIXEL_SHIFT_INTERVAL, default="1min"):
+        cv.positive_time_period_milliseconds,
     # Standby: after standby_timeout without encoder/press input the
     # backlight light drops to standby_brightness; any input wakes and
     # restores. Without "backlight" (a light entity driving the panel
@@ -400,6 +407,7 @@ class ClimateDisplayWidget(WidgetType):
             lv_add(var.set_ambient_heat_color(config[CONF_AMBIENT_HEAT_COLOR]))
             lv_add(var.set_ambient_cool_color(config[CONF_AMBIENT_COOL_COLOR]))
         lv_add(var.set_standby_timeout(config[CONF_STANDBY_TIMEOUT]))
+        lv_add(var.set_pixel_shift_interval(config[CONF_PIXEL_SHIFT_INTERVAL]))
         # Levels: the static values first, then the number entities that
         # carry the same levels (the widget listens to those locally, so a
         # slider move or the entity's own setup() publish drives the level

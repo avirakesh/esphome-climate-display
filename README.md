@@ -172,6 +172,11 @@ lvgl:
             #                       # the entity exposes fan modes)
             # rotation: 0           # tilt compensation, signed degrees
             #                       # (clockwise +) - see the notes
+            # pixel_shift_interval: 1min  # burn-in protection: the dial nudges
+            #                       # 2 px along a 4-step square every interval
+            #                       # (0s disables); invisible at the reference
+            #                       # pairing, it keeps static content from
+            #                       # burning into the panel
             # standby_timeout: 5min # 0s disables standby
             # standby_brightness: 51    # 0-255 int
             # active_brightness:        # unset: the light keeps its own
@@ -209,6 +214,19 @@ Notes:
   degrees, clockwise positive — a counter-clockwise-tilted glass takes a positive value — and
   defaults to 0. Tune it by eye on your own panel; every unit sits slightly differently.
   Details: [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md).
+- **Burn-in protection** (`pixel_shift_interval`). LCD cells fatigue where the same content sits for
+  hours — a static dial eventually leaves visible stripes and a ghost of itself on every later boot.
+  The widget therefore nudges the whole dial 2 px along a four-step square every
+  `pixel_shift_interval` (default 1 min; `0s` disables). It is invisible in practice — the page
+  background matches the dial's own dark color — and it composes with `rotation`.
+  Honest scope: retention is edge-driven, and the wiggle breaks edge dwell; interiors of wide
+  solid features keep their (uniform, invisible) aging, and this defends against recoverable
+  LCD image retention — it is not an OLED-burn-in guarantee. Keep standby enabled (the panel
+  then also dims to its standby level when idle, which is a big part of the defense); for
+  long unattended static displays, consider a shorter interval or a lower standby brightness.
+  If retention has already happened, a full-screen color-cycle at max backlight recovers the
+  panel.
+  Details: [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md).
 - **Brightness levels** (`active_brightness` / `standby_brightness`). These are absolute
   integers 0–255. A static `standby_brightness` higher than `active_brightness` is rejected at
   config validation. To adjust the levels live, bind number entities of the device itself with

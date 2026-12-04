@@ -236,6 +236,26 @@ void ClimateViewModel::tick(uint32_t now) {
   }
 }
 
+// --- pixel shift (burn-in protection) ----------------------------------------
+
+namespace {
+
+// Nudge distance and the four-step square the phase walks. 2 px is enough to
+// move glyph edges off their retention cells at these panel sizes while
+// staying invisible against the matching page background.
+constexpr int16_t PIXEL_SHIFT_PX = 2;
+constexpr std::pair<int16_t, int16_t> PIXEL_SHIFT_PHASES[4] = {
+    {0, 0}, {PIXEL_SHIFT_PX, 0}, {PIXEL_SHIFT_PX, PIXEL_SHIFT_PX}, {0, PIXEL_SHIFT_PX},
+};
+
+}  // namespace
+
+std::pair<int16_t, int16_t> ClimateViewModel::pixel_shift(uint32_t now) const {
+  if (this->pixel_shift_interval_ == 0)
+    return {0, 0};
+  return PIXEL_SHIFT_PHASES[(now / this->pixel_shift_interval_) % 4];
+}
+
 // --- interaction state -----------------------------------------------------------
 
 ControlOrder ClimateViewModel::control_order() const {

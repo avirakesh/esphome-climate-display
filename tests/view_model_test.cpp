@@ -558,6 +558,32 @@ static void test_setpoint_source_initial_and_nan() {
   CHECK(vm.setpoint_source(ecd::Control::TARGET) == ecd::SetpointSource::NONE);
 }
 
+// --- pixel shift (burn-in protection): a 2 px four-step square per -------
+// --- interval, pure in ``now``, disabled at interval 0 --------------------
+
+static void test_pixel_shift_square_and_disable() {
+  // (packed as dx*100+dy to keep the CHECK macro's comma-free habit)
+  auto shift = [](const ecd::ClimateViewModel &vm, uint32_t now) {
+    const auto p = vm.pixel_shift(now);
+    return static_cast<int>(p.first) * 100 + p.second;
+  };
+  ecd::ClimateViewModel vm;
+  // Unset (the model default; codegen always sets the config value): off.
+  CHECK(shift(vm, 1000000) == 0);
+  vm.set_pixel_shift_interval(60000);
+  // The phase is (now / interval) % 4 walking (0,0) -> (2,0) -> (2,2) -> (0,2).
+  CHECK(shift(vm, 0) == 0);
+  CHECK(shift(vm, 59999) == 0);
+  CHECK(shift(vm, 60000) == 200);
+  CHECK(shift(vm, 120000) == 202);
+  CHECK(shift(vm, 180000) == 2);
+  CHECK(shift(vm, 240000) == 0);  // cycle
+  // A long-running device keeps cycling (no state to drift).
+  CHECK(shift(vm, 4020000) == 2);
+  vm.set_pixel_shift_interval(0);  // 0s disables
+  CHECK(shift(vm, 4020000) == 0);
+}
+
 int main() {
   test_mode_push_mid_adjust_drops_optimistic();
   test_mode_push_to_setpointless_mode_drops_adjust();
@@ -574,6 +600,7 @@ int main() {
   test_standby_press_wake_reanchors();
   test_standby_wake_forces_idle_mid_interaction();
   test_standby_disabled_and_state_pushes_no_reset();
+  test_pixel_shift_square_and_disable();
   test_brightness_levels();
   test_standby_brightness_never_exceeds_active();
   test_heat_cool_pair_clamps_below_high();

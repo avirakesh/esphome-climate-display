@@ -26,6 +26,11 @@ class DialView {
   /// by signed degrees, clockwise positive, to cancel a glass seated a few
   /// degrees off in its bezel. Only called for a non-zero rotation.
   void set_rotation(float degrees);
+  /// Nudge the whole widget by (dx, dy) px — the burn-in pixel shift (see
+  /// ClimateViewModel::pixel_shift). Style translation (same transform-style
+  /// machinery as the rotation tilt compensation, no pivot involved), gated
+  /// against the last applied offset because style setters always refresh.
+  void set_pixel_shift(int16_t dx, int16_t dy);
   /// Apply a center-stack font (may arrive after attach); the stack re-lays
   /// out the temperature group. The view re-renders (a font can move text).
   void apply_font(const font::Font *font);
@@ -154,6 +159,9 @@ class DialView {
   void render_focus_(const ClimateViewModel &vm, const std::string &mode) const;
 
   lv_obj_t *parent_{nullptr};
+  /// Last pixel-shift offsets applied to the parent (gating cache).
+  int16_t shift_dx_{0};
+  int16_t shift_dy_{0};
   /// The latest box from LV_EVENT_SIZE_CHANGED (0: none pending) and the
   /// previous poll's: the rebuild fires only on a value stable across a
   /// poll, because boot-time layout passes report transient sizes and

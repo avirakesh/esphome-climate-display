@@ -163,6 +163,10 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
   auto *self = static_cast<ClimateDisplay *>(lv_timer_get_user_data(timer));
   const uint32_t now = millis();
   self->vm_.tick(now);
+  // Burn-in pixel shift: the view model owns the phase (pure in ``now``),
+  // the view applies it (equality-gated - it only moves once per interval).
+  const auto shift = self->vm_.pixel_shift(now);
+  self->dial_.set_pixel_shift(shift.first, shift.second);
   // Standby entry is observed here; wake usually lands earlier, from the
   // input handlers.
   self->sync_standby_();
