@@ -18,11 +18,12 @@ constexpr const char *TAG = "climate_display.dial";
 /// The wash's opacity at the very center; it fades linearly to 0 at
 /// DialGeometry::glow_reach. This is a color/styling constant, not a pixel
 /// dimension, so it lives here next to the tint table rather than in the
-/// geometry. The old nested-disk recipe kept every *disk* opacity >= ~16
-/// because LVGL's RGB565 arc blending rounds small steps away
-/// (troubleshooting/glow-bands-invisible-low-opa.md); the per-pixel blend
-/// below dithers the faint tail instead, so low alphas render fine.
-constexpr uint16_t GLOW_CENTER_OPA = 189;  // ~74%, the old stack's center alpha
+/// geometry. A touch above the old nested-disk stack's center alpha (~74%) -
+/// the per-pixel recipe made the wash read thinner than intended. The old
+/// recipe's >= ~16 per-disk opacity floor
+/// (troubleshooting/glow-bands-invisible-low-opa.md) does not apply: the
+/// per-pixel blend dithers the faint tail instead, so low alphas render fine.
+constexpr uint16_t GLOW_CENTER_OPA = 210;  // ~82% at the center
 
 /// The 4x4 Bayer matrix for ordered dithering of the RGB565 encode: the
 /// glow's smooth falloff moves each channel by well under one 565 step per

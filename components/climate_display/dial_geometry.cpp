@@ -87,8 +87,8 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
 
   // The state glow: a central wash fading linearly to nothing (the bake
   // computes it per pixel - see baked_background.cpp). The design reach of
-  // 140 stops well short of the track's inner edge (188 at the design base).
-  g.glow_reach = std::max<int32_t>(1, scaled(140, base));
+  // 160 still stops short of the track's inner edge (188 at the design base).
+  g.glow_reach = std::max<int32_t>(1, scaled(160, base));
 
   return g;
 }

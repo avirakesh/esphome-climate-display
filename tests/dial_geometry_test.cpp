@@ -47,7 +47,7 @@ static void test_design_base_exact() {
   CHECK(g.outline_highlight_card_w == 2 && g.outline_highlight_card_pad == 2);
   CHECK(g.outline_highlight_handle_w == 3 && g.outline_highlight_handle_pad == 2);
   CHECK(g.pill_h == 28 && g.pill_radius == 14 && g.pill_pad == 6 && g.pill_top_y == 8);
-  CHECK(g.glow_reach == 140);
+  CHECK(g.glow_reach == 160);
 }
 
 // The glow: reach scales with the base and must stop short of the track's
@@ -57,7 +57,7 @@ static void test_design_base_exact() {
 // at every real panel size, not just the design base.
 static void test_design_base_glow() {
   const ecd::DialGeometry g = ecd::DialGeometry::from_base(480);
-  CHECK(g.glow_reach == 140);
+  CHECK(g.glow_reach == 160);
   CHECK(g.glow_reach < g.ring_radius - g.ring_width / 2);
   for (int32_t base = 64; base <= 720; base += 8) {
     const ecd::DialGeometry s = ecd::DialGeometry::from_base(base);
@@ -87,7 +87,7 @@ static void test_half_scale() {
   CHECK(g.action_y == -43);  // -87 / 2 truncates toward zero
   CHECK(g.target_y == 44);
   CHECK(g.action_ink_gap == 20 && g.target_ink_gap == 22);
-  CHECK(g.glow_reach == 70);  // scaled(140, 240)
+  CHECK(g.glow_reach == 80);  // scaled(160, 240)
 }
 
 // --- Sub-design bases: focus-outline strokes keep the design width ---
@@ -168,7 +168,7 @@ static void test_from_box_non_square() {
   CHECK(g.dial_size == 350);  // 420 scaled by 400
   CHECK(g.ring_width == 18);
   CHECK(g.ring_radius == 166);  // (350 - 18) / 2
-  CHECK(g.glow_reach == 116);  // scaled(140, 400)
+  CHECK(g.glow_reach == 133);  // scaled(160, 400) truncates
   // Orientation does not matter: only the bake box swaps with a 90-degree turn.
   const ecd::DialGeometry r = ecd::DialGeometry::from_box(400, 480);
   CHECK(r.base == g.base && r.dial_size == g.dial_size && r.glow_reach == g.glow_reach);
