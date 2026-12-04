@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "esphome/components/lvgl/lvgl_esphome.h"
 
 #include "dial_geometry.h"
@@ -7,10 +9,10 @@
 namespace esphome::climate_display {
 
 /// The dial's pre-baked state background: the dark panel fill, the
-/// state-glow center wash (a stack of nested solid-fill disks - brightest
-/// at the panel center; a true full-panel radial gradient blows the task
-/// watchdog) and the dial track, baked into one RGB565 draw buf per glow
-/// tint (PSRAM) and shown through one canvas.
+/// state-glow center wash (computed per pixel into the bake: a linear alpha
+/// falloff from the panel center to glow_reach, dithered against RGB565
+/// banding - see baked_background.cpp) and the dial track, baked into one
+/// RGB565 draw buf per glow tint (PSRAM) and shown through one canvas.
 /// Variant 0 (plain) bakes at attach, glow variants lazily on first use.
 /// Live bands would be re-drawn by every partial refresh (their boxes
 /// intersect any dirty rect); a canvas swap is a pointer assignment. The
@@ -66,6 +68,10 @@ class BakedBackground {
   /// Bake one variant into a fresh RGB565 draw buf and point the canvas at
   /// it (variant index = glow tint index + 1; 0 is the plain panel).
   void bake_(int variant);
+
+  /// Write the glow wash for ``tint`` around the box center out to
+  /// glow_reach, blending per pixel straight into a freshly baked ``buf``.
+  void paint_glow_(lv_draw_buf_t *buf, lv_color_t tint);
 
   lv_obj_t *canvas_{nullptr};
   const DialGeometry *geom_{nullptr};

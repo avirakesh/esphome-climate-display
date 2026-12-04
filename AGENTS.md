@@ -147,8 +147,8 @@ any input wakes it.
     on an upgrade that moves a symbol, and the first thing to fix; every firmware-side LVGL version
     fork is aggregated in its C++ mirror `lvgl_compat.h`.
   - Open: a multi-version config+compile matrix certifying the line (option D); new `lvgl_compat.h`
-    branches at each observed LVGL API fork (the 9.5→9.6 ones — flag setters, RGB565 byte order — are
-    in); and a "works with ESPHome …" statement in the README/example configs.
+    branches at each observed LVGL API fork (the 9.5→9.6 ones — flag setters, RGB565 byte order,
+    `lv_color_t` channel access — are in); and a "works with ESPHome …" statement in the README/example configs.
 - **UI: a Material-3-style radial thermostat.**
   - **The dial:** a 270° temperature dial with setpoint handles (one handle in `heat`/`cool`, low and high
     handles in `heat_cool`, none in the setpoint-less modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
@@ -158,13 +158,16 @@ any input wakes it.
     when the HVAC action is heating/cooling/drying/fan, a soft wash tints the dial's center behind the
     center stack, brightest at the panel center and fading to nothing just inside the ring (heating
     red `#883F35`, cooling blue `#095677`, drying amber, fan light grey `#9E9E9E`; hidden for
-    idle/off/unknown). It is drawn as nested solid-fill disks with stacked opacities — a true
-    full-panel radial gradient blows the
-    task watchdog
-    ([troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md))
-    — and the whole background (panel fill + glow + dial track) is pre-baked into one RGB565 image per
-    glow variant, shown through a canvas: live full-panel arcs make interaction sluggish (every partial
-    refresh re-draws them).
+    idle/off/unknown). The bake computes it **per pixel** straight into the RGB565 buffer: a linear
+    alpha falloff from the center to `glow_reach`, re-encoded with 4×4 Bayer ordered dithering so the
+    faint tail doesn't band on the 565 grid. (A *live* radial-gradient object instead trips the task
+    watchdog, and the first recipe — stacked solid-fill disks — showed a visible concentric staircase;
+    both are why the falloff is baked:
+    [troubleshooting/full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md).
+    The whole background — panel fill + glow + dial track — is one RGB565 image per glow variant, shown
+    through a canvas: live full-panel arcs make interaction sluggish (every partial refresh re-draws
+    them). Bake staging: fill, flush the layer, glow pass, then the track — queued canvas layer tasks
+    only run at `lv_canvas_finish_layer`, so direct pixel writes must sit between flushed passes.)
   - **The center stack** (per the reference screenshot in `config/`): the HVAC action above the current
     temperature (large digits, with the smaller decimal digit and the °C unit stacked in a right-hand
     column, ink-aligned via the font's glyph metrics), and the target (or the low–high range,
@@ -384,7 +387,8 @@ components/
     upgrade moves an internals symbol, that file is the only place that fails and the first thing to
     update; never import LVGL's private modules directly elsewhere (internals-report option B). The
     C++ side has the same seam: **`lvgl_compat.h`** aggregates every bundled-LVGL version fork
-    (currently the flag-setter helpers and `rgb565_data_swapped`) — never `#if` on the LVGL version
+    (currently the flag-setter helpers, `rgb565_data_swapped` and the `color_red/green/blue`
+    channel getters) — never `#if` on the LVGL version
     in the view/wiring files.
   - A **bare `climate_display:` top-level section** is required in the user's YAML: the external-components
     loader only imports the module when its domain is a top-level config key, and the import is what
@@ -421,7 +425,9 @@ components/
     rounded rectangles in the dial's bottom gap) and renders the view-model
     state, delegating two extractions to collaborators: the pre-baked state
     background (a **`BakedBackground`**, `baked_background.h/.cpp`:
-    panel fill, state-glow bands and dial track, baked into one PSRAM RGB565
+    panel fill, a per-pixel state-glow falloff (linear alpha to
+    `glow_reach`, Bayer-dithered RGB565 re-encode) and dial track, baked
+    into one PSRAM RGB565
     draw buf per glow variant and shown through one canvas as the parent's
     first child — the plain variant bakes at attach as the guaranteed base,
     the heat/cool/dry bakes are lazy on first use so the eager PSRAM cost
@@ -702,10 +708,12 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   asserts `r_end != 0` and crash-loops the render pass.
   → [radial-gradient-zero-end-radius.md](troubleshooting/radial-gradient-zero-end-radius.md)
 - A **full-panel radial gradient trips the task watchdog** (per-pixel blend over 480×480 exceeds the
-  5 s loopTask budget) — the state glow is a stack of nested solid-fill disks baked into the background
-  image instead. → [full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md)
+  5 s loopTask budget) — the state glow is instead computed per pixel once, into the baked background
+  image (a live object never re-pays it; a direct buffer pass cannot trip the render pass).
+  → [full-panel-radial-gradient-watchdog.md](troubleshooting/full-panel-radial-gradient-watchdog.md)
 - **Arc/blend opacities below ~16 render as nothing** on the RGB565 panel (5–6-bit channel
-  quantization; no accumulation across stacked bands) — glow disks keep `arc_opa` ≥ ~16.
+  quantization; no accumulation across stacked bands) — the historical disk-recipe constraint; the
+  per-pixel glow bake sidesteps it by dithering the faint tail itself.
   → [glow-bands-invisible-low-opa.md](troubleshooting/glow-bands-invisible-low-opa.md)
 - **The ST7701S init must match the vendor command-for-command** — the page-10h timing registers
   (`0xC0`/`0xC1`/`0xC2`) place the image in the gate window; omit them and the UI shifts up on the
@@ -878,9 +886,11 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   `transform_rotation` (same object-transform machinery, no pivot involved) — no `lvgl_compat.h`
   branch. → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
-  against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed fork: 9.6 removed
+  against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed forks: 9.6 removed
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format
-  (`LV_COLOR_FORMAT_RGB565_SWAPPED`), which silently breaks `#ifdef`-based swap detection.
+  (`LV_COLOR_FORMAT_RGB565_SWAPPED`), which silently breaks `#ifdef`-based swap detection; and 9.6
+  reworked `lv_color_t` from an RGB565 union (`.ch` 5/6/5 bitfields) to an RGB888 struct
+  (`.red/.green/.blue`) — channel reads go through `lvgl_compat.h`'s `color_red/green/blue`.
   → [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
 - **The 2026.11.x config-dump `transparency_key` redaction warning is upstream noise** (2026.11.1):
   `esphome config`/`compile` dumps redact any line whose key matches `*_(password|key|psk|ssid)` via a

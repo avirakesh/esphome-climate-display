@@ -27,19 +27,28 @@ API.
 
 ## Fix
 
-Drop the gradient object and fake the gradient with geometry the SW renderer
-handles cheaply: **concentric solid-fill arcs** (`lv_arc` full
-circles, `arc_width` ramping, `arc_opa` stacked). Solid-color blends are a
-fast path; eight full circles cost microseconds. See `BakedBackground::bake_()`
-in `baked_background.cpp` (today's glow: nested disks, radii from
-`DialGeometry::glow_disk_radius`, opacities from `GLOW_DISK_OPAS` in the same
-file; the technique is identical to the edge vignette this fix replaced).
+Drop the gradient object and move the tint computation out of the render
+pass. The glow today is neither a live object nor a gradient primitive:
+`BakedBackground::paint_glow_()` (`baked_background.cpp`) computes the
+radial falloff **per pixel once, straight into the bake's RGB565 buffer**
+(linear alpha to `glow_reach`, Bayer-dithered re-encode) — one integer pass
+at bake time, zero per-frame cost.
 
-Follow-up gotcha in the same fix: the bands' `arc_opa` values must stay
+Interim recipe (kept for the technique): when the glow *was* drawn by LVGL's
+renderer, it was faked with **concentric solid-fill arcs** (`lv_arc` full
+circles, `arc_width` ramping, `arc_opa` stacked) — solid-color blends are a
+fast path; eight full circles cost microseconds. That recipe survived as the
+bake's arc draws until the disk staircase itself became visible, and the
+per-pixel pass replaced it.
+
+Follow-up gotcha in that interim fix: the bands' `arc_opa` values had to stay
 **>= ~16**. LVGL blends against the RGB565 framebuffer, whose channels carry
 only 5–6 bits; a 4–8% blend of the glow tint onto the dark background rounds
 back to the destination and the band silently never appears (verified on
-hardware: bands at opa 6–20 rendered as pure background).
+hardware: bands at opa 6–20 rendered as pure background). The per-pixel bake
+is not subject to that floor — it dithers its own faint tail — but see
+[glow-bands-invisible-low-opa.md](glow-bands-invisible-low-opa.md) for the
+renderer-side rule.
 
 ## Prevention
 
@@ -49,5 +58,5 @@ hardware: bands at opa 6–20 rendered as pure background).
   right after a rendering change, suspect a per-frame draw cost regression,
   not the state machine.
 - On ESPHome/LVGL upgrades: re-check whether a GPU/dma2d-backed gradient path
-  or a faster SW gradient blend lands for esp32s3; if so, the band
-  approximation in `DialView` can go back to a real gradient.
+  or a faster SW gradient blend lands for esp32s3; if so, the bake's manual
+  falloff pass can go back to a real gradient primitive.

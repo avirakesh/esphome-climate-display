@@ -44,6 +44,22 @@ inline void set_scrollable(lv_obj_t *obj, bool en) {
 }
 #endif
 
+// --- lv_color_t channels --------------------------------------------------------
+
+// 9.6 reworked lv_color_t from an RGB565 union (.ch 5/6/5 bitfields, so
+// lv_color_make keeps 5/6/5 bits per channel) into a plain RGB888 struct
+// (.red/.green/.blue uint8_t). These return 8-bit channels on both - used
+// by the glow bake's per-pixel blend (baked_background.cpp).
+#if LV_VERSION_CHECK(9, 6, 0)
+inline uint8_t color_red(lv_color_t c) { return c.red; }
+inline uint8_t color_green(lv_color_t c) { return c.green; }
+inline uint8_t color_blue(lv_color_t c) { return c.blue; }
+#else
+inline uint8_t color_red(lv_color_t c) { return static_cast<uint8_t>(c.ch.red << 3); }
+inline uint8_t color_green(lv_color_t c) { return static_cast<uint8_t>(c.ch.green << 2); }
+inline uint8_t color_blue(lv_color_t c) { return static_cast<uint8_t>(c.ch.blue << 3); }
+#endif
+
 // --- RGB565 byte order (the screenshot capture path) ----------------------------
 
 // Whether lv_snapshot_take's RGB565 draw buf holds low-byte-first pixels.

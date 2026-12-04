@@ -45,9 +45,11 @@ const lv_color_t COOL_COLOR = lv_color_make(0x09, 0x56, 0x77);
 const lv_color_t DRY_GLOW_COLOR = lv_color_make(0x7A, 0x58, 0x1E);
 /// The fan action's glow tint (a light neutral grey; the ambient LEDs
 /// deliberately stay off for fan - they read heat/cool only). The green
-/// channel sits ~13 below red/blue: the stacked 565-blend of the glow disks
-/// lifts green on this panel (the plain background itself renders
-/// (16,20,16)), and the compensation makes the wash read neutral grey.
+/// channel sits ~13 below red/blue: this panel renders dark neutral pixels
+/// green-lifted (the plain background itself reads (16,20,16) in a JTAG
+/// screenshot), and the compensation keeps the wash reading neutral grey.
+/// Tuned under the old stacked-disk recipe; if a fan wash ever reads warm
+/// (or cool) on the bench, this is the knob to re-trim.
 const lv_color_t FAN_GLOW_COLOR = lv_color_make(0x9E, 0x8F, 0x9E);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);

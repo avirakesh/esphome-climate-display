@@ -1,5 +1,8 @@
 #include "baked_background.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "esphome/core/log.h"
 
 #include "lvgl_compat.h"
@@ -12,15 +15,20 @@ namespace {
 // bake/rescale/failure lines read as one story in the console.
 constexpr const char *TAG = "climate_display.dial";
 
-/// The glow's nested-disk opacities: the radii are geometry
-/// (DialGeometry::glow_disk_radius), the opacities are not a pixel dimension
-/// so they live here - largest disk dimmest, smallest brightest, so the
-/// stacked wash peaks at the panel center. Each stays >= ~16 because the
-/// RGB565 blend rounds smaller steps away
-/// (troubleshooting/glow-bands-invisible-low-opa.md), and stacked disks beat
-/// a true full-panel radial gradient because that trips the task watchdog
-/// (troubleshooting/full-panel-radial-gradient-watchdog.md).
-const lv_opa_t GLOW_DISK_OPAS[DialGeometry::GLOW_DISK_COUNT] = {18, 24, 30, 36, 42, 48, 54, 60};
+/// The wash's opacity at the very center; it fades linearly to 0 at
+/// DialGeometry::glow_reach. This is a color/styling constant, not a pixel
+/// dimension, so it lives here next to the tint table rather than in the
+/// geometry. The old nested-disk recipe kept every *disk* opacity >= ~16
+/// because LVGL's RGB565 arc blending rounds small steps away
+/// (troubleshooting/glow-bands-invisible-low-opa.md); the per-pixel blend
+/// below dithers the faint tail instead, so low alphas render fine.
+constexpr uint16_t GLOW_CENTER_OPA = 189;  // ~74%, the old stack's center alpha
+
+/// The 4x4 Bayer matrix for ordered dithering of the RGB565 encode: the
+/// glow's smooth falloff moves each channel by well under one 565 step per
+/// pixel, and without dithering those sub-step gradients quantize into
+/// visible bands of identical values.
+constexpr uint8_t GLOW_DITHER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
 }  // namespace
 
@@ -119,9 +127,13 @@ void BakedBackground::bake_(int variant) {
   }
   this->bufs_[variant] = buf;
 
-  // Draw the panel into it through a layer bound to the canvas:
-  // fill -> glow disks -> dark dial track (the zone arcs/handles/labels stay
-  // live objects drawn on top of the canvas).
+  // Draw the panel into it: fill -> glow -> dial track (the zone
+  // arcs/handles/labels stay live objects drawn on top of the canvas).
+  // The glow is a direct pixel pass rather than a layer draw, and that
+  // dictates the staging: queued layer tasks only run when finish_layer
+  // flushes them, so the fill must be flushed before the glow writes and
+  // the track drawn after it (its correct z-order at degenerate scales
+  // where glow_reach could touch the ring).
   lv_canvas_set_draw_buf(this->canvas_, buf);
   lv_layer_t layer;
   lv_canvas_init_layer(this->canvas_, &layer);
@@ -132,27 +144,17 @@ void BakedBackground::bake_(int variant) {
   bg.bg_color = this->style_.bg;
   bg.bg_opa = LV_OPA_COVER;
   lv_draw_rect(&layer, &bg, &whole);
+  lv_canvas_finish_layer(this->canvas_, &layer);
 
+  if (variant > 0)  // variant 0: plain, no glow
+    this->paint_glow_(buf, this->style_.glow_tints[variant - 1]);
+
+  // The dark track (baked: it never changes).
+  lv_canvas_init_layer(this->canvas_, &layer);
   lv_draw_arc_dsc_t arc;
   lv_draw_arc_dsc_init(&arc);
   arc.center.x = this->geom_->panel_w / 2;
   arc.center.y = this->geom_->panel_h / 2;
-  arc.start_angle = 0;
-  arc.end_angle = 360;  // full circle
-  arc.rounded = false;
-  if (variant > 0) {  // variant 0: plain, no glow disks
-    arc.color = this->style_.glow_tints[variant - 1];
-    for (int i = 0; i < DialGeometry::GLOW_DISK_COUNT; i++) {
-      // A filled disk: an arc whose width equals its radius has inner
-      // radius 0 (LVGL clamps width to the radius). Nested largest-first,
-      // smallest brightest last - the center gets the whole stack.
-      arc.radius = this->geom_->glow_disk_radius[i];
-      arc.width = this->geom_->glow_disk_radius[i];
-      arc.opa = GLOW_DISK_OPAS[i];
-      lv_draw_arc(&layer, &arc);
-    }
-  }
-  // The dark track (baked: it never changes).
   arc.color = this->style_.track;
   arc.opa = LV_OPA_COVER;
   arc.radius = this->geom_->dial_size / 2;
@@ -171,6 +173,70 @@ void BakedBackground::bake_(int variant) {
     // unreachable — free it, after the re-point, never before.
     lv_draw_buf_destroy(this->canvas_stale_buf_);
     this->canvas_stale_buf_ = nullptr;
+  }
+}
+
+// The state glow, computed per pixel straight into the bake buffer: color
+// = base + (tint - base) * alpha(d), alpha falling linearly from
+// GLOW_CENTER_OPA at the center to 0 at glow_reach. Writing the pixels
+// directly replaces LVGL's stacked solid-fill disks - the disk staircase
+// showed as visible concentric rings once the bake moved to the dial center,
+// while a per-pixel falloff is exact, smooth (with dithering), and cheap:
+// one integer pass over the ~pi*reach^2 disk, once per variant per box -
+// unlike the live full-panel gradient it never touches (and never can
+// trip) the render pass (troubleshooting/full-panel-radial-gradient-watchdog.md).
+void BakedBackground::paint_glow_(lv_draw_buf_t *buf, lv_color_t tint) {
+  const int32_t w = this->geom_->panel_w;
+  const int32_t h = this->geom_->panel_h;
+  const int32_t cx = w / 2;
+  const int32_t cy = h / 2;
+  const int32_t reach = this->geom_->glow_reach;
+  const uint32_t reach2 = static_cast<uint32_t>(reach) * reach;
+  // In-place blend: every pixel is read once, then written.
+  uint16_t *buf_px = reinterpret_cast<uint16_t *>(buf->data);
+  const uint32_t stride_px = buf->header.stride / sizeof(uint16_t);
+  // The tint is loop-invariant: decode it to 8-bit channels once.
+  const uint32_t tint_r = color_red(tint), tint_g = color_green(tint), tint_b = color_blue(tint);
+
+  // The wash radiates from the box center (the old disk stack's peak sat
+  // there); everything outside reach keeps the base color.
+  for (int32_t y = std::max<int32_t>(0, cy - reach); y <= std::min<int32_t>(h - 1, cy + reach); y++) {
+    const int32_t dy = y - cy;
+    for (int32_t x = std::max<int32_t>(0, cx - reach); x <= std::min<int32_t>(w - 1, cx + reach); x++) {
+      const int32_t dx = x - cx;
+      const uint32_t d2 = static_cast<uint32_t>(dx * dx + dy * dy);
+      if (d2 > reach2)
+        continue;
+      // Linear falloff on the true distance. One sqrtf per pixel over a
+      // ~pi*reach^2 disk, once per variant per box, is negligible - and
+      // +-0.5 px of distance rounding only moves alpha by <1%.
+      const int32_t d = static_cast<int32_t>(sqrtf(static_cast<float>(d2)) + 0.5f);
+      const uint32_t alpha = GLOW_CENTER_OPA * (reach - d) / reach;
+      if (alpha == 0)
+        continue;
+      // Decode the base pixel (the panel fill: the track is baked after the
+      // glow and reach stops short of it, so inside reach this is always
+      // the plain background) from RGB565 to 8-bit channels.
+      uint16_t *px = buf_px + static_cast<uint32_t>(y) * stride_px + x;
+      const uint32_t r5 = (static_cast<uint32_t>(*px) >> 11) & 0x1F, g6 = (*px >> 5) & 0x3F,
+                     b5 = *px & 0x1F;
+      const uint32_t base_r = (r5 << 3) | (r5 >> 2), base_g = (g6 << 2) | (g6 >> 4),
+                     base_b = (b5 << 3) | (b5 >> 2);
+      // alpha + (256 - alpha) = 256, so the weighted mean is a clean >> 8.
+      const uint32_t r8 = (base_r * (256 - alpha) + tint_r * alpha) >> 8;
+      const uint32_t g8 = (base_g * (256 - alpha) + tint_g * alpha) >> 8;
+      const uint32_t b8 = (base_b * (256 - alpha) + tint_b * alpha) >> 8;
+      // Re-encode to RGB565 with ordered dithering: adding a 4x4 Bayer
+      // threshold (mean at the channel's rounding midpoint) before the
+      // shift turns each sub-step gradient slice into a fine checkered
+      // average instead of a band of identical values. The clamps catch
+      // threshold overshoot.
+      const uint32_t thr = GLOW_DITHER[(y & 3) * 4 + (x & 3)];
+      const uint32_t dr = std::min<uint32_t>(31, std::min<uint32_t>(248 + 7, r8 + (thr >> 1)) >> 3);
+      const uint32_t dg = std::min<uint32_t>(63, std::min<uint32_t>(252 + 3, g8 + (thr >> 2)) >> 2);
+      const uint32_t db = std::min<uint32_t>(31, std::min<uint32_t>(248 + 7, b8 + (thr >> 1)) >> 3);
+      *px = static_cast<uint16_t>((dr << 11) | (dg << 5) | db);
+    }
   }
 }
 

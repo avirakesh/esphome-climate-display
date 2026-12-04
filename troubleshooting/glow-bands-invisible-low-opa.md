@@ -21,10 +21,17 @@ accumulate** (each blend is quantized against the already-rounded result).
 ## Fix
 
 Give each band an opa of at least ~16 and shape the gradient ramp on those
-steps instead of many sub-threshold layers (`GLOW_DISK_OPAS` in
-`baked_background.cpp` — opa 18..60, ramping the *composites*, not one ultra-thin layer per step).
+steps instead of many sub-threshold layers (the disk recipe's opacities — 18..60,
+ramping the *composites*, not one ultra-thin layer per step).
 The 5-bit channel spacing (~8/255 on red) is coarse enough that the steps
 still read as a smooth gradient at panel scale.
+
+Status since: the glow is no longer drawn through LVGL's blend at all —
+`BakedBackground::paint_glow_()` computes the falloff per pixel into the
+bake buffer and re-encodes with ordered dithering, so the faint tail
+survives quantization as dither instead of needing an opa floor. The rule
+itself still governs anything that *does* ride LVGL's blend (zone arcs,
+cards): sub-~16 opacities on dark destinations render as nothing.
 
 ## Prevention
 
