@@ -51,8 +51,8 @@ enum class GlowTint : int8_t { NONE = -1, HEAT = 0, COOL = 1, DRY = 2, FAN = 3 }
 
 /// The state cues an HVAC action drives, shared by every surface that
 /// renders the action - the dial's background glow and the ambient action
-/// LEDs. One table because the per-layer hand-copied mappings drifted
-/// apart (preheating got the glow but not the ring cue).
+/// LEDs. One shared table so an action can never give one surface its cue
+/// and miss the other.
 struct ActionCue {
   /// The dial's state-glow tint.
   GlowTint glow{GlowTint::NONE};
@@ -155,7 +155,8 @@ class ClimateViewModel {
   /// the focus; SELECTED commits one step of the focused control and returns
   /// the intent for the write path. Each commit is displayed optimistically
   /// until HA's push for that attribute confirms it — commits are never
-  /// batched behind a pause (rationale: AGENTS.md §1).
+  /// batched behind a pause: against HA's ~1 s round trip, a delayed commit
+  /// snaps the display back to the stale value on every pause.
   Intent encoder_tick(int32_t delta, uint32_t now);
   /// Press: HIGHLIGHT selects, SELECTED unselects (an in-flight value stays
   /// displayed until HA confirms it).

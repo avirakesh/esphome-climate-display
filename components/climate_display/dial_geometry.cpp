@@ -21,8 +21,9 @@ constexpr int32_t scaled_min_one(int32_t design, int32_t base) {
 }
 
 /// Focus-outline widths: never below the design width. Linear scaling at
-/// sub-design boxes thins the outlines to 1-2 px, where the focus cue stops
-/// reading. The 480 design base is unchanged; larger boxes still scale up.
+/// sub-design boxes thins the outlines to 1-2 px, where they stop being
+/// visible as a focus cue. The 480 design base is unchanged; larger boxes
+/// still scale up.
 constexpr int32_t scaled_outline(int32_t design, int32_t base) {
   const int32_t v = design * base / DESIGN_BASE;
   return v < design ? design : v;
@@ -54,8 +55,8 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   g.handle_dot_size = std::max<int32_t>(1, std::min(scaled(14, base),
                                                     g.handle_size - 2 * g.handle_ring_width));
   // The pip tracks the ring width (slightly inside it), not its own scale.
-  // NB: <int32_t> spelled explicitly: ESP-IDF maps int32_t to long, so bare
-  // literals would not deduce a common type.
+  // (<int32_t> is spelled explicitly because ESP-IDF maps int32_t to long,
+  // so bare literals would not deduce a common type.)
   g.pip_size = std::max<int32_t>(1, g.ring_width - scaled(4, base));
   g.pip_core_radius = scaled_min_one(3, base);
 

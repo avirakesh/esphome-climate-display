@@ -41,18 +41,20 @@ struct DialGeometry {
   /// Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
   /// the HVAC action above the current temperature, the target row below it
   /// (the temperature group is centered on the dial).
-  int32_t action_y;   ///< fallback for DialView::action_y_ (no font metrics)
-  int32_t target_y;   ///< fallback for DialView::target_y_ (no font metrics)
-  /// Center-stack ink gaps (design constants, measured from the reference):
+  int32_t action_y;   ///< fallback for CenterStack::action_y() (no font metrics)
+  int32_t target_y;   ///< fallback for CenterStack::target_y() (no font metrics)
+  /// Center-stack ink gaps (design constants, measured from the reference
+  /// screenshot):
   /// action ink bottom -> digits ink top, and digits ink bottom -> target ink
   /// top. The label positions derive from these plus the fonts' actual ink
-  /// metrics (DialView::action_y_ / target_y_), so the vertical rhythm holds
-  /// when the user's font sizes do not scale exactly with the dial (fonts'
-  /// line-height-to-size ratios are not equal across sizes and families).
+  /// metrics (CenterStack::action_y() / target_y()), so the vertical rhythm
+  /// holds when the user's font sizes do not scale exactly with the dial
+  /// (fonts' line-height-to-size ratios are not equal across sizes and
+  /// families).
   int32_t action_ink_gap;
   int32_t target_ink_gap;
-  /// The inter-digit gap of the large temperature digits (the reference's
-  /// digits sit looser than the font's natural tracking).
+  /// The inter-digit gap of the large temperature digits (the reference
+  /// screenshot's digits sit looser than the font's natural tracking).
   int32_t digit_letter_space;
 
   /// Mode/fan cards in the dial's bottom gap (rounded rectangles). The fan
@@ -95,7 +97,7 @@ struct DialGeometry {
   /// Build the geometry for a square panel of ``base`` px (the build-time
   /// seed from CLIMATE_DISPLAY_BASE_SIZE).
   static DialGeometry from_base(int32_t base);
-  /// Build the geometry for a ``w`` x ``h`` widget box: the dial in-scribes
+  /// Build the geometry for a ``w`` x ``h`` widget box: the dial inscribes
   /// the smaller dimension and centers on the box, while the background
   /// bake covers the whole box (the centered glow stays inside the smaller
   /// dimension either way).

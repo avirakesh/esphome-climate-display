@@ -271,9 +271,9 @@ SCHEMA = {
     cv.Optional(CONF_MOCK): cv.boolean,
     # Development only: arm a one-shot screen capture N seconds after boot;
     # the device logs the buffer's address and tools/screenshot.py reads it
-    # over JTAG. The supporting C++ compiles out when unset. Bounded: the
-    # value becomes a uint32_t ms timer period (silent overflow past ~49.7
-    # days), and a dev capture waiting over an hour is never intentional.
+    # over JTAG. The supporting C++ compiles out when unset. Bounded to an
+    # hour: the value becomes a uint32_t ms timer period (silent overflow
+    # past ~49.7 days), and a capture waiting longer is never what you want.
     cv.Optional(CONF_SCREENSHOT_AFTER): cv.int_range(min=1, max=3600),
 }
 
@@ -366,7 +366,7 @@ class ClimateDisplayWidget(WidgetType):
         # Geometry always seeds from the 480 px design base (dial_geometry.h);
         # DialView::apply_box_ re-seeds to the resolved box at first layout,
         # so off-design panels pay one startup re-bake and the config keeps no
-        # ESPHome-internals read of the display (internals-report option C).
+        # ESPHome-internals read of the display.
         # Prepend: the widget's pstorage declaration (unqualified ClimateDisplay)
         # is emitted before this to_code runs, so the using-directive must
         # precede it in the generated main.cpp.

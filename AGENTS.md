@@ -318,7 +318,7 @@ any input wakes it.
   - The component is *transport*-agnostic (LVGL runs on any `display:` platform) and **size-agnostic**:
     `DialGeometry` scales every dimension from the 480 px design constants to the widget's box —
     seeded at build time from the design base (`CLIMATE_DISPLAY_BASE_SIZE`) and
-    corrected at runtime to the widget's resolved box; a non-square box in-scribes the dial and bakes
+    corrected at runtime to the widget's resolved box; a non-square box inscribes the dial and bakes
     the glow across the full box. The remaining size coupling is fonts: the text fonts are user-supplied
     compile-time sizes, so a scaled widget needs its font sizes scaled with it (pairing note to document
     in the example configs/README). The board details below drive only the example config and the local test
@@ -573,7 +573,7 @@ The consuming device needs:
 - the widget itself must set an explicit `width`/`height` (its `validate()` rejects a size-less config —
   unset falls back to LVGL's 100×50 and clips the dial, [troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md)).
   `100%`/`100%` is the full-panel dial; a px size makes a sub-panel dial (the geometry seeds from the
-  design base and corrects to the resolved box; a non-square box in-scribes the dial). The five text
+  design base and corrects to the resolved box; a non-square box inscribes the dial). The five text
   fonts are compile-time sizes — scale them with the widget (e.g. ×0.75 for 360 on 480) so the center
   stack keeps fitting the dial; when something overflows, the device logs
   `text does not fit: … (scale the fonts - icon font included - with the widget size)`

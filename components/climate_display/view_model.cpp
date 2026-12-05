@@ -169,10 +169,9 @@ bool ClimateViewModel::setpoint_mode() const { return this->single_setpoint_mode
 // --- action cues ------------------------------------------------------------------
 
 ActionCue cue_for_action(const std::string &action) {
-  // The single action->cue table: the dial's glow mapping and the ambient
-  // LED mapping used to be hand-copied per layer and drifted apart
-  // (preheating glowed but never lit the ring). GlowTint values are the
-  // DialView's tint/variant table indices (view_model.h).
+  // One action->cue table feeds both the dial's glow and the ambient LEDs,
+  // so every action drives both cues consistently. GlowTint values are the
+  // tint/variant table indices (view_model.h).
   if (action == "heating" || action == "preheating")
     return {GlowTint::HEAT, AmbientCue::HEAT};
   if (action == "cooling")
@@ -205,8 +204,8 @@ ClimateViewModel::Intent ClimateViewModel::encoder_tick(int32_t delta, uint32_t 
     return Intent{};
   }
   // SELECTED: commit every detent right away, shown optimistically until HA
-  // confirms. Batching behind a pause was tried - with HA's ~1 s round trip
-  // the preview snapped back to the stale value on every pause (AGENTS.md §1).
+  // confirms. Batching commits behind a pause would fight HA's ~1 s round
+  // trip: the preview snaps back to the stale value on every pause.
   return this->commit_encoder_(delta);
 }
 

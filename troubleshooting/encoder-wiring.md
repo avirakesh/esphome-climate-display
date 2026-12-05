@@ -59,6 +59,6 @@ per felt detent:
 
 ## Prevention
 
-Keep both fixes in the config with explanatory comments (the example config
-in AGENTS.md does), and check the wiring/resolution here before debugging
+Keep both fixes in the config with explanatory comments (the example configs
+in this repo do), and check the wiring/resolution here before debugging
 the widget's state machine when rotation "feels wrong".

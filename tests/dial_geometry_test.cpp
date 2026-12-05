@@ -159,7 +159,7 @@ static void test_from_box_square_equals_from_base() {
   CHECK(a.glow_reach == b.glow_reach);
 }
 
-// A non-square box: the dial in-scribes the smaller edge, and the glow
+// A non-square box: the dial inscribes the smaller edge, and the glow
 // reach scales with that same base (it stays centered and inside).
 static void test_from_box_non_square() {
   const ecd::DialGeometry g = ecd::DialGeometry::from_box(480, 400);

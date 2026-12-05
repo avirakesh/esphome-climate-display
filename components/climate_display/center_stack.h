@@ -10,9 +10,9 @@
 
 namespace esphome::climate_display {
 
-/// First letter capitalized for display (the reference shows "Idle"); the
-/// view model keeps the raw value HA pushed. Shared with the mode/fan card
-/// labels (dial_view.cpp capitalizes the same way - one rule, one place).
+/// First letter capitalized for display (the reference screenshot shows
+/// "Idle"); the view model keeps the raw value HA pushed. The mode/fan card
+/// labels use the same function (dial_view.cpp).
 std::string capitalize_(const std::string &text);
 
 /// The thermostat's center stack: the HVAC action label, the current-

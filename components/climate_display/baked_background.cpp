@@ -18,11 +18,10 @@ constexpr const char *TAG = "climate_display.dial";
 /// The wash's opacity at the very center; it fades linearly to 0 at
 /// DialGeometry::glow_reach. This is a color/styling constant, not a pixel
 /// dimension, so it lives here next to the tint table rather than in the
-/// geometry. A touch above the old nested-disk stack's center alpha (~74%) -
-/// the per-pixel recipe made the wash read thinner than intended. The old
-/// recipe's >= ~16 per-disk opacity floor
-/// (troubleshooting/glow-bands-invisible-low-opa.md) does not apply: the
-/// per-pixel blend dithers the faint tail instead, so low alphas render fine.
+/// geometry. Unlike anything drawn through LVGL's blend (see
+/// troubleshooting/glow-bands-invisible-low-opa.md), this per-pixel recipe
+/// needs no opacity floor: the dither below keeps even the faint tail
+/// visible.
 constexpr uint16_t GLOW_CENTER_OPA = 210;  // ~82% at the center
 
 /// The 4x4 Bayer matrix for ordered dithering of the RGB565 encode: the
@@ -179,13 +178,11 @@ void BakedBackground::bake_(int variant) {
 
 // The state glow, computed per pixel straight into the bake buffer: color
 // = base + (tint - base) * alpha(d), alpha falling linearly from
-// GLOW_CENTER_OPA at the center to 0 at glow_reach. Writing the pixels
-// directly replaces LVGL's stacked solid-fill disks - the disk staircase
-// showed as visible concentric rings once the bake moved to the dial center,
-// while a per-pixel falloff is exact, smooth (with dithering), and cheap:
-// one integer pass over the ~pi*reach^2 disk, once per variant per box -
-// unlike the live full-panel gradient it never touches (and never can
-// trip) the render pass (troubleshooting/full-panel-radial-gradient-watchdog.md).
+// GLOW_CENTER_OPA at the center to 0 at glow_reach. A per-pixel falloff is
+// exact, smooth (with dithering), and cheap: one integer pass over the
+// ~pi*reach^2 disk, once per variant per box - and being part of the bake,
+// it never touches (and never can trip) the render pass
+// (troubleshooting/full-panel-radial-gradient-watchdog.md).
 void BakedBackground::paint_glow_(lv_draw_buf_t *buf, lv_color_t tint) {
   const int32_t w = this->geom_->panel_w;
   const int32_t h = this->geom_->panel_h;
@@ -199,8 +196,8 @@ void BakedBackground::paint_glow_(lv_draw_buf_t *buf, lv_color_t tint) {
   // The tint is loop-invariant: decode it to 8-bit channels once.
   const uint32_t tint_r = color_red(tint), tint_g = color_green(tint), tint_b = color_blue(tint);
 
-  // The wash radiates from the box center (the old disk stack's peak sat
-  // there); everything outside reach keeps the base color.
+  // The wash radiates from the box center; everything outside reach keeps
+  // the base color.
   for (int32_t y = std::max<int32_t>(0, cy - reach); y <= std::min<int32_t>(h - 1, cy + reach); y++) {
     const int32_t dy = y - cy;
     for (int32_t x = std::max<int32_t>(0, cx - reach); x <= std::min<int32_t>(w - 1, cx + reach); x++) {

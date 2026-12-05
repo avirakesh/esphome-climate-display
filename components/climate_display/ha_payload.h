@@ -7,7 +7,6 @@ namespace esphome::climate_display {
 
 /// Parsers for Home Assistant's pushed state payloads - pure std::string
 /// (no ESPHome/LVGL headers), so they are host-testable (see tests/). The
-/// payload shapes are the quirks documented in AGENTS.md section 4; the
 /// wiring layer wraps these with the StringRef conversion (the API
 /// null-terminates only non-empty states, so payloads arrive via str()).
 

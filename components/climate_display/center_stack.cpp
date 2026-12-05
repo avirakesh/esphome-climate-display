@@ -274,8 +274,8 @@ void CenterStack::render_action(const ClimateViewModel &vm) {
 void CenterStack::render_temperature(const ClimateViewModel &vm) {
   char buf[TEXT_BUFFER_SIZE];
   // The current temperature: the integer part in the large font, the decimal
-  // (point + digit, per the reference) in the smaller font (hidden while no
-  // current temperature is known).
+  // (point + digit, per the reference screenshot) in the smaller font
+  // (hidden while no current temperature is known).
   bool temp_changed = false;
   if (vm.current_valid()) {
     snprintf(buf, sizeof(buf), "%.1f", vm.current_temperature());

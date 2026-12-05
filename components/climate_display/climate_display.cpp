@@ -29,8 +29,8 @@ constexpr uint32_t MOCK_PERIOD_MS = 1000;
 
 /// Parse a pushed float attribute (NaN: no value). The payload goes through
 /// StringRef::str() (length-based), not c_str(): the API null-terminates
-/// only non-empty states (AGENTS.md §4). The parse rules themselves are the
-/// host-tested ha_payload.h helpers.
+/// only non-empty states. The parse rules themselves are the host-tested
+/// ha_payload.h helpers.
 float parse_or_nan_(StringRef state) { return parse_float_or_nan(state.str()); }
 
 #ifdef USE_NUMBER
@@ -101,9 +101,9 @@ void ClimateDisplay::set_encoder(rotary_encoder::RotaryEncoderSensor *encoder) {
     const int32_t delta = count - this->last_encoder_count_;
     this->last_encoder_count_ = count;
     if (delta != 0) {
-      // Sync the model's connection view with the live truth before the
-      // commit decides its optimistic display: apply_intent_ makes the
-      // send/drop decision from is_connected() directly, while the model's
+      // Sync the model's connection view with the actual connection state
+      // before the commit decides its optimistic display: apply_intent_
+      // sends or drops based on is_connected() directly, while the model's
       // own view only moves on the 1 s connection poll - a stale
       // "connected" would let the panel show a value that never went out.
       this->vm_.set_connected(this->is_connected());
@@ -190,9 +190,8 @@ void ClimateDisplay::on_housekeeping_timer_(lv_timer_t *timer) {
 // Every body is "push into the view model, render"; the guards live in the
 // host-testable parts (the ha_payload.h parsers, and the view-model setters
 // that ignore empty/NaN), so an "unavailable" push leaves the last value in
-// place and maybe_render_() is a no-op.
-// Payloads go through StringRef::str() (length-based), not c_str(): the API
-// null-terminates only non-empty states (AGENTS.md §4).
+// place and maybe_render_() is a no-op. Payloads convert through
+// parse_or_nan_'s StringRef::str() note above.
 
 void ClimateDisplay::on_hvac_mode_(StringRef state) {
   this->vm_.set_mode(state.str());

@@ -22,11 +22,12 @@ before the snapshot **inside the same LVGL timer-handler pass** depends on
 the creation-tick skew between the two timers — and any change to boot work
 *upstream of the setters* shifts that skew.
 
-It stayed invisible for a long stretch because the builds that diffed clean
-(A1→A2→B2→B3→B5) changed nothing on the attach path. The A5 lazy background
-bake moved three full-panel SW bakes (~tens of ms each) out of `attach` —
-which runs as the object's first setter, **before** the mock/screenshot
-timers exist — and the capture point flipped one tick over.
+It stayed invisible for a long stretch because the earlier diffs compared
+builds that changed nothing on the attach path. The change that exposed it
+(the lazy background bake) moved three full-panel SW bakes (~tens of ms
+each) out of `attach` — which runs as the object's first setter, **before**
+the mock/screenshot timers exist — and the capture point flipped one tick
+over.
 
 ## Fix
 
@@ -34,7 +35,7 @@ Not a code bug — a property of the gate. Two workable comparisons:
 
 - **State-aligned diff:** re-capture the *old* build with
   `screenshot_after: N+1` — the mock runs one more tick, landing the same
-  state as the new build's `N` capture. Used for A5: the pre-change build at
+  state as the new build's `N` capture. Used once: the pre-change build at
   11 s vs the lazy-bake build at 10 s diffed **0 differing pixels of
   480×480**, proving the bake restructure changed no rendering.
 - **Region-masked diff:** if the mock state at the capture point can't be
@@ -48,8 +49,8 @@ Not a code bug — a property of the gate. Two workable comparisons:
   shifted, or restyled pixels are a render regression.
 - The "the mock state at the capture point is reproducible across boots"
   property is *within a build* (and across builds only when the boot cost
-  before the setters is unchanged). Treat the A1-style clean-diff claim as
-  conditional on that.
+  before the setters is unchanged). Treat any clean cross-build diff claim
+  as conditional on that.
 - When a change moves significant work into/out of `DialView::attach` (or
   anywhere before `set_mock()`/`set_screenshot_after()`), expect the capture
   point to drift one tick and pre-plan the aligned comparison.

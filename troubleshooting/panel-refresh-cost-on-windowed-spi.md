@@ -1,13 +1,13 @@
 # Panel refresh cost on the windowed-SPI panel (what repaints, and when)
 
-## Symptom
+## Question
 
-No failure — the reference measurement for questions like "what does this
-panel refresh at idle?", "why the `lvgl took a long time` warning at boot?",
-"what does a wiggle phase change / background swap actually write?". The
-numbers come from a temporary flush-callback wrapper that logs every write
-window: `config/flush_window_diag.h` (scratch, keep out of git), installed
-from `on_boot` at priority −2000 so the display object already exists.
+No failure to diagnose — this is the reference measurement for questions
+like "what does this panel refresh at idle?", "why the `lvgl took a long
+time` warning at boot?", "what does a wiggle phase change / background swap
+actually write?". The numbers come from a temporary flush-callback wrapper
+that logs every write window: `config/flush_window_diag.h`, installed from
+`on_boot` at priority −2000 so the display object already exists.
 
 ## Measured (mock mode, 352×352 centered widget)
 

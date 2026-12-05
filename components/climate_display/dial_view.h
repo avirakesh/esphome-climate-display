@@ -254,7 +254,7 @@ class DialView {
   /// INVARIANT: each struct below is written by exactly one owner (named on
   /// it), because a second writer beside the cache desyncs it - a raw flag
   /// write the cache does not see makes the owner skip the write that would
-  /// undo it (see the place_ring_dot_ note in dial_view.cpp).
+  /// undo it (place_ring_dot_ in dial_view.cpp is a worked example).
   struct RingDotState {
     bool valid{false};  ///< unset sentinel: the first render always writes
     bool visible{false};
@@ -266,15 +266,13 @@ class DialView {
     int32_t arc_lo{-8}, arc_hi{-8};  ///< zone arc span angles (-8 unreachable)
     std::string ring_mode;          ///< target-handle ring color source
   };
-  /// render_target_row_/render_temperature_/render_action_ moved to
-  /// CenterStack with the objects they gate (center_stack.h).
   /// render_cards_: fan_enabled drives the mode/fan card pairing layout;
   /// mode_label/fan_label cache the RAW mode/fan value, not the formatted
   /// text (card_label_ would allocate per render otherwise, and the text is
-  /// a pure function of the raw value; the fan glyph rides the fan_label
-  /// gate - no separate cache). fan_label starts at a sentinel no fan mode
-  /// can equal so the first render writes the label and glyph whatever the
-  /// state is.
+  /// a pure function of the raw value; the fan glyph updates with the
+  /// fan_label gate - no separate cache). fan_label starts at a sentinel no
+  /// fan mode can equal so the first render writes the label and glyph
+  /// whatever the state is.
   struct CardsCache {
     bool fan_enabled{false};
     std::string mode_label, fan_label{"\x01"};

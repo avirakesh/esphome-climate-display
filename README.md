@@ -219,11 +219,14 @@ Notes:
   The widget therefore nudges the whole dial 2 px along a four-step square every
   `pixel_shift_interval` (default 1 min; `0s` disables). It is invisible in practice — the page
   background matches the dial's own dark color — and it composes with `rotation`.
-  Honest scope: retention is edge-driven, and the wiggle breaks edge dwell; interiors of wide
-  solid features keep their (uniform, invisible) aging, and this defends against recoverable
-  LCD image retention — it is not an OLED-burn-in guarantee. Keep standby enabled (the panel
-  then also dims to its standby level when idle, which is a big part of the defense); for
-  long unattended static displays, consider a shorter interval or a lower standby brightness.
+  What it defends against, honestly: retention shows up at content edges, where
+  neighboring pixels sit at very different levels — the wiggle is what stops
+  those edges from sitting in one place for hours. Uniform interiors age
+  invisibly. So this guards against LCD image retention, which is usually
+  recoverable; it is not a guarantee against OLED-style burn-in. Keep standby
+  enabled (the panel also dims to its standby level when idle, a big part of
+  the defense); for long unattended static displays, consider a shorter
+  interval or a lower standby brightness.
   If retention has already happened, a full-screen color-cycle at max backlight recovers the
   panel.
   Details: [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md).
@@ -234,8 +237,9 @@ Notes:
   `platform: template` numbers (0–255, `restore_value: true`). Home Assistant shows a slider for
   each, automations can set them, and the panel follows them locally, so they keep working with
   Home Assistant disconnected and in mock mode. A bound number takes over its level from its
-  first publish, and out-of-range values clamp; number-fed levels can invert at runtime, and the
-  effective standby level is then capped at the active one.
+  first publish, and out-of-range values clamp; the standby slider can also be moved *above*
+  the active level at runtime, in which case the panel simply caps the standby level at the
+  active one.
 - **Ambient LEDs** (`ambient_light`). Any light entity works — e.g. an `esp32_rmt_led_strip`
   WS2812 ring. The panel drives color and effect from the HVAC action: the heating color while
   heating, the cooling color while cooling, off otherwise.
@@ -277,8 +281,8 @@ low/high pair in `heat_cool`, and none in the setpoint-less modes (`auto`, `dry`
 
 ## Common issues
 
-The [troubleshooting/](troubleshooting/) directory documents every field-verified gotcha
-(symptom → root cause → fix). The ones users hit first:
+The [troubleshooting/](troubleshooting/) directory documents every gotcha we
+actually hit on hardware (symptom → root cause → fix). The ones users hit first:
 
 | Symptom | Cause / fix |
 | --- | --- |

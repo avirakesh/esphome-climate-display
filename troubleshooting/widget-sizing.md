@@ -8,9 +8,10 @@ widget's edges.
 
 ## Root cause
 
-The component **never sets a size on the widget object itself** —
-`ClimateDisplay::set_obj()` just attaches the `DialView`, and the dial
-geometry is hard-coded in `dial_view.cpp`:
+At the time this was hit, the component **never set a size on the widget
+object itself** —
+`ClimateDisplay::set_obj()` just attached the `DialView`, and the dial
+geometry was hard-coded in `dial_view.cpp`:
 
 - the dial arc is a fixed **420×420** centered on the widget (today's
   equivalent: `DialGeometry::dial_size`, 420 at the 480 px design base)

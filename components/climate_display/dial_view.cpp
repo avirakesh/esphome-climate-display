@@ -47,9 +47,8 @@ const lv_color_t DRY_GLOW_COLOR = lv_color_make(0x7A, 0x58, 0x1E);
 /// deliberately stay off for fan - they read heat/cool only). The green
 /// channel sits ~13 below red/blue: this panel renders dark neutral pixels
 /// green-lifted (the plain background itself reads (16,20,16) in a JTAG
-/// screenshot), and the compensation keeps the wash reading neutral grey.
-/// Tuned under the old stacked-disk recipe; if a fan wash ever reads warm
-/// (or cool) on the bench, this is the knob to re-trim.
+/// screenshot), and the compensation keeps the wash neutral grey. If a fan
+/// wash ever looks warm (or cool) on the panel, this is the value to re-trim.
 const lv_color_t FAN_GLOW_COLOR = lv_color_make(0x9E, 0x8F, 0x9E);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
@@ -103,9 +102,8 @@ std::string card_label_(const std::string &value) {
 /// the icons' tints (the setpoint handle rings' colors, dim for off, the
 /// sun's yellow for dry, neutral for the remaining non-zone modes), and the
 /// target handle's ring/outline/dot tint (the zone the setpoint belongs to).
-/// One row per mode: the icon, icon-color and ring mappings used to be
-/// three parallel per-mode switch-chains that could drift apart exactly
-/// like the action->cue table did (AGENTS.md section 4).
+/// One row per mode, so a mode's icon, icon colors and ring color can never
+/// drift apart from each other.
 struct ModeStyle {
   const char *icon1;       ///< nullptr: the card shows its text label
   const char *icon2;       ///< second glyph, only for heat_cool's pair
@@ -172,7 +170,7 @@ void DialView::attach(lv_obj_t *parent) {
   // (troubleshooting/full-panel-radial-gradient-watchdog.md). The bake, the
   // variant gating and the draw-buf lifetime rule are BakedBackground's
   // (baked_background.h); the glow tints pair with the zone arcs' colors.
-  // NB: this bake's cost lands before the mock/screenshot timers are created,
+  // This bake's cost lands before the mock/screenshot timers are created,
   // and a fixed-delay capture point shifts one mock tick when attach's cost
   // changes - see troubleshooting/screenshot-capture-mock-tick-skew.md.
   this->bg_.attach(parent, this->geom_, BakedBackground::Style{
@@ -576,7 +574,7 @@ void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode
   if (fan_enabled) {
     // displayed_fan_mode() returns by value (it may be a preview): take it
     // once. Same raw-value label cache as the mode card; the fan glyph
-    // (off vs. not) rides the same gate.
+    // (off vs. not) updates on the same gate.
     const std::string fan = vm.displayed_fan_mode();
     if (fan != this->cards_cache_.fan_label) {
       this->cards_cache_.fan_label = fan;
@@ -710,7 +708,8 @@ lv_obj_t *DialView::create_card_(lv_obj_t *parent, lv_obj_t **label) {
   lv_obj_set_size(card, this->geom_.card_w, this->geom_.card_h);
   lv_obj_set_style_radius(card, this->geom_.card_radius, 0);
   // Filled card surface (a lighter tone than the panel background), no border,
-  // and no theme shadow (the default gray shadow reads as a smudge on dark).
+  // and no theme shadow (the default gray shadow looks like a smudge on the
+  // dark background).
   lv_obj_set_style_bg_color(card, CARD_BG_COLOR, 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(card, 0, 0);
@@ -810,14 +809,11 @@ void DialView::place_ring_dot_(RingDot which, lv_obj_t *dot, bool visible, float
   // Skip unchanged placements: lv_obj_align invalidates the dot's box even
   // for the same position, and any invalidation drags a re-draw of every
   // intersecting object. The dial range participates because angle_for_
-  // feeds on it. This is the only writer of the dot's hidden flag - a raw
-  // hide elsewhere would desync the cache and make a later re-show be
-  // skipped. The cache holds the COMMANDED temperature even while a glide
-  // is in flight; the in-flight state lives in glides_[which], and every
-  // hide/cancel/snap path cancels the anim and realigns the dot to the
-  // commanded value first - a gliding dot's position only ever lags the
-  // cache, never leads it (the sole-writer invariant, extended to the
-  // glide's exec callback which is this owner's anim).
+  // feeds on it. This is the dot's only writer (the sole-writer rule in
+  // dial_view.h): the cache holds the COMMANDED temperature even while a
+  // glide is in flight, and every hide/cancel/snap path cancels the anim
+  // and realigns the dot to the commanded value first - a gliding dot's
+  // position only ever lags the cache, never leads it.
   RingDotState &cache = this->zones_cache_.ring_dots[which];
   const float vmin = this->vm_ != nullptr ? this->vm_->min_temperature() : 0.0f;
   const float vmax = this->vm_ != nullptr ? this->vm_->max_temperature() : 0.0f;

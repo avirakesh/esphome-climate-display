@@ -24,8 +24,9 @@ what `byte_order: big_endian` produces). The buffer bytes are unchanged —
 still swapped RGB565 — but the `#ifdef` silently falls through to `swap=0`,
 and the host decodes every pixel with its two bytes swapped (a global
 R↔B-ish channel scramble). A version change *inside* a preprocessor
-fallback: compiles clean, changes behavior silently — the report's
-silent-behavior class (§3), caught only by the cross-build pixel diff.
+fallback: compiles clean, changes behavior silently — exactly the kind of
+breakage a compile cannot see, caught here only by the cross-build pixel
+diff.
 
 ## Fix
 
