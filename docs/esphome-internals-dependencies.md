@@ -2,7 +2,7 @@
 
 *Assessed 2026-11-20 against ESPHome 2026.9.1 (bundled LVGL 9.5.0), the version current at the time.
 The analysis below is that snapshot; the supported line has since been extended (currently
-2026.9.0–2026.11.1, LVGL 9.6.0) - §7 records the later certifications and what they changed.*
+2026.9.0–2026.11.2, LVGL 9.6.0) - §7 records the later certifications and what they changed.*
 
 **Question:** what does this component depend on inside ESPHome, and can it stop depending on
 specific ESPHome versions?
@@ -267,6 +267,19 @@ panels (2.1" and 1.46"), zero warnings; all host tests pass. The hardware gate: 
 diff on the 1.46" panel (2026.11.0 vs 2026.11.1, same config and mock state) came back **byte-identical**
 — all 259200 framebuffer bytes equal, not merely close. `SUPPORTED_THROUGH` is now `(2026, 11, 1)`;
 the project `.venv` and the 1.46" panel run 2026.11.1.
+
+**2026.11.2 certified (2026-12-05):** another patch release — its 14 fixes touch none of the surfaces
+this component builds on. A wheel-level diff (2026.11.1 → 2026.11.2) shows the LVGL component changed
+only in `encoders.py` (the native LVGL encoder indev — the widget consumes the `rotary_encoder` sensor
+directly, not this) and in `lvgl_esphome.cpp`'s draw-buffer allocation rounding (an internal fix);
+every module `lvgl_compat.py` imports (`defines`, `lvcode`, `types`, `widgets`) and the light color
+helpers are byte-identical, as are the `api:`/`light:`/`number:`/input components the widget consumes;
+the bundled LVGL is still 9.6.0. `lvgl_compat.py` imports all green; `esphome config` and a full
+esp32s3 compile pass for both test panels (2.1" and 1.46"), zero component warnings; all host tests
+pass. The hardware gate: cross-build screenshot diff on the 1.46" panel (2026.11.1 vs 2026.11.2, same
+config and mock state) came back **byte-identical** again — identical PNG hashes, the snapshot buffer
+at the same PSRAM address. `SUPPORTED_THROUGH` is now `(2026, 11, 2)`; the project `.venv` and the
+1.46" panel run 2026.11.2.
 
 Still open: **Option D**'s automation (a standing CI matrix instead of this one-off manual
 certification). No `ESPHOME_VERSION_CODE` guard exists yet — every fork observed so far has been an

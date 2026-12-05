@@ -27,9 +27,13 @@ LOGGER = logging.getLogger(__name__)
 # troubleshooting/screenshot-png-colors-scrambled.md). 2026.11.1 verified
 # 2026-11-29 (same LVGL 9.6.0; a patch release that touches none of the
 # surfaces this component uses - the cross-build screenshot diff came out
-# byte-identical).
+# byte-identical). 2026.11.2 verified 2026-12-05 (same LVGL 9.6.0; a patch
+# release whose two LVGL changes are both off this component's surfaces -
+# encoders.py, the native indev this widget does not use, and the draw-buffer
+# allocation rounding inside lvgl_esphome.cpp; the cross-build screenshot diff
+# came out byte-identical again).
 SUPPORTED_FROM = (2026, 9, 0)
-SUPPORTED_THROUGH = (2026, 11, 1)
+SUPPORTED_THROUGH = (2026, 11, 2)
 
 
 def _version_tuple(version: str) -> tuple:

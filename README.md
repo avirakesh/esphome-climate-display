@@ -79,7 +79,7 @@ keep the widget block and the `api:` part, and adapt the panel and input plumbin
 
 | | |
 | --- | --- |
-| **ESPHome** | **2026.9.0 – 2026.11.1** — the tested, supported line (see [Version support](#version-support)) |
+| **ESPHome** | **2026.9.0 – 2026.11.2** — the tested, supported line (see [Version support](#version-support)) |
 | **Home Assistant** | the device added as an ESPHome integration entry — no MQTT involved |
 | **Network** | `wifi:` (or `ethernet:`) |
 | **Panel** | any LVGL-driven `display:`. The reference panels enable **PSRAM** (`psram: mode: octal`): the widget keeps its pre-rendered background images there — roughly 0.9 MB at 480×480, ~0.5 MB at 360×360 |
@@ -311,7 +311,7 @@ hardware, each as symptom → root cause → fix. The ones people hit first:
 ## Version support
 
 The widget builds on ESPHome's internal LVGL machinery, so rather than a vague "probably
-works" it declares a tested support line: **ESPHome 2026.9.0 – 2026.11.1** (declared in
+works" it declares a tested support line: **ESPHome 2026.9.0 – 2026.11.2** (declared in
 `components/climate_display/lvgl_compat.py`). The line tracks the latest release: when a new
 one lands it gets a full compile plus a pixel-for-pixel screenshot comparison on the reference
 panel, and once that passes the line extends. An ESPHome version pinned inside the tested range

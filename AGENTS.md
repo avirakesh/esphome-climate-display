@@ -5,7 +5,7 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 
 > **Status:** implementation in progress. The component (a Material-3-style radial thermostat with a local
 > `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel test config are built
-> and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.11.1** / LVGL 9.6.0, zero
+> and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.11.2** / LVGL 9.6.0, zero
 > warnings). On-panel status:
 >
 > - **CrowPanel 2.1" (reference):** flashed, currently running a real-HA config; the standby dim → wake
@@ -129,7 +129,7 @@ any input wakes it.
   machinery, the bundled LVGL version is pinned by the `lvgl:` component, and external components
   have no min-version mechanism. The approach:
   - Maintain a **declared, tested supported line** (`lvgl_compat.SUPPORTED_FROM/THROUGH`, currently
-    **2026.9.0–2026.11.1**) and **stay on the latest ESPHome release by default** (decided 2026-11-20):
+    **2026.9.0–2026.11.2**) and **stay on the latest ESPHome release by default** (decided 2026-11-20):
     a new release is certified by full compile plus an on-device cross-build screenshot diff on the
     reference panel, then the line is extended.
   - 2026.11.0 was certified this way (2026-11-20); it needed one component fix —
@@ -140,6 +140,14 @@ any input wakes it.
     configs + compiles of both test panels clean, and the cross-build screenshot diff on the 1.46"
     (2026.11.0 vs 2026.11.1, same config/mock state) came back **byte-identical** (259200/259200
     framebuffer bytes equal).
+  - 2026.11.2 was certified this way (2026-12-05): a patch release whose only two LVGL changes both sit
+    off this component's surfaces (`encoders.py` — the native LVGL indev this widget does not use — and
+    the draw-buffer allocation rounding inside `lvgl_esphome.cpp`; LVGL still 9.6.0, the `api:`/`light:`/
+    `number:`/input components the widget consumes are byte-identical between the two releases — wheel-
+    level diff), `lvgl_compat.py` imports all green, configs + compiles of both test panels clean, and the
+    cross-build screenshot diff on the 1.46" (2026.11.1 vs 2026.11.2, same config/mock state) came back
+    **byte-identical** again (identical PNG hashes). The `transparency_key` redaction warning below was
+    re-checked: still present in 2026.11.2, removal still slated for 2026.12.0.
   - Implemented: the internals surface is minimized (no codegen-time display-config read — the geometry
     seeds from the design base and `DialView::apply_box_` corrects at first layout); internals-dependent
     dev features are soft-gated (the screenshot's snapshot `lv_use` degrades to a warning, never a
@@ -690,7 +698,7 @@ lvgl:
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
-### 4. Implementation findings (collected on ESPHome 2026.9.1/LVGL 9.5.0; re-verified on 2026.11.0/LVGL 9.6.0)
+### 4. Implementation findings (collected on ESPHome 2026.9.1/LVGL 9.5.0; re-verified on 2026.11.2/LVGL 9.6.0)
 
 The gotchas hit while building fall in two kinds — **re-check every one when upgrading ESPHome**.
 Field reports of on-device/build symptoms (symptom → cause → fix) live in
@@ -754,7 +762,7 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   pair (new bound + untouched bound).
   → [setpoint-calls-silently-dropped-by-ha.md](troubleshooting/setpoint-calls-silently-dropped-by-ha.md)
 
-**Codegen / API facts (ESPHome 2026.9.1/LVGL 9.5.0, re-verified on 2026.11.0/LVGL 9.6.0):**
+**Codegen / API facts (ESPHome 2026.9.1/LVGL 9.5.0, re-verified on 2026.11.2/LVGL 9.6.0):**
 
 - The widget `schema` must be a **plain dict** — LVGL's `container_schema_value` does
   `base_schema.extend(widget_type.schema)` (`cv.Schema`/`cv.All` break); cross-field validation goes
@@ -892,7 +900,8 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   reworked `lv_color_t` from an RGB565 union (`.ch` 5/6/5 bitfields) to an RGB888 struct
   (`.red/.green/.blue`) — channel reads go through `lvgl_compat.h`'s `color_red/green/blue`.
   → [troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)
-- **The 2026.11.x config-dump `transparency_key` redaction warning is upstream noise** (2026.11.1):
+- **The 2026.11.x config-dump `transparency_key` redaction warning is upstream noise** (2026.11.1;
+  still present in 2026.11.2, re-checked 2026-12-05):
   `esphome config`/`compile` dumps redact any line whose key matches `*_(password|key|psk|ssid)` via a
   legacy substring heuristic (`__main__.py::_redact_with_legacy_fallback`) and warn authors to mark
   secret validators `cv.sensitive(...)`. ESPHome's own `lvgl:` `transparency_key` (a chroma-key *color*,
