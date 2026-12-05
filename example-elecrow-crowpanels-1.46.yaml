@@ -4,8 +4,9 @@
 #
 # A complete, validated config: the ESPHome climate_display widget showing
 # and controlling a Home Assistant climate entity on a 360x360 round IPS
-# panel, driven by the board's rotary knob. Like the 2.1" reference, plus
-# the board's ambient WS2812 LED ring (see ambient_light in the widget).
+# panel, driven by the board's rotary knob - the same core setup as the
+# 2.1" example, plus the board's ambient WS2812 LED ring (see
+# ambient_light in the widget).
 #
 # This board (CrowPanel 1.46"):
 #   ESP32-S3R8 (8 MB PSRAM, 16 MB flash) - 1.46" round 360x360 IPS, ST77961
@@ -552,16 +553,19 @@ lvgl:
             # rotation: 0
 
             # --- burn-in protection (default shown) ------------------------
-            # The whole dial nudges 2 px along a four-step square every
-            # pixel_shift_interval, so static content never stays pinned to
-            # the same panel cells (LCD image retention - a ghost of the
-            # digits survives even power cycles; see
-            # troubleshooting/ghost-image-after-long-static-display.md).
-            # The nudge is invisible at this config's pairing; 0s disables it.
-            # Scope: retention is edge-driven and the wiggle breaks edge dwell
-            # (a defense against recoverable LCD image retention, not OLED
-            # burn-in); the standby dimming below is the layered second
-            # defense.
+            # Content left static on the LCD for hours fatigues the panel
+            # cells and leaves a ghost of the digits on every later boot.
+            # So the whole dial nudges 2 px along a four-step square every
+            # pixel_shift_interval - content never stays pinned to the same
+            # panel cells. The nudge is invisible here (the page background
+            # matches the dial's own dark color) and it composes with
+            # rotation; 0s disables it. What it defends against: retention
+            # shows up at content edges, and the nudge keeps those edges
+            # from sitting in one place for hours. This guards against LCD
+            # image retention, which is usually recoverable - it is not a
+            # guarantee against OLED-style burn-in. The standby dimming
+            # below is the second layer of defense. Details:
+            # troubleshooting/ghost-image-after-long-static-display.md
             # pixel_shift_interval: 1min
 
             # --- standby dimming (defaults shown) --------------------------
@@ -592,9 +596,8 @@ lvgl:
 
             # Which effect the ring plays, chosen by name (default:
             # pulse, the breathing look). Any effect the light defines
-            # works; the "spin"
-            # addressable_lambda (commented in the light: block) is a nice
-            # alternative on an addressable ring.
+            # works; the addressable_lambda "spin" (commented in the
+            # light: block) is a nice alternative on an addressable ring.
             # ambient_effect: pulse
 
             # Action colors: a CSS color name or 0xRRGGBB.
