@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **Vibe-coded project.** This project was wholly written using AI. I have no experience
 > with LVGL and only slightly more with ESPHome. Use this component in a mission
-> critical location at your own peril. For example, do __not_ make this the only interface
+> critical location at your own peril. For example, do _not_ make this the only interface
 > for your partner to set the room temperature; I accept no responsibility for domestic
 > arguments stemming from dysfunctional climate displays.
 >
