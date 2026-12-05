@@ -2,6 +2,15 @@
 
 **A small round thermostat for the air conditioning Home Assistant already controls.**
 
+> [!IMPORTANT]
+> **Vibe-coded project.** This project was wholly written using AI. I have no experience
+> with LVGL and only slightly more with ESPHome. Use this component in a mission
+> critical location at your own peril. For example, do __not_ make this the only interface
+> for your partner to set the room temperature; I accept no responsibility for domestic
+> arguments stemming from dysfunctional climate displays.
+>
+> Do file Github Issues if you run into any!
+
 This [ESPHome external component](https://esphome.io/components/external_components/) turns a
 little ESP32 panel — ideally a round one with a rotary knob — into a dial that shows what the
 climate is doing, and lets the knob act as its remote. Whatever climate entity lives in Home
