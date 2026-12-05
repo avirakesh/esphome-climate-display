@@ -503,18 +503,12 @@ lvgl:
             # rotation: 0
 
             # --- burn-in protection (default shown) ------------------------
-            # Content left static on the LCD for hours fatigues the panel
-            # cells and leaves a ghost of the digits on every later boot.
-            # So the whole dial nudges 2 px along a four-step square every
-            # pixel_shift_interval - content never stays pinned to the same
-            # panel cells. The nudge is invisible here (the page background
-            # matches the dial's own dark color) and it composes with
-            # rotation; 0s disables it. What it defends against: retention
-            # shows up at content edges, and the nudge keeps those edges
-            # from sitting in one place for hours. This guards against LCD
-            # image retention, which is usually recoverable - it is not a
-            # guarantee against OLED-style burn-in. The standby dimming
-            # below is the second layer of defense. Details:
+            # A dial left motionless for hours starts ghosting on the LCD
+            # on later boots. The widget therefore nudges the whole dial
+            # 2 px every pixel_shift_interval so the content never sits
+            # still; the nudge is invisible in practice. 0s disables it.
+            # (Guards LCD image retention, which usually recovers - not
+            # OLED-style burn-in.) Details:
             # troubleshooting/ghost-image-after-long-static-display.md
             # pixel_shift_interval: 1min
 
