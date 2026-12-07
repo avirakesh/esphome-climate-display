@@ -30,6 +30,14 @@ soft red glow in the middle, the big digits are the room's temperature (22.4 °C
 target (24.0) just below, and the mode and fan cards fill the gap at the bottom. Out on the
 ring, the handle marks the target and a soft pip marks the current temperature.*
 
+![The reference panel mounted on the wall: idle in heat_cool mode, 22.9 °C, the 23.0 · 24.5
+target pair between the red and blue handles, dual-mode and Auto fan
+cards](docs/images/demo.jpg)
+
+*The same dial in the field — the 2.1" reference panel on the wall,
+idle in `heat_cool` mode: the low/high target pair sits between the red and blue handles, and
+the mode card shows the heat+cool pair.*
+
 ## What it does
 
 - **Reads the room at a glance** — current and target temperature (a low/high pair in
