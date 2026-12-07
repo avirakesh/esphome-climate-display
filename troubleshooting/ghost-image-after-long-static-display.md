@@ -41,16 +41,17 @@ the 1.46" bench unit: after ~45 min of the cycle, the flat dark field
 came back perfectly clean in one pass.)
 
 Prevention is the component-side answer: the widget's
-**`pixel_shift_interval:` option (default 1min; 0s disables)** nudges the
+**`pixel_shift_interval:` option (opt-in; default 0s keeps the wiggle off)**
+nudges the
 whole widget 2 px along a four-step square — the phase is
 `ClimateViewModel::pixel_shift(now)` (host-tested), applied via
 `DialView::set_pixel_shift` using LVGL's **translate style** (part of the
 object transform, composes with the `rotation:` tilt compensation, and
 partial refreshes stay area-proportional). Static glyphs never stay
-pinned to the same cells. The 2 px step is invisible on the reference
-configs because the page background is set to the dial's own `#161616`
-(the light-band gotcha fix) — the band exposed at one edge is the same
-color the bake draws.
+pinned to the same cells. Enabling it requires the widget box a few px
+clear of the panel rim ([pixel-shift-shows-thin-edge-lines.md](pixel-shift-shows-thin-edge-lines.md));
+where the box is inset, the 2 px step is invisible because the page
+background is set to the dial's own `#161616` (the light-band gotcha fix).
 
 ### What the wiggle does — and does not — defend against
 
@@ -77,24 +78,21 @@ color the bake draws.
   requirements) or against pathological setups (max brightness, standby
   disabled, 24/7 static content).
 
-## Related panel-side artifact: window-boundary lines with the pixel shift
+## Related artifact: edge lines with the pixel shift (superseded explanation)
 
 With the wiggle active at a full-panel widget size (`100%`), this 1.46"
-unit shows thin grey lines **at the visible rim** that **jump position
-with the shift phase** (four possible spots over 4 min). The framebuffer
-is again byte-clean at the edges — same fingerprint as above, a
-different mechanism: the widget's box edge *is* the panel edge, so every
-phase change writes a full-length partial-update window (ST77961
-`CASET`/`RASET` column window) and the boundary stresses a visible line
-on this driver — the same window-boundary sensitivity that produced the
-burn-in bands. Fix (config, not code): keep the widget box a few px
-clear of the rim — e.g. 352×352 centered on a 360 px panel (4 px margin;
-the ±2 px phases ride inside it). The geometry scales to the box, so the
-dial just shrinks ~2%. This applies to windowed SPI drivers
-(`mipi_spi`/`ili9xxx`); the 2.1"'s RGB-parallel ST7701S takes
-full-frame DMA writes and has no window boundaries, so `100%` is fine
-there. (Verified on the affected unit: at 352×352 centered, the rim
-lines are gone through full wiggle cycles.)
+unit showed thin grey lines **at the visible rim** that **jump position
+with the shift phase**. This entry's first explanation — partial-update
+window boundaries on the windowed SPI driver — turned out **wrong**: the
+2026-12-07 re-diagnosis (JTAG framebuffer captures, config matrix) shows
+LVGL itself leaves ~4 px of un-repainted stale columns/rows when a box
+flush with the panel edge moves, on **both** reference panel classes
+(including the 2.1"'s RGB-parallel ST7701S). Same fix, better reason: keep
+the widget box a few px clear of the rim (e.g. 352×352 centered on 360 px,
+472×472 on 480 px — the geometry scales, the dial shrinks ~2%). The wiggle
+is also now **opt-in** (`pixel_shift_interval` default `0s`). Full
+symptom/matrix/fix:
+[pixel-shift-shows-thin-edge-lines.md](pixel-shift-shows-thin-edge-lines.md).
 
 ## Diagnostic rule worth keeping
 

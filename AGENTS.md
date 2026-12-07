@@ -33,7 +33,13 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   `pixel_shift_interval:` burn-in wiggle (implemented; on-panel proof: a `3s`-interval build captures
 >   byte-equal to the baseline translated exactly (0,2), and the default 1min build captures
 >   byte-identical to it) and the unit itself recovered — ~45 min of a max-backlight color cycle left
->   the flat dark field perfectly clean.
+>   the flat dark field perfectly clean. The 2.1" field unit then showed thin light lines inside the
+>   rim that jumped with the wiggle phase: re-diagnosed (JTAG framebuffer, config matrix) as LVGL
+>   leaving ~4 px of stale un-repainted columns/rows when a box flush with the panel edge shifts —
+>   panel-class-independent, the earlier windowed-SPI attribution retracted. The wiggle is now
+>   **opt-in** (default 0s) and all example configs inset the widget box a few px off the rim
+>   (troubleshooting/pixel-shift-shows-thin-edge-lines.md; on-panel re-verify the wiggle at 472 when
+>   convenient).
 >
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
@@ -208,23 +214,26 @@ any input wakes it.
     layer, staged per refresh area; pivot pinned to center), is a per-physical-unit tuning value,
     and costs nothing when unset (codegen emits no setter).
     → [troubleshooting/display-appears-rotated.md](troubleshooting/display-appears-rotated.md)
-  - **Burn-in pixel shift:** the optional `pixel_shift_interval:` option (default **1min**, 0s disables)
-    nudges the whole widget 2 px along a four-step square — a static dial pinned to the same panel
-    cells for hours fatigues the LCD cells into visible image retention (ghost digits + stripes on
+  - **Burn-in pixel shift:** the optional `pixel_shift_interval:` option (**opt-in — default `0s`,
+    off**) nudges the whole widget 2 px along a four-step square — a static dial pinned to the same
+    panel cells for hours fatigues the LCD cells into visible image retention (ghost digits + stripes on
     every later boot, JTAG-clean; the 1.46" bench unit proved this the hard way). The phase is pure
     in `now` (`ClimateViewModel::pixel_shift`, host-tested; no state to drift); the wiring feeds it
     to `DialView::set_pixel_shift` every housekeeping tick, equality-gated like every other write.
     It rides LVGL's translate style (object transform, composes with `rotation:`, no pivot involved,
     partial refreshes stay area-proportional). The 2 px step is invisible because the page background
-    matches the bake's `#161616` (the light-band fix); screenshot baselines stay valid since the
-    first minute of every session sits at phase (0, 0). Scope: retention is edge-driven and the
+    matches the bake's `#161616` (the light-band fix); screenshot baselines stay valid since sessions
+    sit at phase (0, 0) unless the wiggle is opted into. Scope: retention is edge-driven and the
     wiggle breaks edge dwell, not the uniform (invisible) interior aging of wide features; it is a
     defense against recoverable LCD image retention, not OLED burn-in; standby dimming is the
     layered second defense (full caveats in the entry's "What the wiggle does — and does not —
-    defend against" section). On windowed-SPI panel classes (`mipi_spi`/`ili9xxx`) keep the widget
-    box a few px clear of the rim (e.g. 352 centered on 360): a phase-change window boundary at
-    the exact rim stresses visible lines on such drivers (verified on the 1.46"; the 2.1"'s
-    RGB-parallel panel has no window boundaries, `100%` stands there).
+    defend against" section). **When enabled, on every panel class** keep the widget box a few px
+    clear of the rim (2.1": 472 centered on 480; 1.46": 352 on 360): a flush box plus a non-zero
+    shift phase makes LVGL leave ~4 px of stale un-repainted columns/rows along the trailing edges
+    — framebuffer content on both reference panels (JTAG-verified); a position move via
+    `lv_obj_set_x/y` behaves identically, so it is the flush edge, not the translate style.
+    (The earlier windowed-SPI window-boundary explanation is retracted.)
+    → [troubleshooting/pixel-shift-shows-thin-edge-lines.md](troubleshooting/pixel-shift-shows-thin-edge-lines.md)
     → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **Input: two — rotary and press — drive one selection state machine.** The reference board has a
   rotary encoder and a knob-press switch. The two inputs are interchangeable
@@ -580,8 +589,12 @@ The consuming device needs:
   edge ([troubleshooting/light-band-at-panel-edges.md](troubleshooting/light-band-at-panel-edges.md))
 - the widget itself must set an explicit `width`/`height` (its `validate()` rejects a size-less config —
   unset falls back to LVGL's 100×50 and clips the dial, [troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md)).
-  `100%`/`100%` is the full-panel dial; a px size makes a sub-panel dial (the geometry seeds from the
-  design base and corrects to the resolved box; a non-square box inscribes the dial). The five text
+  A px size makes a sub-panel dial (the geometry seeds from the design base and corrects to the
+  resolved box; a non-square box inscribes the dial). `100%`/`100%` fills the panel, but the example
+  configs inset the box a few px (472 centered on 480, 352 on 360): with the burn-in wiggle enabled,
+  a flush box plus a non-zero shift phase leaves stale ~4 px bands along the trailing edges
+  ([troubleshooting/pixel-shift-shows-thin-edge-lines.md](troubleshooting/pixel-shift-shows-thin-edge-lines.md)).
+  The five text
   fonts are compile-time sizes — scale them with the widget (e.g. ×0.75 for 360 on 480) so the center
   stack keeps fitting the dial; when something overflows, the device logs
   `text does not fit: … (scale the fonts - icon font included - with the widget size)`
@@ -658,14 +671,16 @@ lvgl:
   pages:
     - id: main_page
       # De-chrome the page (bare lv_obj with the default light theme) so the
-      # dial is full-bleed — see the light-band gotcha in Troubleshooting.
+      # panel background is the dial's dark field — see the light-band gotcha
+      # in Troubleshooting.
       bg_color: 0x161616
       border_width: 0
       pad_all: 0
       widgets:
         - climate_display:
-            width: 100%   # required: the dial scales to the widget's box
-            height: 100%  # (enforced; px sizes make a sub-panel dial)
+            width: 472    # required (with height): the dial scales to this box
+            height: 472   # (a few px inside the panel edge — see burn-in below)
+            align: CENTER
             entity_id: climate.living_room_ac
             encoder: knob             # optional: a rotary_encoder sensor
             press_button: knob_press  # optional: a binary_sensor
@@ -692,9 +707,9 @@ lvgl:
             # rotation: 0                               # optional: tilt compensation, signed degrees
             #                                            # (clockwise +; cancels glass rotated in the
             #                                            # bezel — see troubleshooting entry)
-            # pixel_shift_interval: 1min                # optional: burn-in protection; the whole dial
-            #                                            # nudges 2 px along a 4-step square every
-            #                                            # interval (0s disables; see troubleshooting)
+            # pixel_shift_interval: 0s                  # optional (opt-in): burn-in protection; the
+            #                                            # whole dial nudges 2 px along a 4-step square
+            #                                            # every interval (needs the inset box above)
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
@@ -841,7 +856,8 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   ghost of the old content on the glass, surviving power cycles, with a byte-clean JTAG framebuffer
   (saturated fields mask it, a flat dark field reveals the ghost — the diagnostic rule: boot-sequence
   corruption follows the boot, retention follows the content history). Mitigated by the widget's
-  `pixel_shift_interval:` wiggle (2 px four-step square).
+  opt-in `pixel_shift_interval:` wiggle (2 px four-step square) — which needs the widget box a few
+  px clear of the panel rim.
   → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **HA pushes attribute values as Python `str()`** (integration-side `_send_home_assistant_state`) —
   so non-scalar attributes arrive as a **Python repr, not JSON**: a climate entity's `hvac_modes`
@@ -892,7 +908,11 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
 - **`translate_x/y` styles (the burn-in `pixel_shift_interval:` nudge) are core in LVGL 9.5/9.6** —
   same style names on both supported versions, unit is plain pixels, and they compose with
   `transform_rotation` (same object-transform machinery, no pivot involved) — no `lvgl_compat.h`
-  branch. → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
+  branch. Caveat (bench-verified): a widget box flush with the display edge plus a non-zero shift
+  phase leaves ~4 px of stale un-repainted columns/rows along the trailing edges — framebuffer
+  content on both reference panels, and a position move via `lv_obj_set_x/y` behaves identically,
+  so it is the flush edge, not the translate style; the fix is a few px of box margin.
+  → [troubleshooting/pixel-shift-shows-thin-edge-lines.md](troubleshooting/pixel-shift-shows-thin-edge-lines.md)
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
   against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed forks: 9.6 removed
   `LV_COLOR_16_SWAP` — RGB565 byte order now lives in the color format

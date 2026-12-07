@@ -271,8 +271,12 @@ void DialView::set_pixel_shift(int16_t dx, int16_t dy) {
   // rotation above but no pivot needed), so it composes with the rotation
   // tilt compensation and partial refreshes stay area-proportional. Gated
   // against the last applied offset: a style write always invalidates the
-  // object, and the shift only changes once an interval. Details:
-  // troubleshooting/ghost-image-after-long-static-display.md.
+  // object, and the shift only changes once an interval. The nudge requires
+  // the widget box to sit a few px clear of the panel rim: a box flush with
+  // the edge plus a non-zero offset leaves stale ~4 px bands along the
+  // trailing edges - LVGL never repaints those columns/rows. Details:
+  // troubleshooting/ghost-image-after-long-static-display.md and
+  // troubleshooting/pixel-shift-shows-thin-edge-lines.md.
   if (dx == this->shift_dx_ && dy == this->shift_dy_)
     return;
   this->shift_dx_ = dx;
