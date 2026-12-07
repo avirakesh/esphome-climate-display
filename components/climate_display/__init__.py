@@ -213,10 +213,10 @@ SCHEMA = {
     # nudged 2 px along a four-step square, so static dial content is never
     # pinned to the same panel cells (LCD image retention - see
     # troubleshooting/ghost-image-after-long-static-display.md). Off by
-    # default (0s): enabling it requires the widget box to sit a few px
-    # clear of the panel rim, because a box flush with the edge plus a
-    # non-zero shift phase leaves stale ~4 px bands along the trailing
-    # edges - LVGL never repaints those columns/rows (details in
+    # default (0s). A box flush with the panel edge plus a non-zero shift
+    # phase leaves stale ~4 px bands along the trailing edges (LVGL
+    # repaint gap), so when enabled the view insets a box lacking that
+    # edge clearance itself (DialView::autoinset_wiggle_box_; details in
     # troubleshooting/pixel-shift-shows-thin-edge-lines.md).
     cv.Optional(CONF_PIXEL_SHIFT_INTERVAL, default="0s"):
         cv.positive_time_period_milliseconds,

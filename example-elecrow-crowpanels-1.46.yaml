@@ -504,15 +504,8 @@ lvgl:
             # The dial scales to this box; px sizes make a sub-panel dial.
             # Leaving the size unset would fall back to LVGL's 100x50 and
             # clip the dial, so config validation rejects a size-less widget.
-            # 352 rather than 100%: if the burn-in wiggle below is enabled,
-            # a box flush with the panel rim gets thin stale-color bands
-            # along its trailing edges at some shift phases (LVGL leaves
-            # those columns/rows un-repainted). 4 px of margin keeps every
-            # phase clear of the rim; the ~2% dial shrink is not visible -
-            # see troubleshooting/pixel-shift-shows-thin-edge-lines.md.
-            width: 352
-            height: 352
-            align: CENTER
+            width: 100%
+            height: 100%
 
             # --- what it shows (required) ---------------------------------
             # The climate entity to show and control.
@@ -557,10 +550,10 @@ lvgl:
             # on later boots. Setting pixel_shift_interval nudges the whole
             # dial 2 px every interval so the content never sits still; the
             # nudge is invisible in practice (0s, the default, keeps it
-            # off). Enabling it requires the widget box to stay a few px
-            # clear of the rim - the 352 px size above provides the margin.
-            # (Guards LCD image retention, which usually recovers - not
-            # OLED-style burn-in.) Details:
+            # off). A shift against a panel-flush edge leaves stale lines
+            # near the rim, so when it is enabled the widget insets its own
+            # box a few px. (Guards LCD image retention, which usually
+            # recovers - not OLED-style burn-in.) Details:
             # troubleshooting/ghost-image-after-long-static-display.md
             # troubleshooting/pixel-shift-shows-thin-edge-lines.md
             # pixel_shift_interval: 0s

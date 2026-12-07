@@ -48,8 +48,9 @@ whole widget 2 px along a four-step square — the phase is
 `DialView::set_pixel_shift` using LVGL's **translate style** (part of the
 object transform, composes with the `rotation:` tilt compensation, and
 partial refreshes stay area-proportional). Static glyphs never stay
-pinned to the same cells. Enabling it requires the widget box a few px
-clear of the panel rim ([pixel-shift-shows-thin-edge-lines.md](pixel-shift-shows-thin-edge-lines.md));
+pinned to the same cells. When enabled, the view also insets the widget
+box itself if it lacks edge clearance for the shift
+([pixel-shift-shows-thin-edge-lines.md](pixel-shift-shows-thin-edge-lines.md));
 where the box is inset, the 2 px step is invisible because the page
 background is set to the dial's own `#161616` (the light-band gotcha fix).
 

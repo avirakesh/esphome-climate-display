@@ -168,9 +168,8 @@ lvgl:
       pad_all: 0
       widgets:
         - climate_display:
-            width: 472           # required (with height): the dial scales to this
-            height: 472          # box (a few px inside the panel edge - see burn-in)
-            align: CENTER
+            width: 100%          # required (with height): the dial scales to this box
+            height: 100%
             entity_id: climate.living_room_ac
             encoder: knob             # optional: a rotary_encoder sensor
             press_button: knob_press  # optional: a binary_sensor
@@ -194,8 +193,8 @@ lvgl:
             #                       # (clockwise +) - see the notes
             # pixel_shift_interval: 0s  # burn-in protection (opt-in): the dial
             #                       # nudges 2 px every interval so static
-            #                       # content never ghosts into the panel;
-            #                       # needs the box a few px inside the edge
+            #                       # content never ghosts into the panel
+            #                       # (the widget insets its own box for it)
             # standby_timeout: 5min # 0s disables standby
             # standby_brightness: 51    # 0-255 int
             # active_brightness:        # unset: the light keeps its own
@@ -219,10 +218,8 @@ A few notes on the options:
 
 - **Sizes.** An explicit `width` and `height` are required: left off, LVGL shrinks the widget
   to its 100×50 default and clips the dial, so config validation rejects a size-less widget up
-  front. A pixel size makes a smaller dial, `100%`/`100%` fills the panel, and in a non-square
-  box the dial fits the shorter side. The example configs sit a few px inside the panel edge
-  (`472` centered on 480): if you enable the burn-in wiggle below, a box flush with the rim
-  shows thin stale lines near the edge at some shift phases.
+  front. `100%`/`100%` fills the panel, a pixel size makes a smaller dial, and in a non-square
+  box the dial fits the shorter side.
 - **Fonts scale with the dial.** The five center-stack fonts and the optional icon font are
   compile-time sizes, tuned for the 480 px design. Their `size:` values need to shrink along
   with the widget (about 0.75× for a 360 px dial, verified on the CrowPanel 1.46"), or the
@@ -239,9 +236,9 @@ A few notes on the options:
   ghosting into the LCD — faint stripes and a copy of the digits on every later boot. Setting
   `pixel_shift_interval` makes the widget nudge the whole dial 2 px every interval, so no part of
   the drawing ever sits still; the nudge is invisible in practice and works alongside `rotation`.
-  It is off by default (`0s`): enabling it means keeping the widget box a few px inside the panel
-  edge (as the example configs do with `472`), otherwise the shift leaves thin stale lines near the
-  rim. One honest limit: this defends against LCD image
+  It is off by default (`0s`); when you enable it on a full-panel widget, the component insets the
+  box a few px by itself — a shift against a panel-flush edge would otherwise leave thin stale
+  lines near the rim. One honest limit: this defends against LCD image
   retention, which usually fades on its own; actual OLED burn-in is permanent, and no nudge
   undoes it. Standby dimming helps as well, so a display untouched for days wants a lower
   standby brightness. And if retention has already happened, a full-screen
@@ -309,7 +306,7 @@ hardware, each as symptom → root cause → fix. The ones people hit first:
 | Mode/fan/setpoint changes do nothing | "Allow the device to perform Home Assistant actions" isn't checked, or `homeassistant_services: true` is missing from the `api:` section |
 | Dial clipped or off-center | The widget was used without an explicit `width`/`height`. → [entry](troubleshooting/widget-sizing.md) |
 | A light band frames the screen edge | The LVGL page keeps its default light-theme chrome — set `bg_color: 0x161616`, `border_width: 0`, `pad_all: 0`. → [entry](troubleshooting/light-band-at-panel-edges.md) |
-| Thin light lines inside the display near the rim, jumping position periodically | The burn-in wiggle (`pixel_shift_interval:`) with a widget box flush with the panel edge — keep the box a few px inside the rim (the wiggle is opt-in for this reason). → [entry](troubleshooting/pixel-shift-shows-thin-edge-lines.md) |
+| Thin light lines inside the display near the rim, jumping position periodically | The burn-in wiggle (`pixel_shift_interval:`) with a widget box flush with the panel edge — current firmware insets the box itself when the wiggle is on. → [entry](troubleshooting/pixel-shift-shows-thin-edge-lines.md) |
 | Clockwise decreases the value, or the target moves only every other detent | The encoder A/B pins need swapping; and the knob has 2 detents per cycle, so `resolution: 2`. → [entry](troubleshooting/encoder-wiring.md) |
 | A freshly pushed option reads as "invalid option" | Git external components refetch only after `refresh` (default 1 d) — delete the clone under `.esphome/external_components/` or set `refresh: 0s`. → [entry](troubleshooting/stale-git-external-component.md) |
 | Text or icons overlap or overflow the dial | The font sizes didn't scale with the widget — the device logs `text does not fit …`. |

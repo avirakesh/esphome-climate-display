@@ -32,6 +32,12 @@ constexpr float DIAL_SWEEP = 270.0f;
 // API used here is identical on the supported LVGL line (9.5/9.6) and the
 // anim system is core (always compiled), so no lvgl_compat.h branch.
 constexpr uint32_t SETPOINT_GLIDE_MS = 250;
+// Burn-in wiggle edge clearance, in px: the four-step square travels
+// 0..2 px, and the stale un-repainted band a panel-flush edge leaves at a
+// non-zero phase measures ~4 px - the bench-verified inset recipes
+// (472 on 480, 352 on 360) carry exactly this margin (troubleshooting/
+// pixel-shift-shows-thin-edge-lines.md).
+constexpr int32_t WIGGLE_EDGE_MARGIN = 4;
 constexpr float TEMP_FIXED_SCALE = 10.0f;
 
 // Colors from the reference screenshot (fixed, not theme-derived): a dark
@@ -271,10 +277,10 @@ void DialView::set_pixel_shift(int16_t dx, int16_t dy) {
   // rotation above but no pivot needed), so it composes with the rotation
   // tilt compensation and partial refreshes stay area-proportional. Gated
   // against the last applied offset: a style write always invalidates the
-  // object, and the shift only changes once an interval. The nudge requires
-  // the widget box to sit a few px clear of the panel rim: a box flush with
-  // the edge plus a non-zero offset leaves stale ~4 px bands along the
-  // trailing edges - LVGL never repaints those columns/rows. Details:
+  // object, and the shift only changes once an interval. The shift needs the
+  // box clear of the panel edge (a flush edge plus a non-zero offset leaves
+  // stale ~4 px bands) - autoinset_wiggle_box_ guarantees that clearance.
+  // Details:
   // troubleshooting/ghost-image-after-long-static-display.md and
   // troubleshooting/pixel-shift-shows-thin-edge-lines.md.
   if (dx == this->shift_dx_ && dy == this->shift_dy_)
@@ -307,10 +313,59 @@ void DialView::poll_pending_box() {
   }
   // Require one stable poll (housekeeping ticks at 100 ms, while boot layout
   // transients change within microseconds): act on the settled box only.
-  if (this->pending_w_ == this->checked_w_ && this->pending_h_ == this->checked_h_)
+  if (this->pending_w_ == this->checked_w_ && this->pending_h_ == this->checked_h_) {
+    if (this->autoinset_wiggle_box_()) {
+      // The correction resized the widget; its SIZE_CHANGED arrives like any
+      // other box change, so re-debounce and build on the corrected box.
+      this->checked_w_ = this->checked_h_ = 0;
+      return;
+    }
     this->apply_box_(this->pending_w_, this->pending_h_);
+  }
   this->checked_w_ = this->pending_w_;
   this->checked_h_ = this->pending_h_;
+}
+
+bool DialView::autoinset_wiggle_box_() {
+  // The wiggle's four-step square moves toward the right/bottom edges only
+  // (its offsets are 0..2 px), and a box flush with one of them plus a
+  // non-zero phase leaves ~4 px of stale un-repainted columns/rows there
+  // (LVGL repaint gap - troubleshooting/pixel-shift-shows-thin-edge-lines.md).
+  // Inset each short edge to the margin, symmetrically on that axis: the
+  // shrink grows the far-side clearance too, so the dial stays centered the
+  // way the manual inset recipes (472/352 centered) do. An align style
+  // recenters the shrunk box on its own; a plain-positioned box is nudged
+  // by hand - with an align style lv_obj_set_x is an offset on top of the
+  // aligned position and would double-count the inset. Checked once, when
+  // the first settled box arrives: later measurements can chase
+  // scroll/layout wobble (the rotated content box can overflow the page
+  // and shift child coordinates) instead of geometry.
+  if (!this->wiggle_enabled_ || this->wiggle_inset_done_)
+    return false;
+  this->wiggle_inset_done_ = true;
+  lv_obj_t *page = lv_obj_get_parent(this->parent_);
+  if (page == nullptr)
+    return false;
+  const int32_t x = lv_obj_get_x(this->parent_), y = lv_obj_get_y(this->parent_);
+  const int32_t clr_x = lv_obj_get_content_width(page) - (x + this->pending_w_);
+  const int32_t clr_y = lv_obj_get_content_height(page) - (y + this->pending_h_);
+  const int32_t inset_x =
+      std::min(std::max<int32_t>(0, WIGGLE_EDGE_MARGIN - clr_x), this->pending_w_ / 2);
+  const int32_t inset_y =
+      std::min(std::max<int32_t>(0, WIGGLE_EDGE_MARGIN - clr_y), this->pending_h_ / 2);
+  if (inset_x == 0 && inset_y == 0)
+    return false;
+  const int32_t w = this->pending_w_ - 2 * inset_x, h = this->pending_h_ - 2 * inset_y;
+  ESP_LOGI(TAG, "burn-in wiggle: inset the widget box %dx%d to %dx%d to keep the shift clear of the panel edge",
+           static_cast<int>(this->pending_w_), static_cast<int>(this->pending_h_), static_cast<int>(w),
+           static_cast<int>(h));
+  const bool aligned = lv_obj_get_style_align(this->parent_, LV_PART_MAIN) != LV_ALIGN_DEFAULT;
+  lv_obj_set_size(this->parent_, w, h);
+  if (!aligned) {
+    lv_obj_set_x(this->parent_, x + inset_x);
+    lv_obj_set_y(this->parent_, y + inset_y);
+  }
+  return true;
 }
 
 void DialView::apply_box_(int32_t w, int32_t h) {

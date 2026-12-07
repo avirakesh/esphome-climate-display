@@ -55,6 +55,14 @@ reference panels: inset box + active wiggle → clean framebuffer, four full
 wiggle cycles.)
 
 The widget side of the fix: `pixel_shift_interval:` is now **opt-in**
-(default `0s`, was 1 min) — the default build can't hit this at all; anyone
-enabling the wiggle must use the inset box. Both example configs ship the
-inset recipe.
+(default `0s`, was 1 min), and when it is enabled `DialView` checks the
+widget box on its first settled layout and insets any flush edge to a 4 px
+margin (`autoinset_wiggle_box_`), so a `100%` widget self-corrects —
+bench-verified: the auto-inset output is byte-identical to the manual
+`352×352` recipe at a (2,2) phase, and an already-inset box is left
+untouched. Two LVGL details shaped the implementation: an `align:` style is
+re-applied on layout, so `lv_obj_set_x` is an *offset* on top of the aligned
+position and would double-count the centering (the position is only nudged
+when no align style is set); and a rotated content box overflowing a
+scrollable page shifts child coordinates, so the clearance check runs once
+on the first settled box rather than every poll.

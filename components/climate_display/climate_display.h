@@ -122,7 +122,12 @@ class ClimateDisplay : public api::CustomAPIDevice, public lvgl::LvCompound {
   void set_ambient_brightness(int level) { this->ambient_brightness_ = level; }
 #endif
   void set_standby_timeout(uint32_t ms) { this->vm_.set_standby_timeout(ms); }
-  void set_pixel_shift_interval(uint32_t ms) { this->vm_.set_pixel_shift_interval(ms); }
+  void set_pixel_shift_interval(uint32_t ms) {
+    this->vm_.set_pixel_shift_interval(ms);
+    // The wiggle needs edge clearance the config may not provide (a flush
+    // box + shift phase leaves stale bands): let the view inset the box.
+    this->dial_.set_wiggle_enabled(ms != 0);
+  }
   void set_active_brightness(int level) { this->vm_.set_active_brightness(level); }
   void set_standby_brightness(int level) { this->vm_.set_standby_brightness(level); }
 #ifdef USE_NUMBER

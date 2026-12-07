@@ -37,9 +37,11 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   rim that jumped with the wiggle phase: re-diagnosed (JTAG framebuffer, config matrix) as LVGL
 >   leaving ~4 px of stale un-repainted columns/rows when a box flush with the panel edge shifts —
 >   panel-class-independent, the earlier windowed-SPI attribution retracted. The wiggle is now
->   **opt-in** (default 0s) and all example configs inset the widget box a few px off the rim
->   (troubleshooting/pixel-shift-shows-thin-edge-lines.md; on-panel re-verify the wiggle at 472 when
->   convenient).
+>   **opt-in** (default 0s) and, when on, the widget auto-insets a flush box to a 4 px edge margin
+>   (`DialView::autoinset_wiggle_box_`; 1.46" bench: 100% + wiggle → one 360→352 correction with a
+>   screenshot byte-identical to the manual-352 recipe, an already-inset box untouched; examples
+>   back to 100%) — troubleshooting/pixel-shift-shows-thin-edge-lines.md; on-panel re-verify the
+>   2.1"'s wiggle with the auto-inset when convenient).
 >
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
@@ -227,12 +229,18 @@ any input wakes it.
     wiggle breaks edge dwell, not the uniform (invisible) interior aging of wide features; it is a
     defense against recoverable LCD image retention, not OLED burn-in; standby dimming is the
     layered second defense (full caveats in the entry's "What the wiggle does — and does not —
-    defend against" section). **When enabled, on every panel class** keep the widget box a few px
-    clear of the rim (2.1": 472 centered on 480; 1.46": 352 on 360): a flush box plus a non-zero
-    shift phase makes LVGL leave ~4 px of stale un-repainted columns/rows along the trailing edges
-    — framebuffer content on both reference panels (JTAG-verified); a position move via
-    `lv_obj_set_x/y` behaves identically, so it is the flush edge, not the translate style.
-    (The earlier windowed-SPI window-boundary explanation is retracted.)
+    defend against" section). The trigger, on every panel class: a widget box flush with an edge
+    plus a non-zero shift phase — a position move via `lv_obj_set_x/y` behaves identically, so it
+    is the flush edge, not the translate style (the earlier windowed-SPI window-boundary
+    explanation is retracted). **The component self-corrects:**
+    `DialView::autoinset_wiggle_box_` runs on the first settled box — any edge the square can move
+    toward (+x/+y only) with less than `WIGGLE_EDGE_MARGIN` (4 px, the observed band width) of
+    clearance shrinks the widget by twice that margin, symmetric on the axis; with an `align:`
+    style LVGL recenters on its own (`lv_obj_set_x` is then an *offset* on top of the aligned
+    position and would double-count, so position is only set without one); once per boot, because
+    a rotated content box overflowing a scrollable page shifts child coordinates and repeated
+    measuring chases that wobble. Bench: 100% + wiggle → one 360→352 correction, screenshot
+    byte-identical to the explicit-352 config at phase (2,2); an already-clear box is left alone.
     → [troubleshooting/pixel-shift-shows-thin-edge-lines.md](troubleshooting/pixel-shift-shows-thin-edge-lines.md)
     → [troubleshooting/ghost-image-after-long-static-display.md](troubleshooting/ghost-image-after-long-static-display.md)
 - **Input: two — rotary and press — drive one selection state machine.** The reference board has a
@@ -590,9 +598,8 @@ The consuming device needs:
 - the widget itself must set an explicit `width`/`height` (its `validate()` rejects a size-less config —
   unset falls back to LVGL's 100×50 and clips the dial, [troubleshooting/widget-sizing.md](troubleshooting/widget-sizing.md)).
   A px size makes a sub-panel dial (the geometry seeds from the design base and corrects to the
-  resolved box; a non-square box inscribes the dial). `100%`/`100%` fills the panel, but the example
-  configs inset the box a few px (472 centered on 480, 352 on 360): with the burn-in wiggle enabled,
-  a flush box plus a non-zero shift phase leaves stale ~4 px bands along the trailing edges
+  resolved box; a non-square box inscribes the dial). `100%`/`100%` fills the panel; when the
+  burn-in wiggle is enabled, the widget auto-insets a box lacking edge clearance
   ([troubleshooting/pixel-shift-shows-thin-edge-lines.md](troubleshooting/pixel-shift-shows-thin-edge-lines.md)).
   The five text
   fonts are compile-time sizes — scale them with the widget (e.g. ×0.75 for 360 on 480) so the center
@@ -678,9 +685,8 @@ lvgl:
       pad_all: 0
       widgets:
         - climate_display:
-            width: 472    # required (with height): the dial scales to this box
-            height: 472   # (a few px inside the panel edge — see burn-in below)
-            align: CENTER
+            width: 100%   # required: the dial scales to the widget's box
+            height: 100%  # (enforced; px sizes make a sub-panel dial)
             entity_id: climate.living_room_ac
             encoder: knob             # optional: a rotary_encoder sensor
             press_button: knob_press  # optional: a binary_sensor
@@ -709,7 +715,7 @@ lvgl:
             #                                            # bezel — see troubleshooting entry)
             # pixel_shift_interval: 0s                  # optional (opt-in): burn-in protection; the
             #                                            # whole dial nudges 2 px along a 4-step square
-            #                                            # every interval (needs the inset box above)
+            #                                            # every interval (see troubleshooting)
             # mock: true                                # optional: simulate HA locally (panel testing)
 ```
 
@@ -911,7 +917,11 @@ codegen/API facts, which don't fit that file shape, stay as terse bullets.
   branch. Caveat (bench-verified): a widget box flush with the display edge plus a non-zero shift
   phase leaves ~4 px of stale un-repainted columns/rows along the trailing edges — framebuffer
   content on both reference panels, and a position move via `lv_obj_set_x/y` behaves identically,
-  so it is the flush edge, not the translate style; the fix is a few px of box margin.
+  so it is the flush edge, not the translate style. The component applies the margin itself
+  (`autoinset_wiggle_box_`, once on the first settled box); mind the two LVGL behaviors behind it:
+  an `align:` style is re-applied on layout, making `lv_obj_set_x` an offset on top of the aligned
+  position (double-counts), and a rotated content box overflowing a scrollable page shifts child
+  coordinates.
   → [troubleshooting/pixel-shift-shows-thin-edge-lines.md](troubleshooting/pixel-shift-shows-thin-edge-lines.md)
 - **ESPHome's bundled LVGL moves under us** (2026.9.1 → 9.5.0, 2026.11.0 → 9.6.0): version-gate C++
   against `LVGL_VERSION_MAJOR/MINOR`, not the ESPHome version. Observed forks: 9.6 removed

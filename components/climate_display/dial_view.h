@@ -31,6 +31,12 @@ class DialView {
   /// machinery as the rotation tilt compensation, no pivot involved), gated
   /// against the last applied offset because style setters always refresh.
   void set_pixel_shift(int16_t dx, int16_t dy);
+  /// Turn on the burn-in wiggle's box correction (mirrors the view model's
+  /// pixel-shift interval being non-zero): a settled widget box that lacks
+  /// edge clearance is inset before the dial builds on it, because a shift
+  /// phase against a panel-flush edge leaves stale un-repainted bands
+  /// (troubleshooting/pixel-shift-shows-thin-edge-lines.md).
+  void set_wiggle_enabled(bool on) { this->wiggle_enabled_ = on; }
   /// Apply a center-stack font (may arrive after attach); the stack re-lays
   /// out the temperature group. The view re-renders (a font can move text).
   void apply_font(const font::Font *font);
@@ -137,6 +143,11 @@ class DialView {
   /// deferred - see poll_pending_box and the pending_*_ fields.
   static void on_size_changed_(lv_event_t *event);
   void apply_box_(int32_t w, int32_t h);
+  /// Burn-in wiggle box correction: on the first settled box, inset the
+  /// widget on any edge the shift square can move toward when its clearance
+  /// is below WIGGLE_EDGE_MARGIN (see poll_pending_box). Returns true when
+  /// it resized the widget - the rebuild then waits for the corrected box.
+  bool autoinset_wiggle_box_();
   /// Re-render after a font application (no-op before the first render -
   /// codegen emits the font setters after ``set_obj`` may already have
   /// rendered once).
@@ -162,6 +173,11 @@ class DialView {
   /// Last pixel-shift offsets applied to the parent (gating cache).
   int16_t shift_dx_{0};
   int16_t shift_dy_{0};
+  /// Burn-in wiggle active: drives the edge-clearance correction in
+  /// poll_pending_box (see set_wiggle_enabled).
+  bool wiggle_enabled_{false};
+  /// That correction has run once (checked on the first settled box only).
+  bool wiggle_inset_done_{false};
   /// The latest box from LV_EVENT_SIZE_CHANGED (0: none pending) and the
   /// previous poll's: the rebuild fires only on a value stable across a
   /// poll, because boot-time layout passes report transient sizes and
