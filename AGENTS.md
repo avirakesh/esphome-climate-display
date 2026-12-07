@@ -3,10 +3,10 @@
 An [ESPHome external component](https://esphome.io/components/external_components/) that renders the state of a
 Home Assistant climate entity on an ESP32/ESP8266 display.
 
-> **Status:** implementation in progress. The component (a Material-3-style radial thermostat with a local
-> `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel test config are built
-> and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome **2026.11.2** / LVGL 9.6.0, zero
-> warnings). On-panel status:
+> **Status:** implementation in progress. The component (a Material-3-style radial thermostat with a
+> local `mock` mode for panel testing, plus the standby dimming/wake cycle) and the CrowPanel example
+> configs are built and compile clean (`esphome compile`, ESP-IDF/esp32s3, against ESPHome
+> **2026.11.2** / LVGL 9.6.0, zero warnings). On-panel status:
 >
 > - **CrowPanel 2.1" (reference):** flashed, currently running a real-HA config; the standby dim → wake
 >   cycle was verified with a 45 s timeout. First real-HA field test done: HA integration/offline diagnosis
@@ -16,7 +16,8 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 > - **CrowPanel 1.46" HMI (second test panel):** ESP32-S3, 360×360 round, SPI `mipi_spi`/ST77961 (the
 >   deprecated `ili9xxx` platform's CUSTOM-mode init sequence ported command-for-command, JTAG
 >   screenshot-diff verified); test config
->   `config/test-146.yaml`. Runs the component in mock mode end-to-end (JTAG screenshot verified the
+>   `config/test-146.yaml` (one of this repo's local, gitignored test configs). Runs the component in
+>   mock mode end-to-end (JTAG screenshot verified the
 >   rescaled dial, mode/fan cards and center stack at 360 px) — the first exercise of the off-design
 >   rescale path, which surfaced the canvas draw-buf use-after-free (fixed —
 >   troubleshooting/canvas-drawbuf-freed-before-repoint.md). The board's ambient WS2812 ring is wired into
@@ -184,27 +185,30 @@ any input wakes it.
     through a canvas: live full-panel arcs make interaction sluggish (every partial refresh re-draws
     them). Bake staging: fill, flush the layer, glow pass, then the track — queued canvas layer tasks
     only run at `lv_canvas_finish_layer`, so direct pixel writes must sit between flushed passes.)
-  - **The center stack** (per the reference screenshot in `config/`): the HVAC action above the current
-    temperature (large digits, with the smaller decimal digit and the °C unit stacked in a right-hand
-    column, ink-aligned via the font's glyph metrics), and the target (or the low–high range,
-    "22.0 · 26.0") below it in a row. The HVAC mode and the fan mode (when the entity exposes fan modes)
-    sit in filled rounded-rectangle cards in the dial's bottom gap — the mode at the reference's "−"
+  - **The center stack** (per the design reference screenshot — kept locally in the gitignored
+    `config/`, not in the repo; the checked-in `docs/images/thermostat-heat.png` shows the same
+    layout): the HVAC action above the current temperature (large digits, with the smaller decimal
+    digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
+    and the target (or the low–high range, "22.0 · 26.0") below it in a row. The HVAC mode and the fan
+    mode (when the entity exposes fan modes) sit in filled rounded-rectangle cards in the dial's
+    bottom gap — the mode at the reference's "−"
     position (left) and the fan at its "+" position (right), centered as a pair (the mode card centers
     alone while the fan card is hidden). A red "HA offline" pill shows when the API is disconnected.
   - **Fonts:** the center-stack text uses five optional fonts (`font`, `font_decimal`, `font_unit`,
-    `font_text`, `font_chip` for the mode/fan card labels; the test config defines Roboto 98/40/32/27/20
-    scaled from the screenshot's Montserrat — Roboto's tabular default digits keep the temperature group
-    from re-centering as digits change). With the optional `font_mode_icon` set, the mode card shows a
-    colored **Material 3 icon** instead of its text label (falling back to text for unmapped modes) and
-    the fan card prefixes its text with a neutral Material 3 fan glyph (`mode_fan`, or `mode_fan_off`
+    `font_text`, `font_chip` for the mode/fan card labels; the 2.1" example config defines Roboto
+    98/40/32/27/20 scaled from the screenshot's Montserrat — Roboto's tabular default digits keep the
+    temperature group from re-centering as digits change). With the optional `font_mode_icon` set, the
+    mode card shows a colored **Material 3 icon** instead of its text label (falling back to text for
+    unmapped modes) and the fan card prefixes its text with a neutral Material 3 fan glyph (`mode_fan`,
+    or `mode_fan_off`
     while the fan mode is off). Material Symbols codepoints mapped per HVAC mode: flame for `heat`,
     snowflake for `cool`, power for `off`, a red flame + blue snowflake pair for `heat_cool`, the
     auto_mode sparkle-circle for `auto`, air for `fan_only`, a yellow sun for `dry`; tinted with the
-    handle-ring zone colors, `off` dim, `dry` amber, the rest neutral. The test config pulls the font
-    straight from Google's material-design-icons repo via the font component's URL source (nothing
-    vendored; first build downloads the 15 MB variable TTF and caches it — ESPHome 2026.9.1 has no axis
-    pinning, so the default, outlined instance renders; to get filled icons or offline builds, bake a
-    static FILL=1 subset with fontTools instancer+subset and point `file:` at that).
+    handle-ring zone colors, `off` dim, `dry` amber, the rest neutral. The example configs pull the
+    icon font straight from Google's material-design-icons repo via the font component's URL source
+    (nothing vendored; first build downloads the 15 MB variable TTF and caches it — ESPHome 2026.9.1
+    has no axis pinning, so the default, outlined instance renders; to get filled icons or offline
+    builds, bake a static FILL=1 subset with fontTools instancer+subset and point `file:` at that).
   - **Range:** the dial's temperature range follows the entity's `min_temp` / `max_temp` (pushed from
     HA), falling back to the configured `min_temperature` / `max_temperature`. Preset mode is out of
     scope (follow-up, mainly useful on bigger panels).
@@ -365,8 +369,10 @@ exists (README.md) — keep it in sync as the project evolves.
 
 - **ESPHome version-matrix CI** (internals report option D). A standing job — GitHub Actions with the
   `ghcr.io/esphome/esphome:<tag>` images — running `esphome config` and `esphome compile` of a
-  `config/test.yaml` stand-in across a ladder of ESPHome versions (at least: the `SUPPORTED_FROM` floor
-  and the current release), so the version line declared in `lvgl_compat.py` gets mechanically
+  **checked-in** stand-in test config (the local `config/` dir is gitignored, so the job needs its
+  own config, e.g. one of the example configs pointed at the local `components/`) across a ladder of
+  ESPHome versions (at least: the `SUPPORTED_FROM` floor and the current release), so the version
+  line declared in `lvgl_compat.py` gets mechanically
   re-verified on every release instead of the manual one-off it was for 2026.11.0. The on-device leg
   (the cross-build screenshot diff over JTAG, `tools/screenshot.py`) needs the bench panel and stays
   manual at bump time — it is what catches the silent-behavior class the compile cannot see.
@@ -989,7 +995,10 @@ Builder now. CLI remains the interface for component development.
 
 ### Development workflow
 
-1. Test YAML lives in a gitignored `config/` directory, loading this repo's components from a **local path**:
+1. Test YAML lives in a gitignored `config/` directory, loading this repo's components from a **local
+   path**. A fresh clone has no `config/` — create it and start from a checked-in example config
+   (`cp example-elecrow-crowpanels-1.46.yaml config/test-146.yaml`), then switch its
+   `external_components` source to the local path:
 
    ```yaml
    external_components:
@@ -1052,6 +1061,8 @@ Builder now. CLI remains the interface for component development.
 │       ├── dial_view.cpp
 │       ├── baked_background.h
 │       ├── baked_background.cpp
+│       ├── center_stack.h
+│       ├── center_stack.cpp
 │       ├── screenshot.h
 │       └── screenshot.cpp
 ├── tools/
@@ -1063,10 +1074,11 @@ Builder now. CLI remains the interface for component development.
 │   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)
 ├── docs/
 │   ├── images/
-│   │   └── thermostat-heat.png  # README hero shot (mock-mode JTAG screenshot)
+│   │   ├── thermostat-heat.png  # README hero shot (mock-mode JTAG screenshot)
+│   │   └── demo.jpg             # README field photo (the 2.1" panel on the wall)
 │   └── esphome-internals-dependencies.md  # report: internals inventory + version-tolerance options
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
-├── config/                  # local test configs (gitignored)
+├── config/                  # local test configs (gitignored - not in a fresh clone)
 ├── .venv/                   # local Python build env (gitignored)
 └── .esphome/                # build cache (gitignored)
 ```

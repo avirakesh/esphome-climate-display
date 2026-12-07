@@ -35,7 +35,7 @@ fits:
 Recovery (works on temporary retention, the common case): run a
 **full-screen color cycle at max backlight** — white/red/green/blue, ~1 s
 per color, for an hour or two (a small lvgl page whose `bg_color` an
-`interval:` action cycles — see the bench `test-146-recover` config) —
+`interval:` action cycles; a throwaway bench config, not kept in the repo) —
 then re-check a flat dark field; repeat if a ghost lingers. (Verified on
 the 1.46" bench unit: after ~45 min of the cycle, the flat dark field
 came back perfectly clean in one pass.)

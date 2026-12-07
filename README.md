@@ -342,18 +342,22 @@ The repo doubles as its own dev environment (details in [AGENTS.md](AGENTS.md)):
 clang++ -std=c++17 -I components/climate_display tests/view_model_test.cpp \
     components/climate_display/view_model.cpp -o /tmp/view_model_test && /tmp/view_model_test
 
-# config validation / firmware build (local Python env, see AGENTS.md;
-# the config/ directory is gitignored - start from an example config)
-.venv/bin/esphome config  config/test.yaml
-.venv/bin/esphome compile config/test.yaml
+# config validation / firmware build of a checked-in example config
+# (local Python env, see AGENTS.md; a `config/` scratch dir of local test
+# configs is gitignored, so build an example config or copy one there.
+# Examples pull the component from git - for local edits, copy one to
+# config/ and switch its source to `type: local`, `path: ../components`)
+.venv/bin/esphome config  example-elecrow-crowpanels-1.46.yaml
+.venv/bin/esphome compile example-elecrow-crowpanels-1.46.yaml
 ```
 
 For a screenshot without pointing a camera at the panel, set `screenshot_after: <seconds>` on
 the widget: the device snapshots its own screen, and
 [tools/screenshot.py](tools/screenshot.py) reads the pixels over USB-JTAG and writes a PNG on
-the host. The photo at the top of this README was made that way, in mock mode — the panel's
-simulated climate entity puts realistic, repeatable content on screen with no Home Assistant
-involved, which is exactly what makes cross-build pixel comparisons meaningful.
+the host. The dial screenshot at the top of this README was made that way, in mock mode — the
+panel's simulated climate entity puts realistic, repeatable content on screen with no Home
+Assistant involved, which is exactly what makes cross-build pixel comparisons meaningful. (The
+second image is an ordinary camera photo of the panel on the wall.)
 
 ## License
 

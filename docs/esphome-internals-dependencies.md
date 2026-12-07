@@ -53,7 +53,7 @@ now all live in `lvgl_compat.py` — see §7 for the implementation status):
 Plus one behavioral dependency on the loader itself: **external-component modules are imported lazily
 and only when the domain appears as a top-level key**, which is why the bare `climate_display:`
 section is required and why import errors surface late (documented in
-`troubleshooting/external-components-local-path.md`).
+[troubleshooting/external-components-local-path.md](../troubleshooting/external-components-local-path.md)).
 
 ### 1.3 LVGL C API (upstream churn, mediated by ESPHome's pin)
 
@@ -148,7 +148,9 @@ Two internals uses are pure optimization and can simply go away:
 ### Option D — Multi-version compile matrix (CI)
 
 A CI job that runs `esphome config` (seconds) and `esphome compile` (or `compile --only-generate`,
-no ESP-IDF toolchain needed) for `config/test.yaml` against a ladder of ESPHome Docker tags
+no ESP-IDF toolchain needed) for a test config (this repo's local `config/test.yaml` — `config/` is
+gitignored, so the job would check in its own stand-in, or point at one of the checked-in
+`example-elecrow-crowpanels-*.yaml` configs) against a ladder of ESPHome Docker tags
 (`ghcr.io/esphome/esphome:2026.9`, `latest`, and the next few monthly releases). Optionally extend to
 the screenshot pixel-diff on a bench panel (the cross-build pixel-diff workflow already exists, incl.
 the mock-tick-alignment gotcha) for the silent-behavior class.
@@ -209,7 +211,7 @@ builds the dial in C++ and attaches it to the active page via `LvglComponent::ge
    guards in C++ for any future fork instead of hard-switching.
    *Done 2026-11-20 — see §7.*
 3. **Then:** stand up **Option D**'s config+compile matrix so the declared support range is tested,
-   and document "works with ESPHome X.Y+ (tested through …)" in the future README + `example.yaml`.
+   and document "works with ESPHome X.Y+ (tested through …)" in the README + the example configs.
    Extend it with the on-device screenshot diff only for release-bump PRs, where the silent-behavior
    class actually needs exercising.
 4. **Contingency only:** **Option E** if a future ESPHome release makes the widget-registry shim
@@ -254,7 +256,7 @@ panel (2026.9.1/LVGL 9.5.0 vs 2026.11.0/LVGL 9.6.0, same config and mock state) 
 191/230400 pixels (0.083%, max channel delta 9/255, localized to the pip/glow ring — LVGL 9.6
 renderer anti-aliasing drift, not state drift). The gate earned its keep: it caught one real
 silent breakage — LVGL 9.6 removed `LV_COLOR_16_SWAP` and the screenshot swap flag silently
-fell to 0 ([troubleshooting/screenshot-png-colors-scrambled.md](troubleshooting/screenshot-png-colors-scrambled.md)),
+fell to 0 ([troubleshooting/screenshot-png-colors-scrambled.md](../troubleshooting/screenshot-png-colors-scrambled.md)),
 fixed in the component. `SUPPORTED_THROUGH` is now `(2026, 11, 0)`, the project `.venv` and the
 reference panel run 2026.11.0, and **the project policy is to stay on the latest ESPHome release**:
 certify each release (compile + cross-build screenshot diff), fix what breaks, extend the line.
