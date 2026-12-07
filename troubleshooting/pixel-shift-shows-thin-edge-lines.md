@@ -49,10 +49,10 @@ page strip.
 
 Keep the widget box a few px clear of the panel rim so every shift phase
 stays fully inside the panel — e.g. `472×472, align: CENTER` on the 480 px
-2.1", as `352×352` already does on the 360 px 1.46". The geometry scales to
-the box, so the dial just shrinks ~2%, invisibly. (Verified on both
-reference panels: inset box + active wiggle → clean framebuffer, four full
-wiggle cycles.)
+2.1", or `352×352` on the 360 px 1.46". The geometry scales to the box,
+so the dial just shrinks ~2%, invisibly. (Verified on both reference
+panels: inset box + active wiggle → clean framebuffer, four full wiggle
+cycles.)
 
 The widget side of the fix: `pixel_shift_interval:` is now **opt-in**
 (default `0s`, was 1 min), and when it is enabled `DialView` checks the

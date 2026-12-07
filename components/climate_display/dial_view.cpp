@@ -32,11 +32,10 @@ constexpr float DIAL_SWEEP = 270.0f;
 // API used here is identical on the supported LVGL line (9.5/9.6) and the
 // anim system is core (always compiled), so no lvgl_compat.h branch.
 constexpr uint32_t SETPOINT_GLIDE_MS = 250;
-// Burn-in wiggle edge clearance, in px: the four-step square travels
-// 0..2 px, and the stale un-repainted band a panel-flush edge leaves at a
-// non-zero phase measures ~4 px - the bench-verified inset recipes
-// (472 on 480, 352 on 360) carry exactly this margin (troubleshooting/
-// pixel-shift-shows-thin-edge-lines.md).
+// Burn-in wiggle edge clearance, in px: the four-step square travels 0..2
+// px toward the right/bottom edges, and one of those edges flush with the
+// panel leaves up to ~4 px of stale un-repainted band at a non-zero phase
+// (troubleshooting/pixel-shift-shows-thin-edge-lines.md).
 constexpr int32_t WIGGLE_EDGE_MARGIN = 4;
 constexpr float TEMP_FIXED_SCALE = 10.0f;
 
@@ -332,14 +331,13 @@ bool DialView::autoinset_wiggle_box_() {
   // non-zero phase leaves ~4 px of stale un-repainted columns/rows there
   // (LVGL repaint gap - troubleshooting/pixel-shift-shows-thin-edge-lines.md).
   // Inset each short edge to the margin, symmetrically on that axis: the
-  // shrink grows the far-side clearance too, so the dial stays centered the
-  // way the manual inset recipes (472/352 centered) do. An align style
-  // recenters the shrunk box on its own; a plain-positioned box is nudged
-  // by hand - with an align style lv_obj_set_x is an offset on top of the
-  // aligned position and would double-count the inset. Checked once, when
-  // the first settled box arrives: later measurements can chase
-  // scroll/layout wobble (the rotated content box can overflow the page
-  // and shift child coordinates) instead of geometry.
+  // shrink grows the far-side clearance too, so the dial stays centered.
+  // An align style recenters the shrunk box on its own; a plain-positioned
+  // box is nudged by hand - with an align style lv_obj_set_x is an offset
+  // on top of the aligned position and would double-count the inset.
+  // Checked once, when the first settled box arrives: later measurements
+  // can chase scroll/layout wobble (the rotated content box can overflow
+  // the page and shift child coordinates) instead of geometry.
   if (!this->wiggle_enabled_ || this->wiggle_inset_done_)
     return false;
   this->wiggle_inset_done_ = true;
