@@ -51,7 +51,10 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   the full case matrix — heat/cool both sides, heat_cool band, setpoint-less modes, missing
 >   current/setpoint, optimistic dial-across-current, mode preview, and mock heat/cool/heat_cool
 >   session walks — is host-tested (tests/view_model_test.cpp); on-panel captures stay byte-identical
->   across the extractions.
+>   across the extractions. The README hero (`docs/images/thermostat-heat.png`) is a 1.46" capture of a
+>   mock `heat_cool` session pinned to demo.jpg's state (23.0 · 24.5 band, current 21.0 → the delta arc
+>   and heating glow on show; dial at `rotation: 0` — the JTAG capture reads the framebuffer, where the
+>   bench unit's tilt compensation would show up as a crooked dial).
 >
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
@@ -400,9 +403,7 @@ mode/fan control; re-verify the setpoint pair-send fix; the brightness levels no
 number entities — mock-mode verified on the 1.46", real-HA verification pending), stand up the multi-version config+compile matrix
 (internals report option D — the README already states the supported line); verify the push-driven
 setpoint glide on-panel (real HA push moving a setpoint — and its frame cost while the zone arcs
-sweep, the known heavy-refresh area per the baked-background decision); re-shoot the README hero
-(`docs/images/thermostat-heat.png`) once the reference 2.1" panel is back on the bench — it predates
-the delta highlight arc and the solid translucent pip (and its caption with it). The user-facing README
+sweep, the known heavy-refresh area per the baked-background decision). The user-facing README
 exists (README.md) — keep it in sync as the project evolves.
 
 **Backlog (tracked, to tackle later):**

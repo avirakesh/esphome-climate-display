@@ -22,13 +22,14 @@ Home Assistant stays the brain of the setup. The panel keeps no climate entity o
 simply watches one over the **ESPHome native API**, and Home Assistant sends every change the
 moment it happens. Here is the dial in the middle of a heat:
 
-![The dial while heating: action label, large current temperature, target, mode and fan cards, red state glow](docs/images/thermostat-heat.png)
+![The dial while heating: action label, large current temperature, low/high target pair, delta highlight arc, mode and fan cards, red state glow](docs/images/thermostat-heat.png)
 
-*Snapped straight off the reference panel with [tools/screenshot.py](tools/screenshot.py), the
-dev tool described under [Development](#development) below. The "Heating" label sits over the
-soft red glow in the middle, the big digits are the room's temperature (22.4 °C) with the
-target (24.0) just below, and the mode and fan cards fill the gap at the bottom. Out on the
-ring, the handle marks the target and a pip marks the current temperature.*
+*Snapped straight off a bench panel with [tools/screenshot.py](tools/screenshot.py), the
+dev tool described under [Development](#development) below. The room sits at 21.0 °C, two
+degrees below the 23.0 · 24.5 `heat_cool` band, so the unit is heating: the red glow sits
+behind the center stack, and a bright delta segment lights the ring between the white pip
+and the low handle — how far off target, in one look. The mode card carries the flame +
+snowflake pair and the fan card reads Auto.*
 
 ![The reference panel mounted on the wall: idle in heat_cool mode, 22.9 °C, the 23.0 · 24.5
 target pair between the red and blue handles, dual-mode and Auto fan
