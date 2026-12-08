@@ -70,6 +70,12 @@ its [README](troubleshooting/README.md).
   `troubleshooting/README.md`. If the gotcha is version- or environment-specific (e.g. an ESPHome/LVGL
   quirk), also add a bullet in section 4 so it gets re-checked on upgrades.
 
+## Commit messages
+
+- **Describe the change and its guarantees, never the process that produced them.** The message states what
+  now works, what rule enforces it, and why it matters — no review/audit/debug history ("the audit caught…",
+  "verified by…", "the reported bug…"). Same house rule as code comments: document invariants, not provenance.
+
 ## What it is
 
 An ESPHome device that shows the state of a Home Assistant climate entity on an LVGL panel **and acts as a
