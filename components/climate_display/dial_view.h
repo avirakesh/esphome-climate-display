@@ -119,9 +119,9 @@ class DialView {
   /// The temperature the ring visuals (a setpoint dot and its zone-arc
   /// endpoint) draw: the glide's live value while one runs, else commanded.
   float ring_draw_temp_(RingDot which, float commanded) const;
-  /// Compute the zone-arc spans from the (glide-adjusted) drawn setpoint
-  /// temperatures and write them through the gating caches. Called by
-  /// render_zones_ and by every glide frame.
+  /// Compute the zone-arc and delta-highlight spans from the (glide-adjusted)
+  /// drawn setpoint temperatures and write them through the gating caches.
+  /// Called by render_zones_ and by every glide frame.
   void write_zone_arcs_(const ClimateViewModel &vm, const std::string &mode);
   /// The lv_anim callbacks: ``var`` is the glide slot. The exec cb (LVGL's
   /// animation timer, i.e. inside LvglComponent::loop() - same task)
@@ -205,13 +205,20 @@ class DialView {
   lv_obj_t *heat_arc_{nullptr};
   /// Cool-zone arc: from the high setpoint to the dial end (blue).
   lv_obj_t *cool_arc_{nullptr};
+  /// Delta highlight arc: the bright ring segment between the displayed
+  /// setpoint and the current temperature (the reference screenshot's delta
+  /// segment). The rule — when it shows, to which handle, on which zone arc
+  /// — is pure view-model state (ClimateViewModel::delta_highlight, host-
+  /// tested); it exists only where a colored zone arc lies under the current
+  /// temperature, never over the bare track. Tinted per render to the
+  /// brighter ring tint of the zone it rides (heat red / cool blue), so it
+  /// reads as a brighter section of that zone arc. Drawn above the zone
+  /// arcs, below the pip and the setpoint handles; its endpoints follow the
+  /// drawn (glide-adjusted) setpoint temperatures like the zone arcs'.
+  lv_obj_t *delta_arc_{nullptr};
   /// Current-temperature pip on the ring (translucent, above the zone arcs,
   /// below the setpoint handles). Hidden until a current temperature exists.
   lv_obj_t *pip_current_{nullptr};
-  /// The pip's radial-gradient descriptor. The style stores the pointer, so
-  /// it must outlive create_pip_: a member (a function-local static would be
-  /// shared by every DialView instance).
-  lv_grad_dsc_t pip_grad_{};
   lv_obj_t *handle_target_{nullptr};
   lv_obj_t *handle_low_{nullptr};
   lv_obj_t *handle_high_{nullptr};
@@ -279,8 +286,10 @@ class DialView {
   /// render_zones_ (place_ring_dot_'s own cache included):
   struct ZonesCache {
     RingDotState ring_dots[RING_DOT_COUNT] = {};
-    int32_t arc_lo{-8}, arc_hi{-8};  ///< zone arc span angles (-8 unreachable)
-    std::string ring_mode;          ///< target-handle ring color source
+    int32_t arc_lo{-8}, arc_hi{-8};      ///< zone arc span angles (-8 unreachable)
+    int32_t delta_lo{-8}, delta_hi{-8};  ///< delta highlight span angles (-8 unreachable)
+    int8_t delta_tint{-1};               ///< delta arc zone tint (1 heat, 0 cool; -1 unset)
+    std::string ring_mode;               ///< target-handle ring color source
   };
   /// render_cards_: fan_enabled drives the mode/fan card pairing layout;
   /// mode_label/fan_label cache the RAW mode/fan value, not the formatted

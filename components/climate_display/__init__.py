@@ -58,7 +58,6 @@ import logging
 # add_lv_use may be None there: its only use is the dev-only screenshot.
 from .lvgl_compat import (
     CONF_MAIN,
-    add_define,
     add_lv_use,
     CSS_COLORS,
     lv_add,
@@ -365,9 +364,6 @@ class ClimateDisplayWidget(WidgetType):
 
     async def to_code(self, w: Widget, config):
         var = w.var
-        # The pip's soft edge is a radial gradient: the SW renderer needs this
-        # define (LV_USE_GRADIENT alone only covers linear), off by default.
-        add_define("LV_USE_DRAW_SW_COMPLEX_GRADIENTS")
         # Geometry always seeds from the 480 px design base (dial_geometry.h);
         # DialView::apply_box_ re-seeds to the resolved box at first layout,
         # so off-design panels pay one startup re-bake and the config keeps no

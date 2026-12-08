@@ -33,10 +33,9 @@ struct DialGeometry {
   /// is SELECTED; the handle's ring color). About 60% of the handle's white
   /// face, clamped to it so the dot never reaches the ring.
   int32_t handle_dot_size;
-  /// The current-temperature pip: a soft-edged dot slightly smaller than
-  /// the track width; pip_core_radius is its gradient's fully opaque core.
+  /// The current-temperature pip: a solid translucent dot; design diameter
+  /// 9 px (against the 22 px design track), stroke-style scaled, never below 1.
   int32_t pip_size;
-  int32_t pip_core_radius;
 
   /// Center-stack positions, relative to the widget center (LV_ALIGN_CENTER):
   /// the HVAC action above the current temperature, the target row below it

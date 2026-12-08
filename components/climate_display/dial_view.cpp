@@ -56,6 +56,8 @@ const lv_color_t DRY_GLOW_COLOR = lv_color_make(0x7A, 0x58, 0x1E);
 /// wash ever looks warm (or cool) on the panel, this is the value to re-trim.
 const lv_color_t FAN_GLOW_COLOR = lv_color_make(0x9E, 0x8F, 0x9E);
 /// Setpoint handle rings: bright tints of the zone colors (per the reference).
+/// The delta highlight reuses them: the same bright red/blue, so the
+/// highlight reads as a brighter section of the zone arc it lies on.
 const lv_color_t RING_HEAT_COLOR = lv_color_make(0xFF, 0x6C, 0x59);
 const lv_color_t RING_COOL_COLOR = lv_color_make(0x00, 0x9B, 0xDD);
 /// The dry-mode icon's tint (the sun glyph reads as sunlight).
@@ -68,12 +70,10 @@ const lv_color_t CARD_BG_COLOR = lv_color_make(0x24, 0x24, 0x24);
 /// The card fill while its control is SELECTED (a clear step brighter than
 /// the resting surface — the selection feedback).
 const lv_color_t CARD_BG_ACTIVE_COLOR = lv_color_make(0x3A, 0x3A, 0x3A);
-/// The current-temperature pip: neutral white, opaque at the pip's center
-/// and fading to fully transparent at the ring edge (radial gradient stops,
-/// position on the 0..255 scale LVGL uses).
-const lv_color_t PIP_STOP_COLORS[] = {lv_color_white(), lv_color_white()};
-const lv_opa_t PIP_STOP_OPAS[] = {LV_OPA_COVER, LV_OPA_TRANSP};
-const uint8_t PIP_STOP_FRACS[] = {0, 255};
+/// The current-temperature pip: a solid translucent white dot on the ring
+/// (uniform fill, so the zone arc reads through it).
+const lv_color_t PIP_COLOR = lv_color_white();
+const lv_opa_t PIP_OPA = LV_OPA_70;
 
 /// Card label text: every word capitalized (the reference shows "Idle"), and
 /// multi-word values (heat_cool, fan_only) split at the underscore into words
@@ -195,6 +195,15 @@ void DialView::attach(lv_obj_t *parent) {
   // spans). The comfort band between the setpoints shows the dark track.
   this->heat_arc_ = this->create_zone_arc_(HEAT_COLOR);
   this->cool_arc_ = this->create_zone_arc_(COOL_COLOR);
+
+  // --- delta highlight arc (created after the zone arcs so it draws on top
+  // of them, before the pip/handles so they cap its ends) -----------------------
+  // The bright ring segment between the setpoint and the current temperature
+  // (the reference's delta segment): same shape and width as the zone arcs,
+  // span set by write_zone_arcs_, tinted per render to the brighter ring tint
+  // of the zone it lies on (the initial color is only a placeholder until
+  // the first render picks the side).
+  this->delta_arc_ = this->create_zone_arc_(RING_HEAT_COLOR);
 
   // --- current-temperature pip (created after the zone arcs so it draws on
   // top of them, before the setpoint handles so they draw on top of it) -----
@@ -382,7 +391,7 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   // Geometry-dependent object sizes and styles. LVGL re-aligns aligned
   // children on its own, but the offsets themselves are geometry-derived
   // and must be re-applied.
-  for (lv_obj_t *arc : {this->heat_arc_, this->cool_arc_}) {
+  for (lv_obj_t *arc : {this->heat_arc_, this->cool_arc_, this->delta_arc_}) {
     lv_obj_set_size(arc, this->geom_.dial_size, this->geom_.dial_size);
     lv_obj_set_style_arc_width(arc, this->geom_.ring_width, LV_PART_INDICATOR);
   }
@@ -393,10 +402,6 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   for (lv_obj_t *dot : {this->handle_dot_target_, this->handle_dot_low_, this->handle_dot_high_})
     lv_obj_set_size(dot, this->geom_.handle_dot_size, this->geom_.handle_dot_size);
   lv_obj_set_size(this->pip_current_, this->geom_.pip_size, this->geom_.pip_size);
-  // The pip gradient is a member descriptor the style points at: refit the
-  // focal radius in place and re-set the style (cheap, cache-safe).
-  lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, this->geom_.pip_core_radius);
-  lv_obj_set_style_bg_grad(this->pip_current_, &this->pip_grad_, 0);
 
   this->stack_.relayout();  // letter space + the font-metric/geometry-derived placement
   // The first corrective rebuild needs that pass twice - see stack_placed_.
@@ -427,6 +432,7 @@ void DialView::apply_box_(int32_t w, int32_t h) {
   for (RingDotState &cache : this->zones_cache_.ring_dots)
     cache = RingDotState{};
   this->zones_cache_.arc_lo = this->zones_cache_.arc_hi = -8;
+  this->zones_cache_.delta_lo = this->zones_cache_.delta_hi = -8;
   this->focus_cache_.drawn = false;
 
   // The center-stack placement above ran against measurements taken before
@@ -556,7 +562,8 @@ void DialView::write_zone_arcs_(const ClimateViewModel &vm, const std::string &m
   // end), in heat_cool both (the dark track between the setpoints is the
   // comfort band). Other modes show the plain dark track. Endpoints read
   // the ring's *drawn* temperatures, so a gliding handle and its arc
-  // endpoint sweep together.
+  // endpoint sweep together. The same section drives the delta highlight
+  // (below): the bright span between the setpoint and the current pip.
   const bool heat_cool = vm.heat_cool();
   float heat_end = DIAL_START_ANGLE;
   float cool_start = DIAL_START_ANGLE + DIAL_SWEEP;
@@ -587,6 +594,55 @@ void DialView::write_zone_arcs_(const ClimateViewModel &vm, const std::string &m
     lv_arc_set_angles(this->cool_arc_, cool_start_i, static_cast<int32_t>(DIAL_START_ANGLE + DIAL_SWEEP));
     this->zones_cache_.arc_hi = cool_start_i;
   }
+  // The delta highlight (the reference's delta segment): the bright ring
+  // span between the current pip and the setpoint it sits off from. The
+  // rule - whether it shows, to which handle, on which zone arc - is pure
+  // view-model state (ClimateViewModel::delta_highlight, host-tested in
+  // tests/view_model_test.cpp; it exists only where a colored zone arc lies
+  // under the current, never over the bare track). What is left here is the
+  // drawing: the same drawn-temperature endpoint rule as the zone arcs, so a
+  // gliding handle drags the highlight along with it, and gating like every
+  // other write (this arc spans the whole dial box, so an unchanged write
+  // would turn into a screen-sized refresh).
+  bool delta_on = false;
+  int32_t delta_lo = static_cast<int32_t>(DIAL_START_ANGLE), delta_hi = delta_lo;
+  const std::optional<DeltaHighlight> hl = vm.delta_highlight();
+  if (hl.has_value()) {
+    RingDot dot = RING_DOT_TARGET;  // MODE/FAN unreachable: the rule names only setpoints
+    switch (hl->control) {
+      case Control::LOW:
+        dot = RING_DOT_LOW;
+        break;
+      case Control::HIGH:
+        dot = RING_DOT_HIGH;
+        break;
+      case Control::TARGET:
+      case Control::MODE:
+      case Control::FAN:
+        break;
+    }
+    const float other = this->ring_draw_temp_(dot, vm.displayed_setpoint(hl->control));
+    const float a_cur = this->angle_for_(vm.current_temperature());
+    const float a_set = this->angle_for_(other);
+    delta_lo = static_cast<int32_t>(std::min(a_cur, a_set));
+    delta_hi = static_cast<int32_t>(std::max(a_cur, a_set));
+    delta_on = true;
+    // Tint: the brighter ring tint of the zone arc it rides (gated like every
+    // style write - the setter refreshes regardless of equality).
+    const int8_t tint = hl->heat_side ? 1 : 0;
+    if (tint != this->zones_cache_.delta_tint) {
+      this->zones_cache_.delta_tint = tint;
+      lv_obj_set_style_arc_color(this->delta_arc_, hl->heat_side ? RING_HEAT_COLOR : RING_COOL_COLOR,
+                                 LV_PART_INDICATOR);
+    }
+  }
+  if (delta_lo != this->zones_cache_.delta_lo || delta_hi != this->zones_cache_.delta_hi) {
+    lv_arc_set_angles(this->delta_arc_, delta_lo, delta_hi);
+    this->zones_cache_.delta_lo = delta_lo;
+    this->zones_cache_.delta_hi = delta_hi;
+  }
+  // Flag writes are internally change-guarded - no gating cache needed.
+  set_hidden(this->delta_arc_, !delta_on);
 }
 
 void DialView::render_cards_(const ClimateViewModel &vm, const std::string &mode) {
@@ -834,18 +890,10 @@ lv_obj_t *DialView::create_pip_(lv_obj_t *parent) {
   lv_obj_remove_style_all(pip);
   lv_obj_set_size(pip, this->geom_.pip_size, this->geom_.pip_size);
   lv_obj_set_style_radius(pip, LV_RADIUS_CIRCLE, 0);
-  // Soft-edged dot: a radial gradient, opaque core to fully transparent at
-  // the pip's edge. Note lv_grad_radial_init's end radius is the distance
-  // from the end center to (to_x, to_y) - passing the center twice gives a
-  // zero radius and trips LVGL's assert (troubleshooting/
-  // radial-gradient-zero-end-radius.md). The descriptor lives in pip_grad_:
-  // the style stores the pointer, so it must outlive this function.
-  lv_grad_radial_init(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100), LV_GRAD_CENTER,
-                      LV_GRAD_EXTEND_PAD);
-  lv_grad_radial_set_focal(&this->pip_grad_, LV_GRAD_CENTER, LV_GRAD_CENTER, this->geom_.pip_core_radius);
-  lv_grad_init_stops(&this->pip_grad_, PIP_STOP_COLORS, PIP_STOP_OPAS, PIP_STOP_FRACS, 2);
-  lv_obj_set_style_bg_grad(pip, &this->pip_grad_, 0);
-  lv_obj_set_style_bg_opa(pip, LV_OPA_COVER, 0);
+  // A solid translucent white dot: one flat fill at one opacity, so the
+  // ring arc stays visible through it and the pip reads as a mark ON the ring.
+  lv_obj_set_style_bg_color(pip, PIP_COLOR, 0);
+  lv_obj_set_style_bg_opa(pip, PIP_OPA, 0);
   set_scrollable(pip, false);
   set_hidden(pip, true);
   return pip;

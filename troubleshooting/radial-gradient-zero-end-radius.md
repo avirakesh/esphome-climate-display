@@ -36,15 +36,19 @@ radial/linear/conical gradients when `LV_USE_DRAW_SW_COMPLEX_GRADIENTS` is 1
 
 ## Fix
 
-- Point the extent off-center so the radius is real: the pip uses
-  `lv_grad_radial_init(&grad, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100),
+- Point the extent off-center so the radius is real: the pip *at the time*
+  used `lv_grad_radial_init(&grad, LV_GRAD_CENTER, LV_GRAD_CENTER, lv_pct(100),
   LV_GRAD_CENTER, LV_GRAD_EXTEND_PAD)` — end circle centered in the object
   with radius `lv_pct(100) − lv_pct(50)` = 50% of the object width (the pip's
   edge). The focal circle then gets its small opaque core via
   `lv_grad_radial_set_focal()` (radius is a scalar there, not a percentage).
-- The widget's `to_code` adds the define:
+  (The pip is since a solid translucent fill — the recipe stands as
+  knowledge for any future radial-gradient use.)
+- The widget's `to_code` added the define at the time:
   `add_define("LV_USE_DRAW_SW_COMPLEX_GRADIENTS")` (same helper ESPHome's own
-  `lvgl: gradients:` config uses, so no redefinition conflict).
+  `lvgl: gradients:` config uses, so no redefinition conflict). It was since
+  dropped together with the gradient pip; re-add it the moment the component
+  draws a radial/linear/conical gradient again.
 
 ## Prevention
 

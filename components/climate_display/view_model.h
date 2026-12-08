@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -64,6 +65,16 @@ struct ActionCue {
 /// Look up the cues for a pushed HVAC action; the empty action (before the
 /// first push) drives nothing. Host-tested (tests/view_model_test.cpp).
 ActionCue cue_for_action(const std::string &action);
+
+/// The delta ring highlight: the bright arc segment between the current
+/// temperature and the setpoint it sits off from, drawn only where a colored
+/// zone arc lies under the current (never over the bare track). The view
+/// (DialView) draws it; the rule is computed by delta_highlight() so it is
+/// pure and host-tested.
+struct DeltaHighlight {
+  Control control{Control::TARGET};  ///< the setpoint handle the highlight runs to
+  bool heat_side{true};              ///< riding the heat arc (true) or the cool arc
+};
 
 /// Clamp a 0-255 brightness level (HA's brightness scale). One home for the
 /// rule: config ints, number-entity payloads and the standby/wake levels all
@@ -242,6 +253,16 @@ class ClimateViewModel {
   /// The fan mode the card currently shows (pushed value, or in-flight
   /// commit).
   std::string displayed_fan_mode() const;
+  /// The delta ring highlight for the current displayed state (see
+  /// DeltaHighlight), or nullopt when nothing shows: no current temperature,
+  /// no (valid) setpoint, a setpoint-less mode, the current equal to its
+  /// setpoint, or the current on the bare-track side of the setpoint - above
+  /// it in heat, below it in cool, inside the heat_cool comfort band.
+  /// The values are the *displayed* ones (optimistic commits and mode
+  /// previews included); which setpoint controls exist is gated on the RAW
+  /// mode, like the view's zone-arc branches - a mode preview cannot conjure
+  /// an arc that is not drawn.
+  std::optional<DeltaHighlight> delta_highlight() const;
 
   // --- mock mode (local HA simulation) ----------------------------------------------
 

@@ -29,8 +29,7 @@ static void test_design_base_exact() {
   CHECK(g.handle_size == 34);
   CHECK(g.handle_ring_width == 5);
   CHECK(g.handle_dot_size == 14);
-  CHECK(g.pip_size == 18);
-  CHECK(g.pip_core_radius == 3);
+  CHECK(g.pip_size == 9);
   CHECK(g.action_y == -87);
   CHECK(g.target_y == 89);
   CHECK(g.action_ink_gap == 41 && g.target_ink_gap == 45);  // center-stack rhythm
@@ -82,7 +81,7 @@ static void test_half_scale() {
   CHECK(g.dial_size == 210);  // 420 / 2
   CHECK(g.ring_width == 11);  // 22 / 2
   CHECK(g.ring_radius == 99);  // (210 - 11) / 2
-  CHECK(g.pip_size == 9);  // ring_width 11 - scaled(4) 2
+  CHECK(g.pip_size == 4);  // scaled(9, 240)
   CHECK(g.card_y == 82);  // ring_radius - 34/2
   CHECK(g.action_y == -43);  // -87 / 2 truncates toward zero
   CHECK(g.target_y == 44);
@@ -123,7 +122,6 @@ static void test_degenerate_boxes() {
     // white inner disc (with the degenerate 1 px floor filling the handle).
     CHECK(g.handle_dot_size <= std::max<int32_t>(1, g.handle_size - 2 * g.handle_ring_width));
     CHECK(g.pip_size >= 1);
-    CHECK(g.pip_core_radius >= 1);
     CHECK(g.outline_selected_w >= 1);
     CHECK(g.outline_highlight_card_w >= 1);
     CHECK(g.outline_highlight_handle_w >= 1);

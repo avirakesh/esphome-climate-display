@@ -54,11 +54,8 @@ DialGeometry DialGeometry::from_box(int32_t w, int32_t h) {
   // ring strokes at the design base), never wider than that disc.
   g.handle_dot_size = std::max<int32_t>(1, std::min(scaled(14, base),
                                                     g.handle_size - 2 * g.handle_ring_width));
-  // The pip tracks the ring width (slightly inside it), not its own scale.
-  // (<int32_t> is spelled explicitly because ESP-IDF maps int32_t to long,
-  // so bare literals would not deduce a common type.)
-  g.pip_size = std::max<int32_t>(1, g.ring_width - scaled(4, base));
-  g.pip_core_radius = scaled_min_one(3, base);
+  // The pip is its own scaled design size (not tied to ring_width).
+  g.pip_size = scaled_min_one(9, base);
 
   g.action_y = -scaled(87, base);  // fallbacks: used only without font ink
   g.target_y = scaled(89, base);   // metrics (see action_ink_gap below)

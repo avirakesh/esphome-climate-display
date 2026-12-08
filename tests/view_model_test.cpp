@@ -440,6 +440,168 @@ static void test_mock_heat_cool_inside_band_is_idle() {
   CHECK(vm.hvac_action() == "idle");               // pins the glow-hidden variant
 }
 
+// --- the delta ring highlight: the full case matrix -------------------------
+// The rule (ClimateViewModel::delta_highlight) decides WHEN the highlight
+// shows, to which handle, and on which zone arc - the view only draws it, so
+// the whole matrix is host-testable. The reference rule: the bright segment
+// lies between the current temperature and the setpoint it sits off from,
+// and only where a colored zone arc lies under the current (never over the
+// bare track). make_heat: heat mode, current 21.0, target 22.0, low 18.0,
+// high 26.0, connected.
+
+static void test_delta_highlight_heat_below_target() {
+  const auto vm = make_heat();
+  const auto hl = vm.delta_highlight();
+  CHECK(hl && hl->control == ecd::Control::TARGET && hl->heat_side);
+}
+
+static void test_delta_highlight_heat_above_target_is_bare_track() {
+  auto vm = make_heat();
+  vm.set_current_temperature(24.0f);  // above the 22.0 target: heat shows no cool arc
+  CHECK(!vm.delta_highlight());       // nothing to light: that span is bare track
+  vm.set_current_temperature(22.0f);  // exactly on target: zero gap
+  CHECK(!vm.delta_highlight());
+}
+
+static void test_delta_highlight_cool_mirrors_heat() {
+  auto vm = make_heat();
+  vm.set_mode("cool");                // current 21.0 below the cool target: bare track
+  CHECK(!vm.delta_highlight());
+  vm.set_current_temperature(24.0f);  // above the target: on the cool arc
+  const auto hl = vm.delta_highlight();
+  CHECK(hl && hl->control == ecd::Control::TARGET && !hl->heat_side);
+}
+
+static void test_delta_highlight_heat_cool_band() {
+  auto vm = make_heat();
+  vm.set_mode("heat_cool");  // band 18.0..26.0, current 21.0
+  CHECK(!vm.delta_highlight());  // inside the comfort band
+  vm.set_current_temperature(17.0f);
+  auto hl = vm.delta_highlight();
+  CHECK(hl && hl->control == ecd::Control::LOW && hl->heat_side);
+  vm.set_current_temperature(27.0f);
+  hl = vm.delta_highlight();
+  CHECK(hl && hl->control == ecd::Control::HIGH && !hl->heat_side);
+  // One bound never pushed: that side has no arc or handle in the view, so
+  // no highlight there either - the pushed bound still owns its side.
+  ecd::ClimateViewModel half;
+  half.set_mode("heat_cool");
+  half.set_current_temperature(27.0f);
+  half.set_target_low(18.0f);  // no high push
+  CHECK(!half.delta_highlight());
+  half.set_current_temperature(17.0f);
+  const auto half_hl = half.delta_highlight();
+  CHECK(half_hl && half_hl->control == ecd::Control::LOW && half_hl->heat_side);
+}
+
+static void test_delta_highlight_no_current_or_no_setpoint() {
+  ecd::ClimateViewModel vm;
+  vm.set_mode("heat");
+  vm.set_temperature(22.0f);
+  CHECK(!vm.delta_highlight());  // no current temperature yet
+  vm.set_current_temperature(21.0f);
+  CHECK(vm.delta_highlight());
+  ecd::ClimateViewModel bare;  // current but no setpoint push
+  bare.set_mode("heat");
+  bare.set_current_temperature(12.0f);
+  CHECK(!bare.delta_highlight());
+}
+
+static void test_delta_highlight_setpointless_modes() {
+  for (const char *mode : {"off", "auto", "dry", "fan_only"}) {
+    auto vm = make_heat();  // current 21.0 below a 22.0 target: would show in heat
+    vm.set_mode(mode);
+    CHECK(!vm.delta_highlight());
+  }
+}
+
+static void test_delta_highlight_follows_optimistic_edits() {
+  auto vm = make_heat();
+  CHECK(vm.delta_highlight());
+  select(vm, ecd::Control::TARGET, 0);
+  const auto down = vm.encoder_tick(-3, 30);  // dial the target down to 20.5
+  CHECK(!down.empty());
+  CHECK(nearly(vm.displayed_setpoint(ecd::Control::TARGET), 20.5f));
+  CHECK(!vm.delta_highlight());  // current 21.0 now sits ABOVE the dialed target: hidden
+  vm.set_temperature(20.5f);     // HA confirms - no revival either
+  CHECK(!vm.delta_highlight());
+  vm.encoder_tick(2, 40);  // back up to 21.5: below the current again
+  const auto hl = vm.delta_highlight();
+  CHECK(hl && hl->control == ecd::Control::TARGET && hl->heat_side);
+}
+
+static void test_delta_highlight_mode_preview() {
+  auto vm = make_heat();  // hvac_modes [off, heat, cool]
+  CHECK(vm.delta_highlight());
+  select(vm, ecd::Control::MODE, 0);
+  vm.encoder_tick(-1, 30);  // previews "off" while the commit is in flight
+  CHECK(vm.displayed_mode() == "off");
+  CHECK(!vm.delta_highlight());  // the previewed mode draws no zone arc to ride
+  vm.encoder_tick(1, 40);        // preview back to heat
+  CHECK(vm.delta_highlight());
+  // The reverse preview: the RAW mode is setpoint-less (HA keeps pushing the
+  // temperature attribute in off), and the user dials toward heat. The view
+  // draws no arc and no handle under the raw mode, so the model must not
+  // name a highlight for the preview either.
+  auto off_vm = make_heat();
+  off_vm.set_mode("off");
+  CHECK(!off_vm.delta_highlight());
+  select(off_vm, ecd::Control::MODE, 0);
+  off_vm.encoder_tick(1, 30);  // previews "heat" while the commit is in flight
+  CHECK(off_vm.displayed_mode() == "heat");
+  CHECK(!off_vm.delta_highlight());
+}
+
+static void test_delta_highlight_mock_sessions() {
+  // Walk the mock simulation exactly as the panel test configs run it, at
+  // every tick checking the highlight against the arc the current is on.
+  ecd::ClimateViewModel vm;
+  vm.set_hvac_modes({"off", "heat", "cool", "heat_cool"});
+  vm.start_mock();  // heat, current 21.5, target 24.0
+  bool arrived = false;
+  for (int i = 0; i < 200; i++) {
+    vm.mock_tick();
+    const auto hl = vm.delta_highlight();
+    if (vm.current_temperature() < vm.displayed_setpoint(ecd::Control::TARGET)) {
+      CHECK(hl && hl->control == ecd::Control::TARGET && hl->heat_side);
+    } else {
+      // arrival hides it (the mock's 0.05 step deadband can land the last
+      // tick slightly past the target; either way the gap is not on the arc)
+      CHECK(!hl);
+      arrived = true;
+    }
+  }
+  CHECK(arrived);  // the heat session reaches the target within the walk
+  // Cool session (same mock, HA-style cool + target push above the current).
+  vm.set_mode("cool");
+  vm.set_temperature(18.0f);
+  arrived = false;
+  for (int i = 0; i < 200; i++) {
+    vm.mock_tick();
+    const auto hl = vm.delta_highlight();
+    if (vm.current_temperature() > vm.displayed_setpoint(ecd::Control::TARGET)) {
+      CHECK(hl && hl->control == ecd::Control::TARGET && !hl->heat_side);
+    } else {
+      CHECK(!hl);  // cool never drops below: at/below the target the gap sits on bare track
+      arrived = true;
+    }
+  }
+  CHECK(arrived);
+  // heat_cool session: the current sits between the bounds the whole time.
+  vm.set_mode("heat_cool");  // bounds 18.0/26.0; the cool session ended at 18.0
+  for (int i = 0; i < 200; i++) {
+    vm.mock_tick();
+    const auto hl = vm.delta_highlight();
+    const float cur = vm.current_temperature();
+    if (cur < vm.displayed_setpoint(ecd::Control::LOW))
+      CHECK(hl && hl->control == ecd::Control::LOW && hl->heat_side);
+    else if (cur > vm.displayed_setpoint(ecd::Control::HIGH))
+      CHECK(hl && hl->control == ecd::Control::HIGH && !hl->heat_side);
+    else
+      CHECK(!hl);  // inside the band: hidden
+  }
+}
+
 // --- the shared action->cue table (the dial glow and the ambient LEDs) ----
 
 static void test_action_cue_table() {
@@ -614,6 +776,15 @@ int main() {
   test_mock_seeds_a_heating_state_and_drifts_toward_target();
   test_mock_cool_mode_chills_and_reports_cooling();
   test_mock_heat_cool_inside_band_is_idle();
+  test_delta_highlight_heat_below_target();
+  test_delta_highlight_heat_above_target_is_bare_track();
+  test_delta_highlight_cool_mirrors_heat();
+  test_delta_highlight_heat_cool_band();
+  test_delta_highlight_no_current_or_no_setpoint();
+  test_delta_highlight_setpointless_modes();
+  test_delta_highlight_follows_optimistic_edits();
+  test_delta_highlight_mode_preview();
+  test_delta_highlight_mock_sessions();
   test_action_cue_table();
   test_nan_pushes_are_ignored();
   test_setpoint_source_push_vs_local();

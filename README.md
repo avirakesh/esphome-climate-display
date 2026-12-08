@@ -28,7 +28,7 @@ moment it happens. Here is the dial in the middle of a heat:
 dev tool described under [Development](#development) below. The "Heating" label sits over the
 soft red glow in the middle, the big digits are the room's temperature (22.4 °C) with the
 target (24.0) just below, and the mode and fan cards fill the gap at the bottom. Out on the
-ring, the handle marks the target and a soft pip marks the current temperature.*
+ring, the handle marks the target and a pip marks the current temperature.*
 
 ![The reference panel mounted on the wall: idle in heat_cool mode, 22.9 °C, the 23.0 · 24.5
 target pair between the red and blue handles, dual-mode and Auto fan
@@ -49,6 +49,11 @@ the mode card shows the heat+cool pair.*
 - **Answers the knob** — with a rotary encoder and a press button wired up, the knob selects
   modes, fan modes and setpoints. Each click goes straight to Home Assistant; the panel shows
   the new value instantly, and the confirmation follows about a second later.
+- **Shows the gap at a glance** — a bright arc lights the zone arc between the target and the room's
+  current temperature, in the zone's own color only brighter — heat red when the room sits below
+  the target, cool blue when above it. The distance you're off by, in one look. It shows only
+  where there's a colored arc to light: below the setpoint in `heat`, above it in `cool`, outside
+  the low/high comfort band in `heat_cool`.
 - **Rides changes it didn't ask for** — a setpoint moved in the Home Assistant app (or by
   another controller) arrives as an animation: the handle glides along the ring to its new
   spot. Moves made at the knob snap instantly instead, so the dial always feels tied to the
@@ -294,9 +299,9 @@ The knob and its button work through one small cycle — highlight, select, adju
   panel dims to standby, and any input wakes it — the waking turn or press only wakes; it never
   moves the highlight or selects.
 
-Setpoint moves coming *from* Home Assistant are the animated ones: handle and colored zone arc
-glide along the ring to the new angle together. Moves made at the knob snap instantly, so
-turning always tracks the handle directly.
+Setpoint moves coming *from* Home Assistant are the animated ones: handle, colored zone arc and the
+delta highlight glide along the ring to the new angle together. Moves made at the knob snap
+instantly, so turning always tracks the handle directly.
 
 Setpoint controls appear only where Home Assistant allows them: one handle in `heat`/`cool`, the
 low/high pair in `heat_cool`, and none in the setpoint-less modes (`auto`, `dry`, `fan_only`,

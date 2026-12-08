@@ -12,8 +12,9 @@ CRASH DETECTED ON PREVIOUS BOOT
 Reason: Task wdt
 ```
 
-The small radial gradient on the current-temperature pip (18 px) draws fine —
-it is only the 480×480 gradient that kills the loop.
+The small radial gradient on the current-temperature pip of the day (18 px)
+draws fine — it is only the 480×480 gradient that kills the loop. (The pip is
+since a solid translucent fill; the size rule still stands.)
 
 ## Root cause
 
@@ -52,8 +53,8 @@ renderer-side rule.
 
 ## Prevention
 
-- Reserve complex gradients for small objects (the 18 px pip is fine); for
-  panel-wide tints use solid-fill geometry instead.
+- Reserve complex gradients for small objects (the 18 px gradient pip of the
+  day was fine); for panel-wide tints use solid-fill geometry instead.
 - If a boot reports `CRASH DETECTED ON PREVIOUS BOOT / Reason: Task wdt`
   right after a rendering change, suspect a per-frame draw cost regression,
   not the state machine.

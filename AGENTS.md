@@ -43,6 +43,15 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   screenshot byte-identical to the manual-352 recipe, an already-inset box untouched; examples
 >   back to 100%) — troubleshooting/pixel-shift-shows-thin-edge-lines.md; on-panel re-verify the
 >   2.1"'s wiggle with the auto-inset when convenient).
+> - **Delta highlight arc** (new, §1): on-panel verified on the 1.46" — mock-mode JTAG screenshot
+>   (heating, current 22.5 vs target 24.0) shows the delta segment on the ring between the
+>   current-temperature pip and the setpoint handle, drawn above the zone arcs in the zone's own
+>   brighter tint (heat red below the setpoint, cool blue above). Restricted to the colored zone
+>   arcs (never over the bare track): the rule now lives in the view model (`delta_highlight()`) and
+>   the full case matrix — heat/cool both sides, heat_cool band, setpoint-less modes, missing
+>   current/setpoint, optimistic dial-across-current, mode preview, and mock heat/cool/heat_cool
+>   session walks — is host-tested (tests/view_model_test.cpp); on-panel captures stay byte-identical
+>   across the extractions.
 >
 > This file is the working document for the project (agent-facing); the user-facing README lives at
 > README.md — keep it in sync with AGENTS.md.
@@ -168,9 +177,29 @@ any input wakes it.
     `lv_color_t` channel access — are in); and a "works with ESPHome …" statement in the README/example configs.
 - **UI: a Material-3-style radial thermostat.**
   - **The dial:** a 270° temperature dial with setpoint handles (one handle in `heat`/`cool`, low and high
-    handles in `heat_cool`, none in the setpoint-less modes `auto`/`dry`/`fan_only`/`off`) and a soft-edged
-    current-temperature pip on the ring (radial gradient: opaque core, transparent edge; above the zone
-    arcs, below the handles).
+    handles in `heat_cool`, none in the setpoint-less modes `auto`/`dry`/`fan_only`/`off`), a solid
+    translucent white current-temperature pip on the ring (uniform fill at ~70% opacity, 9 px
+    design diameter, the arc reads through it; above the zone arcs, below the handles), and a
+    **delta highlight**: a bright arc on the ring between the
+    displayed setpoint and the current temperature — the reference screenshot's delta segment between
+    the orange handle and the white pip (how far off the room is, at a glance). It carries the
+    **brighter ring tint of the zone it lies on** (`RING_HEAT_COLOR` below the setpoint,
+    `RING_COOL_COLOR` above — same rule in `heat_cool`: below-low is heat-tinted, above-high
+    cool-tinted), so it reads as a brighter section of that zone's arc, never a foreign color.
+    Shown **only where a colored zone arc lies under the current** — below the setpoint in `heat`,
+    above it in `cool`, outside the low/high comfort band in `heat_cool` (running to the
+    handle on that side, the gap the system works to close) — never over the bare track
+    (existence gates read the raw mode, exactly what the view branches on, so a mode
+    preview never names a highlight while HA's mode carries no setpoint control).
+    That is the naming rule's predicate; the *drawn* endpoints follow the gliding handle
+    exactly as the zone-arc endpoints do, so mid-glide frames sweep with the arc.
+    It is a third zone-shape arc
+    (`DialView::delta_arc_`) whose **rule is pure view-model state** — `ClimateViewModel::delta_highlight()`
+    names the setpoint and side (host-tested matrix, incl. mock sessions); the view's `write_zone_arcs_`
+    section only draws what it names — same drawn-temperature (glide-following) endpoints, same span
+    gating (`ZonesCache.delta_lo/hi`) plus a gated tint switch (`delta_tint`), hide/show via
+    change-guarded flag writes — created after the heat/cool arcs so it draws above them, below the pip
+    and handles, which cap its rounded ends.
   - **The background:** fixed dark (`#161616`, the track a darker `#0F0F0F`) carrying a **state glow**:
     when the HVAC action is heating/cooling/drying/fan, a soft wash tints the dial's center behind the
     center stack, brightest at the panel center and fading to nothing just inside the ring (heating
@@ -362,7 +391,9 @@ mode/fan control; re-verify the setpoint pair-send fix; the brightness levels no
 number entities — mock-mode verified on the 1.46", real-HA verification pending), stand up the multi-version config+compile matrix
 (internals report option D — the README already states the supported line); verify the push-driven
 setpoint glide on-panel (real HA push moving a setpoint — and its frame cost while the zone arcs
-sweep, the known heavy-refresh area per the baked-background decision). The user-facing README
+sweep, the known heavy-refresh area per the baked-background decision); re-shoot the README hero
+(`docs/images/thermostat-heat.png`) once the reference 2.1" panel is back on the bench — it predates
+the delta highlight arc and the solid translucent pip (and its caption with it). The user-facing README
 exists (README.md) — keep it in sync as the project evolves.
 
 **Backlog (tracked, to tackle later):**
@@ -450,8 +481,11 @@ components/
     override** — the optimistically-displayed value for the control being adjusted, set by each immediate
     commit and cleared by the matching HA push (which confirms or overrides it), a focus change, or
     disconnection — and the interaction state machine; the `displayed_*` queries fold the override in, and
-    each write detent returns an `Intent` for the wiring.
-  - **`DialView`** owns the dial objects (zone arcs, the
+    each write detent returns an `Intent` for the wiring. It also decides the **delta-highlight rule**
+    (`delta_highlight()` → `DeltaHighlight`: when the ring highlight shows, to which setpoint, on which
+    zone arc — only where a colored zone arc lies under the current) so the whole matrix is host-tested
+    (incl. mock-session walks); `DialView` only draws it.
+  - **`DialView`** owns the dial objects (zone arcs, the delta highlight arc, the
     current-temperature pip, setpoint handles, the mode/fan cards — filled
     rounded rectangles in the dial's bottom gap) and renders the view-model
     state, delegating two extractions to collaborators: the pre-baked state

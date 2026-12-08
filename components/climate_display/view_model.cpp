@@ -438,6 +438,41 @@ std::string ClimateViewModel::displayed_fan_mode() const {
   return this->fan_mode_;
 }
 
+std::optional<DeltaHighlight> ClimateViewModel::delta_highlight() const {
+  // The rule mirrors the zone-arc spans the view draws (DialView::
+  // write_zone_arcs_): the heat arc spans dial start .. setpoint, the cool
+  // arc setpoint .. dial end, and in heat_cool both, with the comfort band
+  // between the bounds on the bare track. The highlight rides a zone arc, so
+  // it exists only where one lies under the current temperature. Which arcs
+  // (and setpoint handles) exist gates on the RAW mode - exactly what the
+  // view branches on - while the heat/cool direction test reads the
+  // displayed mode, like the view's arc branch. A mode PREVIEW naming
+  // heat/cool while HA still holds a setpoint-less mode must not name a
+  // highlight: the view draws no arc and no handle under the raw mode.
+  if (!this->current_valid_)
+    return std::nullopt;
+  if (this->heat_cool()) {
+    if (this->target_low_valid() &&
+        this->current_temperature_ < this->displayed_setpoint(Control::LOW))
+      return DeltaHighlight{Control::LOW, true};
+    if (this->target_high_valid() &&
+        this->current_temperature_ > this->displayed_setpoint(Control::HIGH))
+      return DeltaHighlight{Control::HIGH, false};
+    return std::nullopt;
+  }
+  if (!this->single_setpoint_mode())
+    return std::nullopt;  // raw mode has no setpoint control (off, auto, ...)
+  if (!this->temperature_valid_)
+    return std::nullopt;
+  const float target = this->displayed_setpoint(Control::TARGET);
+  const std::string mode = this->displayed_mode();
+  if (mode == "heat" && this->current_temperature_ < target)
+    return DeltaHighlight{Control::TARGET, true};
+  if (mode == "cool" && this->current_temperature_ > target)
+    return DeltaHighlight{Control::TARGET, false};
+  return std::nullopt;  // equal (zero gap), a mode preview, or a setpoint-less mode
+}
+
 // --- clamp -----------------------------------------------------------------------------
 
 float ClimateViewModel::clamp_setpoint(Control control, float value) const {

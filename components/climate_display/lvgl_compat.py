@@ -62,7 +62,7 @@ if not (SUPPORTED_FROM <= _VERSION <= SUPPORTED_THROUGH):
 
 try:
     # The LVGL widget-type registration surface.
-    from esphome.components.lvgl.defines import CONF_MAIN, add_define
+    from esphome.components.lvgl.defines import CONF_MAIN
     from esphome.components.lvgl.lvcode import lv_add, lv_expr
     from esphome.components.lvgl.types import LvCompound, LvType
     from esphome.components.lvgl.widgets import Widget, WidgetType
