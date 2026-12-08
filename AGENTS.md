@@ -72,6 +72,9 @@ its [README](troubleshooting/README.md).
 
 ## Commit messages
 
+- **Follow the pattern of the existing commits** (`git log` is the reference): capitalized imperative subject
+  (no scope prefix, no trailing period), a prose body wrapped at ~72 characters explaining what changed and
+  why it matters, and the `Co-Authored-By:` attribution trailer.
 - **Describe the change and its guarantees, never the process that produced them.** The message states what
   now works, what rule enforces it, and why it matters — no review/audit/debug history ("the audit caught…",
   "verified by…", "the reported bug…"). Same house rule as code comments: document invariants, not provenance.
