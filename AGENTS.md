@@ -51,7 +51,8 @@ Home Assistant climate entity on an ESP32/ESP8266 display.
 >   the full case matrix — heat/cool both sides, heat_cool band, setpoint-less modes, missing
 >   current/setpoint, optimistic dial-across-current, mode preview, and mock heat/cool/heat_cool
 >   session walks — is host-tested (tests/view_model_test.cpp); on-panel captures stay byte-identical
->   across the extractions. The README hero (`docs/images/thermostat-heat.png`) is a 1.46" capture of a
+>   across the extractions. The README hero (`docs/images/thermostat-heatcool-heating.png`) is a
+>   1.46" capture of a
 >   mock `heat_cool` session pinned to demo.jpg's state (23.0 · 24.5 band, current 21.0 → the delta arc
 >   and heating glow on show; dial at `rotation: 0` — the JTAG capture reads the framebuffer, where the
 >   bench unit's tilt compensation would show up as a crooked dial).
@@ -227,7 +228,8 @@ any input wakes it.
     them). Bake staging: fill, flush the layer, glow pass, then the track — queued canvas layer tasks
     only run at `lv_canvas_finish_layer`, so direct pixel writes must sit between flushed passes.)
   - **The center stack** (per the design reference screenshot — kept locally in the gitignored
-    `config/`, not in the repo; the checked-in `docs/images/thermostat-heat.png` shows the same
+    `config/`, not in the repo; the checked-in
+    `docs/images/thermostat-heatcool-heating.png` shows the same
     layout): the HVAC action above the current temperature (large digits, with the smaller decimal
     digit and the °C unit stacked in a right-hand column, ink-aligned via the font's glyph metrics),
     and the target (or the low–high range, "22.0 · 26.0") below it in a row. The HVAC mode and the fan
@@ -1118,7 +1120,7 @@ Builder now. CLI remains the interface for component development.
 │   └── dial_geometry_test.cpp  # host tests for the pure geometry (design-base exactness, clamps)
 ├── docs/
 │   ├── images/
-│   │   ├── thermostat-heat.png  # README hero shot (mock-mode JTAG screenshot)
+│   │   ├── thermostat-heatcool-heating.png  # README hero shot (mock-mode JTAG screenshot)
 │   │   └── demo.jpg             # README field photo (the 2.1" panel on the wall)
 │   └── esphome-internals-dependencies.md  # report: internals inventory + version-tolerance options
 ├── troubleshooting/         # collected gotchas: symptom → root cause → fix (see its README index)
